@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatFilesForTurn, mergeChatFiles, isChangedDocument } from "./chatFiles";
+import { chatFilesForTurn, mergeChatFiles, isChangedDocument, locateReviewedLine } from "./chatFiles";
 import type { ChatBlock, ConversationArtifact } from "../platform/ipcContract";
 
 const block = (sequence: number): ChatBlock => ({ sequence, role: "assistant", kind: "text", text: "answer" });
@@ -7,6 +7,13 @@ const file = (sourceSequence: number, usage: "output" | "reference", path = "G:/
   path, kind: "html", size: 1024, modifiedAt: 1, sourceSequence, usage,
 });
 describe("files attached to chat responses", () => {
+  it("keeps exact review anchors and distinguishes moved lines from ambiguous matches", () => {
+    const line = 'const value = 1;';
+    expect(locateReviewedLine(['', line], 2, line)).toEqual({ currentLine: 2, changed: false });
+    expect(locateReviewedLine(['header', '', line], 1, line)).toEqual({ currentLine: 3, changed: true });
+    expect(locateReviewedLine(['header', line, line], 1, line)).toEqual({ currentLine: null, changed: true });
+    expect(locateReviewedLine(null, 1, line)).toEqual({ currentLine: null, changed: true });
+  });
   it("adds successful edits within one answer and keeps media previews separate", () => {
     const first = { ...file(2, "output", "G:/project/code.ts"), kind:"ts", change: { operation:"edit" as const, additions:3, deletions:1, diff:[] } };
     const second = { ...first, sourceSequence:4, change:{ ...first.change, additions:5, deletions:2 } };

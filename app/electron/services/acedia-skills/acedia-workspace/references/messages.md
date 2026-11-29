@@ -21,6 +21,23 @@ completed task and a final handoff; retain failures and unverified scope. Link
 to a detailed report when the evidence is long. Do not rewrite an already
 stored original to improve its presentation or silently change its meaning.
 
+## Delivery and waiting
+
+Delivery is automatic. An idle receiver is notified at once. A receiver that is
+working is notified right after its current turn ends, in the order sent. A
+text of up to about 7,000 characters is attached to the notification, so the
+receiver reads and acts on it in the same prompt.
+
+To wait for a reply, finish your turn. The reply is delivered to you the same
+way, and a message that arrived while you worked is delivered when you stop.
+Do not poll the inbox, sleep, re-read the board or resend to wait: those calls
+keep your session busy, which delays the very delivery you are waiting for.
+
+When a notification arrives with attached text, act on that text. Call
+`acedia_session_message_receive` with the messageId only when no attached text
+is visible, which is the case for long messages. Do not infer a body from the
+notification line itself. Replies can reference replyTo.
+
 ## Transport and receipts
 
 For an authorized instruction to an existing inactive local Codex/Claude session,
@@ -33,17 +50,17 @@ the instruction was received or the work began. Login, questions, drafts and
 approvals remain explicit. An interrupted startup becomes unconfirmed; reconcile
 the same session/key before an explicit retry. Never use another key just to retry.
 
-The inbox stores the original text and notifies the receiver with an ASCII
-reference. On receiving such a notification, fetch that exact messageId with
-`acedia_session_message_receive` before acting; do not infer its body from the
-notification. Replies can reference replyTo.
+The inbox stores the original text. The terminal receives a one-line ASCII
+notification; the receiver's own hook attaches the stored text to that prompt.
 
-Saved, notified, read and task-started are separate states. `notify:false` saves
-without requesting a CLI notification. An offline or initializing receiver does
-not imply the original text was lost. Inspect session status and the send/receipt
-schema supported by the host before retrying. Reuse the original requestKey and
-payload; do not create new keys or send the same work through another path while
-the original notification may already have arrived.
+Saved, notified, read and task-started are separate states: `delivery.received`
+is the CLI accepting the notification, `delivery.started` is its turn starting
+and `readAt` is the text reaching the receiver, attached or fetched.
+`notify:false` saves without requesting a CLI notification. A queued message
+for a working, offline or initializing receiver is not lost and needs no
+action. Reuse the original requestKey and payload only to reconcile an
+uncertain result; do not create new keys or send the same work through another
+path while the original notification may already have arrived.
 
 Use the original requestKey with `acedia_session_delivery` for direct-delivery
 receipts. Read receipts are not proof of implementation completion. Report

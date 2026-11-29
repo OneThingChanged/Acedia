@@ -21,6 +21,7 @@ describe("Electron dashboard server", () => {
   it.each([
     ['fixture.example.com/acedia', '1.8.1.39', '/acedia', false],
     ['fixture.example.com/acedia', '1.8.2.30', '/acedia', true],
+    ['fixture.example.com/services/acedia', '1.8.2.42', '/services/acedia', true],
     ['fixture.example.com', '1.8.1.39', '', true],
   ])('offers only a compatible APK for %s at version %s', async (hostname, version, basePath, available) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multiagent-remote-apk-'));
@@ -37,13 +38,13 @@ describe("Electron dashboard server", () => {
     const state = await fetch(`${base}/api/state`).then(response => response.json());
     expect(state.mobileApp).toMatchObject(available
       ? { available: true, downloadUrl: `${basePath}/downloads/Acedia-Mobile.apk` }
-      : { available: false, reason: 'service-path-incompatible', version });
+      : { available: false, reason: 'service-path-incompatible', version, minimumVersion: '1.8.2.30' });
     for (const name of ['Acedia-Mobile.apk', 'MultiAgent-Mobile.apk']) {
       const asset = `${base}/downloads/${name}`;
       const download = await fetch(asset);
       expect(download.status).toBe(available ? 200 : 409);
       if (available) expect(await download.text()).toBe('apk-fixture');
-      else expect(await download.json()).toMatchObject({ reason: 'service-path-incompatible' });
+      else expect(await download.json()).toMatchObject({ reason: 'service-path-incompatible', version, minimumVersion: '1.8.2.30' });
       expect((await fetch(asset, { headers: { 'cf-connecting-ip': '203.0.113.5' } })).status).toBe(401);
     }
   });

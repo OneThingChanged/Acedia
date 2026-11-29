@@ -2,9 +2,9 @@
 
 [English](README.md) | **한국어**
 
-[![Version](https://img.shields.io/badge/version-1.8.2.21-blue)](https://github.com/OneThingChanged/Acedia/releases/latest)
+[![Version](https://img.shields.io/github/v/release/OneThingChanged/Acedia?label=version&color=blue)](https://github.com/OneThingChanged/Acedia/releases/latest)
 [![License: Personal Use](https://img.shields.io/badge/license-Personal_Use%20%2F%20Permission_Required-purple)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)](https://github.com/OneThingChanged/Multiagent)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)](https://github.com/OneThingChanged/Acedia)
 
 **모든 AI 에이전트 터미널을 하나의 워크스페이스에서.** Acedia는 Claude Code, Codex, Qwen, Cline 같은 여러 AI 에이전트 CLI 세션을 프로젝트 단위의 탭과 분할 화면으로 묶어 한 Windows 데스크톱 앱에서 실행·관리하는 도구입니다. hook 기반 상태 감지, 세션 resume, 채팅 뷰, 폰 원격 접속, 토큰 사용량 추적까지 지원합니다.
 
@@ -19,7 +19,7 @@
 ### 세션 & 레이아웃
 - **프로젝트 우선 워크플로** — 프로젝트 폴더를 등록하고, 접이식 사이드바 트리 아래에 별명 세션 생성
 - **프로젝트 관계 보드** — 프로젝트의 부모를 연결·해제하고 다른 가지의 폴더를 참조합니다. 카드 드래그·보드 이동·확대·축소·실행 취소를 지원하며, 공통 설정은 다음 실행에 적용하고 대화는 각각 유지합니다. [Organization 사용법](docs/session-organization.md)을 참고하세요.
-- **세션 상태 필터** — 사이드바 검색 아래에서 전체·Active·Sleeping을 선택합니다. 파란 Sleeping은 시작·복원 대기 상태이며, 검색도 저장한 필터 안에서 적용하고 결과 없는 프로젝트는 숨깁니다. [사이드바 사용법](docs/workspace-interactions.md#navigation-and-visibility)을 참고하세요.
+- **세션 상태 필터** — 사이드바 검색 아래에서 전체·Active·Sleeping을 선택합니다. 파란 Sleeping은 시작·복원 대기 상태이며, 검색도 저장한 필터 안에서 적용하고 결과 없는 프로젝트는 숨깁니다. [사이드바 사용법](docs/sidebar-and-navigation.md#navigation-and-visibility)을 참고하세요.
 - **짧은 프로젝트·세션 생성 창** — 기본 설정은 가로로 배치하고 작업자·고급 설정은 필요할 때 펼칩니다. 작은 화면에서도 취소·만들기 버튼은 항상 보입니다. [새 세션 사용법](docs/session-creation.md)을 참고하세요.
 - **탭 & 중첩 분할** — 가로/세로 패널, 5존 드래그 앤 드롭(가운데=탭 합치기, 가장자리=분할), 크기 조절 스플리터
 - **현재 프로젝트 열기** — 로컬 세션 탭을 우클릭해 해당 프로젝트 폴더를 Windows 탐색기로 엽니다. 다른 프로젝트가 활성화돼 있어도 우클릭한 세션을 기준으로 엽니다
@@ -71,7 +71,8 @@
 |---|:---:|:---:|:---:|
 | Claude Code | ✅ | ✅ (`--resume`) | ✅ |
 | Codex | ✅ | ✅ (`resume`) | ✅ |
-| Qwen | ✅ | — | — (터미널 전용) |
+| Qwen | ✅ | — | ✅ |
+| Antigravity CLI | — | — | — (터미널 전용) |
 | Cline | — | — | — (터미널 전용) |
 | Shell only | — | — | — |
 
@@ -138,11 +139,12 @@ Electron 인스톨러, blockmap, 업데이터 manifest는 `app/electron-dist/`�
 
 - [product-overview.md](docs/product-overview.md) — 제품 목표, 런타임 구성, 기능과 variant
 - [system-architecture.md](docs/system-architecture.md) — Electron 경계, 워크스페이스 모델, 레이아웃과 IPC
-- [workspace-interactions.md](docs/workspace-interactions.md) — 지속적인 워크스페이스 상호작용 규칙
-- [remote-service.md](docs/remote-service.md) — 인증된 Remote PWA와 Android 접근
+- [workspace-interactions.md](docs/workspace-interactions.md) — 워크스페이스 동작의 진입 문서. [사이드바](docs/sidebar-and-navigation.md), [프로젝트 보드](docs/project-board.md), [터미널](docs/terminal-view.md), [채팅](docs/chat-view.md) 문서로 나뉩니다
+- [remote-service.md](docs/remote-service.md) — 인증된 Remote PWA와 Android 접근. [채팅](docs/remote-chat.md), [세션 탐색](docs/remote-session-navigation.md), [문서와 미디어](docs/remote-documents-and-media.md) 문서로 나뉩니다
 - [session-lifecycle-and-resume.md](docs/session-lifecycle-and-resume.md) — PTY 수명주기, 훅, 취소와 provider resume
 - [local-dashboard.md](docs/local-dashboard.md) / [usage-accounting.md](docs/usage-accounting.md) — 로컬 Dashboard와 사용량 집계
 - [development-and-build.md](docs/development-and-build.md) / [release-playbook.md](docs/release-playbook.md) — 개발, 패키징, 서명과 게시
+- [exe-release-workflow.md](docs/exe-release-workflow.md) / [store-release-workflow.md](docs/store-release-workflow.md) — EXE와 Microsoft Store 배포 절차
 - [known-limitations.md](docs/known-limitations.md) — 확인된 제약과 재검토 조건
 
 ## 라이선스

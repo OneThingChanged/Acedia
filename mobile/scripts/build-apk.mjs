@@ -53,7 +53,7 @@ const windows = process.platform === "win32";
 const command = windows ? "gradlew.bat" : "./gradlew";
 const result = spawnSync(
   command,
-  ["assembleRelease", "-PreactNativeArchitectures=arm64-v8a"],
+  ["--no-daemon", "assembleRelease", "-PreactNativeArchitectures=arm64-v8a"],
   {
     cwd: android,
     env: {

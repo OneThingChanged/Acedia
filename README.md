@@ -2,9 +2,9 @@
 
 **English** | [한국어](README.ko.md)
 
-[![Version](https://img.shields.io/badge/version-1.8.2.21-blue)](https://github.com/OneThingChanged/Acedia/releases/latest)
+[![Version](https://img.shields.io/github/v/release/OneThingChanged/Acedia?label=version&color=blue)](https://github.com/OneThingChanged/Acedia/releases/latest)
 [![License: Personal Use](https://img.shields.io/badge/license-Personal_Use%20%2F%20Permission_Required-purple)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)](https://github.com/OneThingChanged/Multiagent)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)](https://github.com/OneThingChanged/Acedia)
 
 **One workspace for every AI agent terminal.** Acedia runs and organizes multiple AI-agent CLI sessions — Claude Code, Codex, Qwen, Cline — as project-scoped tabs and split panes in a single Windows desktop app, with hook-based status detection, session resume, a chat view, remote phone access, and token-usage tracking.
 
@@ -18,7 +18,7 @@ Instead of juggling a pile of terminal windows, you register each project once, 
 - **Independent project board window** — grouped project/session trees, separate current work and persistent result review, a question/error/result inbox, stable filtering and observed message-read references. Claude background-agent waiting has a light-purple orbit and count in the sidebar and board. See [Organization](docs/session-organization.md).
 - **Project-first workflow** — register a project folder, then create aliased sessions under it in the collapsible sidebar tree
 - **Project relationship board** — connect or detach parent projects, reference folders across branches, and arrange cards with drag, pan, zoom and undo. Shared settings apply on the next launch while conversations remain independent. See [Organization](docs/session-organization.md).
-- **Session status filters** — choose All, Active, or Sleeping below sidebar search. Blue Sleeping sessions wait to start or resume; search stays within the saved filter and hides projects without matches. See [workspace navigation](docs/workspace-interactions.md#navigation-and-visibility).
+- **Session status filters** — choose All, Active, or Sleeping below sidebar search. Blue Sleeping sessions wait to start or resume; search stays within the saved filter and hides projects without matches. See [workspace navigation](docs/sidebar-and-navigation.md#navigation-and-visibility).
 - **Compact project and session creation** — arrange the basic settings across the dialog, expand worker and advanced options when needed, and keep Create/Cancel visible on smaller screens. See [session creation](docs/session-creation.md).
 - **Tabs & nested splits** — horizontal/vertical panes, 5-zone drag-and-drop (center = merge as tab, edges = split), resizable splitters
 - **Open current project** — right-click a local session tab to open its project folder in Windows File Explorer, including when another project is active
@@ -70,7 +70,8 @@ Instead of juggling a pile of terminal windows, you register each project once, 
 |---|:---:|:---:|:---:|
 | Claude Code | ✅ | ✅ (`--resume`) | ✅ |
 | Codex | ✅ | ✅ (`resume`) | ✅ |
-| Qwen | ✅ | — | — (terminal-only) |
+| Qwen | ✅ | — | ✅ |
+| Antigravity CLI | — | — | — (terminal-only) |
 | Cline | — | — | — (terminal-only) |
 | Shell only | — | — | — |
 
@@ -141,11 +142,12 @@ The canonical OKF v0.2 knowledge index is [`docs/index.md`](docs/index.md):
 
 - [product-overview.md](docs/product-overview.md) — product goals, runtime shape, capabilities, and variants
 - [system-architecture.md](docs/system-architecture.md) — Electron boundaries, workspace model, layout, and IPC
-- [workspace-interactions.md](docs/workspace-interactions.md) — durable workspace interaction rules
-- [remote-service.md](docs/remote-service.md) — authenticated Remote PWA and Android access
+- [workspace-interactions.md](docs/workspace-interactions.md) — workspace behavior entry point, with guides for the [sidebar](docs/sidebar-and-navigation.md), [Project Board](docs/project-board.md), [terminal](docs/terminal-view.md) and [chat](docs/chat-view.md)
+- [remote-service.md](docs/remote-service.md) — authenticated Remote PWA and Android access, with guides for [chat](docs/remote-chat.md), [session navigation](docs/remote-session-navigation.md) and [documents and media](docs/remote-documents-and-media.md)
 - [session-lifecycle-and-resume.md](docs/session-lifecycle-and-resume.md) — PTY lifecycle, hooks, cancellation, and provider resume
 - [local-dashboard.md](docs/local-dashboard.md) / [usage-accounting.md](docs/usage-accounting.md) — local Dashboard and usage accounting
 - [development-and-build.md](docs/development-and-build.md) / [release-playbook.md](docs/release-playbook.md) — development, packaging, signing, and publication
+- [exe-release-workflow.md](docs/exe-release-workflow.md) / [store-release-workflow.md](docs/store-release-workflow.md) — EXE and Microsoft Store release procedures
 - [known-limitations.md](docs/known-limitations.md) — confirmed constraints and review triggers
 
 ## License

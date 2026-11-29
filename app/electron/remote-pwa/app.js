@@ -3980,6 +3980,11 @@ async function cancelSession(agentId) {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+    if (result.status === 'cancelling') {
+      showToast(t("작업 중지를 요청했습니다."));
+      await fetchState({ quiet: true });
+      return true;
+    }
     // The endpoint also emits a synthetic cancelled hook. Optimistically mark
     // the transcript idle so the composer queue is usable before the next
     // state/chat refresh reaches this client.
@@ -5601,7 +5606,7 @@ function syncMobileAppDownload(info) {
   if (ui.apkCompatibilityNote) {
     const incompatible = info?.reason === 'service-path-incompatible';
     const message = incompatible
-      ? t('Android APK {0}은 이 주소의 하위 경로를 지원하지 않습니다. 브라우저에서 Remote를 이용할 수 있습니다.', [info.version]) : '';
+      ? t('이 PC에 포함된 Android APK는 {0}입니다. 여기서 다운로드하려면 APK {1} 이상이 포함된 데스크톱 업데이트가 필요합니다. 브라우저에서는 계속 접속할 수 있습니다.', [info.version, info.minimumVersion || '1.8.2.30']) : '';
     if (ui.apkCompatibilityNote.textContent !== message) ui.apkCompatibilityNote.textContent = message;
     if (ui.apkCompatibilityNote.hidden === incompatible) ui.apkCompatibilityNote.hidden = !incompatible;
   }

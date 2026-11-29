@@ -31,10 +31,19 @@ if (state.launches === 1) {
 const folder = path.join(process.env.CODEX_HOME, 'sessions', '2026', '11', '16'); fs.mkdirSync(folder, { recursive: true });
 const transcript = path.join(folder, `rollout-2026-11-16T00-00-00-${state.sessionId}.jsonl`);
 const append = (type, payload) => fs.appendFileSync(transcript, JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\n');
-const hook = async event => {
+const hookNames = { 'session-start': 'SessionStart', working: 'UserPromptSubmit', done: 'Stop' };
+const hook = async (event, extra = {}) => {
   const response = await fetch(`http://127.0.0.1:${process.env.MULTIAGENT_PORT}/event`, { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token: process.env.MULTIAGENT_TOKEN, id, event, hook_event_name: event === 'session-start' ? 'SessionStart' : 'Stop', session_id: state.sessionId, cwd: process.cwd(), transcript_path: transcript }) });
+    body: JSON.stringify({ token: process.env.MULTIAGENT_TOKEN, id, event, hook_event_name: hookNames[event], session_id: state.sessionId, cwd: process.cwd(), transcript_path: transcript, ...extra }) });
   if (!response.ok) throw Error('Fixture hook failed: ' + response.status);
+  return response.text();
+};
+// What a CLI does with its prompt-submit hook output: keep the added context.
+const attachedBody = text => {
+  try {
+    const context = JSON.parse(JSON.parse(text).stdout).hookSpecificOutput.additionalContext;
+    return context.match(/\n----- BEGIN MESSAGE [0-9a-f-]{36} -----\n([\s\S]*)\n----- END MESSAGE [0-9a-f-]{36} -----$/)?.[1] ?? null;
+  } catch { return null; }
 };
 const resumeIndex = process.argv.indexOf('resume');
 if (state.launches === 1) {
@@ -51,23 +60,42 @@ process.stdin.setRawMode?.(true); process.stdin.resume(); paint();
 process.stdin.on('data', async chunk => {
   input += chunk.toString('utf8');
   state.lastInput = input.slice(-2400); save();
-  // A real multiline TUI repaints a staged paste before Enter. ConPTY may
-  // coalesce cursor-only writes, so visibly redraw a separate status row.
-  if (!staged && input.includes('\x1b[201~')) { staged = true; process.stdout.write('\x1b[2;1H\x1b[2m[paste staged]\x1b[0m\x1b[1;3H'); }
   if (draft && input.includes('\x0c')) { draft = false; input = ''; paint(); return; }
+  // A real TUI shows a pasted draft at its prompt before Enter arrives, and
+  // the host submits only after it has read that complete draft back.
+  if (!staged && !draft && input.includes('\x1b[201~')) {
+    staged = true;
+    process.stdout.write('\x1b[2J\x1b[H\x1b[?25h› ' + input.slice(input.indexOf('\x1b[200~') + 6, input.indexOf('\x1b[201~')));
+  }
   const delivery = input.match(/\[Acedia handoff: ([0-9a-f-]{36})\]/), notification = input.match(/Acedia session message ([0-9a-f-]{36})\. Read[^\r\n\x1b]+/);
   if (handling || !delivery || !notification || !/[\r\n]$/.test(input)) return;
   handling = true;
   try {
     if (draft) throw Error('Notification was written into a draft');
-    const messageId = notification[1], wire = input.slice(delivery.index).trimEnd();
-    append('event_msg', { type: 'task_started', turn_id: 'resumed-fixture-turn' });
+    const enterAt = Date.now();
+    const messageId = notification[1], wire = input.slice(delivery.index).replace(/\x1b\[20[01]~/g, '').trimEnd();
+    const turn = 'resumed-fixture-turn-' + (state.notifications + 1);
+    // The prompt-submit hook runs before the turn; its output may carry the body.
+    let original = attachedBody(await hook('working', { prompt: wire.slice(0, 500) }));
+    const via = original === null ? 'receive' : 'hook';
+    append('event_msg', { type: 'task_started', turn_id: turn });
     append('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: wire }] });
-    const response = await fetch(`http://127.0.0.1:${process.env.MULTIAGENT_PORT}/integration/v1/workspace/messages/receive`, { method: 'POST',
-      headers: { authorization: 'Bearer ' + process.env.MULTIAGENT_TOKEN, 'x-acedia-agent-id': id, 'content-type': 'application/json' }, body: JSON.stringify({ messageId }) });
-    if (!response.ok) throw Error('Fixture body receive failed: ' + response.status);
-    const received = await response.json(); state.original = received.messages[0].message; state.messageId = messageId; state.notifications++; save();
-    append('event_msg', { type: 'task_complete', turn_id: 'resumed-fixture-turn' }); await hook('done');
+    if (original === null) {
+      const response = await fetch(`http://127.0.0.1:${process.env.MULTIAGENT_PORT}/integration/v1/workspace/messages/receive`, { method: 'POST',
+        headers: { authorization: 'Bearer ' + process.env.MULTIAGENT_TOKEN, 'x-acedia-agent-id': id, 'content-type': 'application/json' }, body: JSON.stringify({ messageId }) });
+      if (!response.ok) throw Error('Fixture body receive failed: ' + response.status);
+      original = (await response.json()).messages[0].message;
+    }
+    state.original = original; state.messageId = messageId; state.bodyVia = via; state.notifications++;
+    state.history = [...(state.history || []), { messageId, via }]; save();
+    // A message can ask this peer to stay in its turn, as a real task would.
+    const work = Number(original.match(/\[fixture work (\d{1,5}) ms\]/)?.[1] || 0);
+    if (work) {
+      process.stdout.write('\x1b[2J\x1b[H• Working (esc to interrupt)\r\n');
+      await new Promise(resolve => setTimeout(resolve, work));
+    }
+    append('event_msg', { type: 'task_complete', turn_id: turn }); await hook('done');
+    state.timeline = [...(state.timeline || []), { enterAt, doneAt: Date.now() }]; save();
     input = ''; staged = false; paint();
   } catch (error) { state.error = error.message; save(); process.exitCode = 1; }
   finally { handling = false; }

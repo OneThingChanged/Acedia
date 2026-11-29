@@ -24,4 +24,4 @@ const zip = (source, destination) => {
 fs.mkdirSync(path.join(target, 'downloads'));
 zip(client, path.join(target, 'downloads/acedia-usage-client.zip'));
 zip(target, target + '.zip');
-console.log(JSON.stringify({ target, archive: target + '.zip', client: 'downloads/acedia-usage-client.zip', start: 'node start.mjs', lan: 'start-lan.cmd', dependencies: 'Node.js 22.13+ on server and clients; no npm install required' }));
+console.log(JSON.stringify({ target, archive: target + '.zip', client: 'downloads/acedia-usage-client.zip', start: 'node start.mjs', lan: 'start-lan.cmd', dependencies: 'Node.js 22.23.4+, 24.22.1+ or 26.12.1+ on server and clients; no npm install required' }));

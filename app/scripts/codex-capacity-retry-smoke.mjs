@@ -18,7 +18,7 @@ fs.writeFileSync(path.join(home, 'config.toml'), `[projects.${JSON.stringify(roo
 const calls = [], updates = [];
 let mode = 'recover', terminal, service, transcript, sessionId, polling;
 const safeStorage = { isEncryptionAvailable: () => true, encryptString: s => Buffer.from(s), decryptString: b => b.toString() };
-const pool = new AccountPool(path.join(root, 'pool'), { port: 0, safeStorage, fetchImpl: async (url, options) => {
+const pool = new AccountPool(path.join(root, 'pool'), { legacyModelProxy: true, port: 0, safeStorage, fetchImpl: async (url, options) => {
   if (url.includes('/models')) return new Response('{"models":[]}', { headers: { 'content-type': 'application/json' } });
   const request = JSON.parse(options.body);
   calls.push({ account: options.headers['chatgpt-account-id'], model: request.model, effort: request.reasoning?.effort, input: request.input });

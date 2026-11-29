@@ -16,7 +16,7 @@ const run = (file, args) => {
   if (result.status !== 0) throw Error('Command failed: ' + file);
 };
 try {
-  console.log('Acedia Usage — Codex CLI collector setup (Node.js 22.13+)');
+  console.log('Acedia Usage — Codex CLI collector setup (Node.js 22.23.4+, 24.22.1+ or 26.12.1+)');
   console.log('Sends token counts, model/settings, account identity, Windows user and local IP. No conversation content.');
   const origin = (await input.question('Server URL (e.g. http://192.168.1.20:3007): ')).trim();
   let lan = false;

@@ -4,7 +4,7 @@ import { RemoteAppStartup, WindowsLoginStartup } from './app-startup.mjs';
 function loginFixture(patch={}) {
   let native={openAtLogin:false,executableWillLaunchAtLogin:false,launchItems:[]};
   const app={isPackaged:true,getLoginItemSettings:vi.fn(()=>native),setLoginItemSettings:vi.fn(value=>{
-    native={openAtLogin:value.openAtLogin,executableWillLaunchAtLogin:value.openAtLogin,launchItems:[{name:value.name,enabled:value.enabled}]};
+    native={openAtLogin:value.openAtLogin,executableWillLaunchAtLogin:value.openAtLogin,launchItems:[{name:value.name,enabled:value.enabled,args:value.args}]};
   })};
   const options={app,platform:'win32',executable:'C:/Program Files/Acedia/Acedia.exe',variant:{id:'standard',appUserModelId:'com.jintae.multiagent.electron'},...patch};
   return {app,service:new WindowsLoginStartup(options),native:value=>{native=value;}};
@@ -22,6 +22,13 @@ it('reflects Windows-disabled startup without re-enabling it or modifying anothe
   expect(f.service.set(true).enabled).toBe(true);
   const company=loginFixture({variant:{id:'company',appUserModelId:'com.jintae.multiagent.company.electron'}});company.service.set(true);
   expect(company.app.setLoginItemSettings.mock.calls[0][0].name).toContain('.company.');
+});
+it('round-trips an explicit background host login entry without creating another entry', () => {
+  const f = loginFixture();
+  expect(f.service.set(true, true)).toMatchObject({ enabled: true, background: true });
+  expect(f.app.setLoginItemSettings).toHaveBeenLastCalledWith(expect.objectContaining({ args: ['--background-host'] }));
+  expect(f.service.set(true, false)).toMatchObject({ enabled: true, background: false });
+  expect(f.app.setLoginItemSettings).toHaveBeenLastCalledWith(expect.objectContaining({ args: [] }));
 });
 it.each([{platform:'linux'},{isolated:true},{windowsStore:true},{app:{isPackaged:false}},{variant:{id:'store'}}])('does not register unsupported/development profiles %#',patch=>{
   const f=loginFixture(patch);expect(f.service.read().supported).toBe(false);expect(()=>f.service.set(true)).toThrow();expect(f.app.setLoginItemSettings).not.toHaveBeenCalled();

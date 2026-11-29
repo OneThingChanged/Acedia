@@ -1,6 +1,6 @@
-# MultiAgent App
+# Acedia App
 
-This directory contains the Electron + React + TypeScript desktop app.
+This directory contains the Electron + React + TypeScript desktop app (formerly MultiAgent).
 
 ## 한국어
 

@@ -12,6 +12,7 @@ const INVOKE_COMMANDS = Object.freeze([
   "session_deliveries_get",
   "task_orchestration",
   "open_project_board", "project_board_snapshot", "project_board_delegated_wait", "project_board_transfer_detail", "project_board_ack", "project_board_ack_results", "project_board_preferences", "project_board_open_session", "project_board_session_action", "project_board_manage_session", "project_board_manage_project",
+  "project_board_question", "project_board_retry_transfer",
   "saved_commands_get", "saved_commands_set", "saved_command_resolve", "project_startup_claim",
   "runtime_flags", "session_recovery",
   "app_startup_get", "app_startup_set",
@@ -100,6 +101,7 @@ const INVOKE_COMMANDS = Object.freeze([
   "git_log",
   "git_commit_files",
   "git_commit_diff",
+  "git_create_session_worktree",
   "resource_usage",
   "set_titlebar_overlay",
   "list_ports",
@@ -184,10 +186,6 @@ const INVOKE_COMMANDS = Object.freeze([
   "startup_update_check",
   "startup_update_dismiss",
   "download_and_install_update",
-  "get_developer_update_settings",
-  "set_developer_update_directory",
-  "check_for_developer_update",
-  "install_developer_update",
   "storage_snapshot_get",
   "persist_storage_snapshot",
   "reopen_state_get",
@@ -338,17 +336,20 @@ function assertInvokeRequest(command, rawArgs) {
     case "get_sidebar_session_models":
       if (Object.keys(args).length) throw new TypeError("Unexpected sidebar model arguments");
       break;
+    case 'project_board_question':
     case 'project_board_ack':
     case 'project_board_ack_results':
     case 'project_board_open_session':
       if (command !== 'project_board_ack_results' || args.id !== undefined) assertId(args);
-      if (Object.keys(args).some(key => !['id', ...(command === 'project_board_ack' ? ['fingerprint', 'itemId'] : command === 'project_board_ack_results' ? ['results'] : ['compose', 'reviewResults'])].includes(key))
+      if (Object.keys(args).some(key => !['id', ...(['project_board_ack', 'project_board_question'].includes(command) ? ['fingerprint', 'itemId'] : command === 'project_board_ack_results' ? ['results'] : ['compose', 'reviewResults'])].includes(key))
         || args.itemId !== undefined && (typeof args.itemId !== 'string' || !/^[a-f0-9]{64}$/.test(args.itemId))
-        || command === 'project_board_ack' && (typeof args.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(args.fingerprint))
+        || ['project_board_ack', 'project_board_question'].includes(command) && (typeof args.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(args.fingerprint))
+        || command === 'project_board_question' && !args.itemId
         || command === 'project_board_open_session' && args.compose !== undefined && typeof args.compose !== 'boolean') throw new TypeError('Invalid board session');
       { const results = command === 'project_board_ack_results' ? args.results : args.reviewResults;
         if ((command === 'project_board_ack_results' || results !== undefined) && (!Array.isArray(results) || results.length > 1500 || results.some(r => !r || typeof r !== 'object' || Object.keys(r).some(k => !['id', 'fingerprint'].includes(k)) || typeof r.id !== 'string' || typeof r.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(r.id) || !/^[a-f0-9]{64}$/.test(r.fingerprint)))) throw new TypeError('Invalid board result list'); }
       break;
+    case 'project_board_retry_transfer':
     case 'project_board_transfer_detail':
       if (Object.keys(args).some(key => key !== 'id') || typeof args.id !== 'string' || !args.id || args.id.length > 128 || /[\x00-\x1f]/.test(args.id)) throw new TypeError('Invalid board transfer');
       break;
@@ -375,8 +376,8 @@ function assertInvokeRequest(command, rawArgs) {
     }
     case 'app_startup_get':
     case 'app_startup_set':
-      if (Object.keys(args).some(key => command === 'app_startup_get' || key !== 'enabled')
-        || command === 'app_startup_set' && typeof args.enabled !== 'boolean') throw new TypeError('Invalid app startup setting');
+      if (Object.keys(args).some(key => command === 'app_startup_get' || !['enabled', 'background'].includes(key))
+        || command === 'app_startup_set' && (typeof args.enabled !== 'boolean' || args.background !== undefined && typeof args.background !== 'boolean')) throw new TypeError('Invalid app startup setting');
       break;
     case 'remote_config_set':
       if (!args.config || typeof args.config !== 'object' || Array.isArray(args.config)
@@ -870,6 +871,9 @@ function assertInvokeRequest(command, rawArgs) {
       }
       break;
     case "git_status":
+    case "git_create_session_worktree":
+      if (Object.keys(args).some(k => !['projectId', 'sessionId'].includes(k)) || typeof args.projectId !== 'string' || !args.projectId || args.projectId.length > 256 || typeof args.sessionId !== 'string' || !/^[a-f0-9-]{36}$/i.test(args.sessionId)) throw new TypeError('Invalid session worktree request');
+      break;
     case "git_changes":
       assertPathString(args.folder, "folder");
       break;
@@ -1002,9 +1006,6 @@ function assertInvokeRequest(command, rawArgs) {
       break;
     case "usage_profile_visibility_set":
       if (typeof args.profileKey !== "string" || !/^(codex|claude):(default|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(args.profileKey) || typeof args.hidden !== "boolean") throw new TypeError("Invalid usage profile visibility");
-      break;
-    case "set_developer_update_directory":
-      assertPathString(args.directory, "developer update directory");
       break;
   }
   return args;

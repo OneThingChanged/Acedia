@@ -7,7 +7,8 @@ tags:
   - integration
   - hooks
 status: stable
-stale_after: 2026-10-31
+last_updated: 2026-11-28
+stale_after: 2027-02-28
 sources:
   - id: integration-model
     resource: ../app/electron/services/miracontrol-integration.mjs

@@ -2,6 +2,7 @@ import { TerminalBellParser } from './notification-policy.mjs';
 import { SequencedTerminalBuffer } from "./terminal-stream.mjs";
 
 const TERMINATING_ACTIONS = new Set(["sleep", "close", "restart"]);
+const OUTPUT_PER_TURN = 64 * 1024;
 
 /**
  * Owns PTY processes and their bounded output models independently from any
@@ -67,6 +68,39 @@ export class TerminalSessionService {
     entry.lastInputAt = entry.lastOutputAt = entry.lastViewedAt = entry.startedAt;
     entry.firstMessageInput = entry.firstMessageSubmitted = false;
     const bellParser = new TerminalBellParser();
+    entry.outputChunks = [];
+    entry.outputRemaining = OUTPUT_PER_TURN;
+    const drainOutput = () => {
+      while (entry.outputRemaining > 0 && entry.outputChunks.length) {
+        const next = entry.outputChunks[0];
+        let end = Math.min(next.length, entry.outputRemaining);
+        // Keep a UTF-16 surrogate pair in the same delivery segment.
+        if (end < next.length && /[\uD800-\uDBFF]/.test(next[end - 1])) end--;
+        if (!end) break;
+        const data = end === next.length ? entry.outputChunks.shift() : next.slice(0, end);
+        if (end < next.length) entry.outputChunks[0] = next.slice(end);
+        entry.outputRemaining -= data.length;
+        entry.onRawData?.(data);
+        if (bellParser.push(data)) this.onBell(id);
+        this.#publish(entry, entry.filter.push(data));
+        if (this.sessions.get(id) !== entry) break;
+      }
+    };
+    const scheduleOutput = () => {
+      if (entry.outputTimer) return;
+      entry.outputTimer = setImmediate(() => {
+        entry.outputTimer = null;
+        if (this.sessions.get(id) !== entry) return;
+        entry.outputRemaining = OUTPUT_PER_TURN;
+        drainOutput();
+        if (entry.outputChunks.length) scheduleOutput();
+        else if (entry.outputPaused) {
+          entry.outputPaused = false;
+          entry.process.resume();
+        }
+      });
+      entry.outputTimer.unref?.();
+    };
 
     if (!this.isSpawnCurrent(id, generation) || this.sessions.has(id)) {
       this.#release(entry, true);
@@ -79,14 +113,21 @@ export class TerminalSessionService {
     });
     this.#notifySessionsChanged("spawn");
     entry.process.onData((data) => {
-      if (this.sessions.get(id) !== entry) return;
+      if (this.sessions.get(id) !== entry || !data) return;
       entry.lastOutputAt = Date.now();
-      entry.onRawData?.(data);
-      if (bellParser.push(data)) this.onBell(id);
-      const visibleData = entry.filter.push(data);
-      this.#publish(entry, visibleData);
+      entry.outputChunks.push(data);
+      drainOutput();
+      if (this.sessions.get(id) !== entry) return;
+      if (entry.outputChunks.length && !entry.outputPaused && typeof entry.process.pause === 'function' && typeof entry.process.resume === 'function') {
+        entry.outputPaused = true;
+        entry.process.pause();
+      }
+      scheduleOutput();
     });
     entry.process.onExit(({ exitCode }) => {
+      if (this.sessions.get(id) !== entry) return;
+      entry.outputRemaining = Infinity;
+      drainOutput();
       if (this.sessions.get(id) !== entry) return;
       this.#publish(entry, entry.filter.finish());
       this.#remember(entry, "natural");
@@ -202,6 +243,8 @@ export class TerminalSessionService {
   #release(entry, killProcess) {
     if (entry.released) return;
     entry.released = true;
+    clearImmediate(entry.outputTimer);
+    entry.outputChunks.length = 0;
     if (entry.initTimer) {
       clearTimeout(entry.initTimer);
       entry.initTimer = null;

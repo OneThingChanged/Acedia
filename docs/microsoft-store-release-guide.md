@@ -8,8 +8,8 @@ tags:
   - msix
   - microsoft-store
 status: draft
-last_updated: 2026-09-04
-stale_after: 2026-10-04
+last_updated: 2026-11-28
+stale_after: 2027-02-28
 sources:
   - id: desktop-manifest
     resource: ../app/package.json
@@ -72,7 +72,21 @@ Standard 개발자 NSIS와 Company GitHub 배포는 [전체 릴리스 플레이�
 따른다. `deploy live` 또는 GitHub Release 요청만으로 Store 제출까지 진행하지
 않으며, Store 빌드·업로드·인증 제출은 별도 요청으로 취급한다.[^release-playbook]
 
-## 현재 상태 — 2026-09-04
+## 최신 상태
+
+2026-11-28 문서 정리 시점에 기록으로 확인되는 Store 상태는 다음과 같다. 실제 값은
+`node app/scripts/release-store.mjs doctor --online`으로 다시 조회한다.
+
+| 항목 | 값 |
+| --- | --- |
+| 게시 확인 버전 | `1.8.1.0` (Submission 5, API `Published`) |
+| 마지막 제출 | `1.8.2.0`, 2026-09-09 API commit 후 `Certification` 진입 확인 |
+| `1.8.2.0` 게시·설치 검증 | 기록 없음. Store에서 설치·업데이트한 뒤 확인 필요 |
+| 상세 기록 | [1.8.2.0 Store API 배포](store-release-1-8-2-0-2026-09-09.md) |
+
+아래 2026-09-04 표는 `1.7.x` 시점의 과거 기록이며 현재 절차의 근거로 쓰지 않는다.
+
+## 과거 상태 기록 — 2026-09-04
 
 | 항목 | 값 |
 | --- | --- |
@@ -170,7 +184,7 @@ Microsoft는 개인정보를 처리하는 앱에 유효한 개인정보처리방
 기본 소스 검증:
 
 ```powershell
-cd "K:\AI\MultiAgent\app"
+cd app
 npm test
 npm run build
 npm run electron:smoke
@@ -181,7 +195,7 @@ npm run electron:smoke
 프로덕션 Store 패키지를 빌드하고 검증한다.
 
 ```powershell
-cd "K:\AI\MultiAgent\app"
+cd app
 npm run release:build:store
 npm run release:verify:store
 ```
@@ -207,7 +221,7 @@ npm run release:verify:store
 Certification Kit을 실행한다.
 
 ```powershell
-cd "K:\AI\MultiAgent\app"
+cd app
 pwsh -NoLogo -NoProfile -File .\scripts\test-electron-store-wack.ps1 `
   -MetadataPath .\electron-dist\store\Acedia-Store-Release.metadata.json
 ```
@@ -353,8 +367,8 @@ Microsoft Entra ID 인증이 필요하다.[^msstore-cli]
 도입 시에는 처음부터 자동 제출하지 말고 `--noCommit`으로 초안까지만 만든다.
 
 ```powershell
-msstore publish "K:\AI\MultiAgent\app" `
-  --inputFile "K:\AI\MultiAgent\app\electron-dist\store\Acedia-Store-Release-X.Y.Z.0-x64.msix" `
+msstore publish "app" `
+  --inputFile "app\electron-dist\store\Acedia-Store-Release-X.Y.Z.0-x64.msix" `
   --appId 9NVBSGNRTPLR `
   --noCommit
 ```

@@ -51,11 +51,11 @@ sources:
 node app/scripts/package-usage-server.mjs .acedia/usage-server-package
 ```
 
-Windows에서 실행하면 출력 폴더와 같은 이름의 `.zip`을 함께 생성합니다. 폴더에는 `start.mjs`, `start-lan.cmd`, `admin.mjs`, `package.json`, `README.md`, `runtime/`, `client/`, `downloads/acedia-usage-client.zip`이 들어갑니다. 사용자 ZIP에는 설치 안내·Codex 플러그인 원본·수집기 런타임이 포함됩니다. 서버와 사용자 PC 모두 Node.js 22.13 이상이 필요합니다. 실행 중인 서버의 DB·관리 키는 포함하지 않습니다. 저장소의 `usage-server/`만 복사하면 `runtime/`이 없으므로 위 패키징 절차를 사용합니다.
+Windows에서 실행하면 출력 폴더와 같은 이름의 `.zip`을 함께 생성합니다. 폴더에는 `start.mjs`, `start-lan.cmd`, `admin.mjs`, `package.json`, `README.md`, `runtime/`, `client/`, `downloads/acedia-usage-client.zip`이 들어갑니다. 사용자 ZIP에는 설치 안내·Codex 플러그인 원본·수집기 런타임이 포함됩니다. 서버와 사용자 PC 모두 Node.js 보안 기준(22.x의 22.23.4 이상, 24.x의 24.22.1 이상 또는 26.x의 26.12.1 이상)을 충족해야 합니다. 실행 중인 서버의 DB·관리 키는 포함하지 않습니다. 저장소의 `usage-server/`만 복사하면 `runtime/`이 없으므로 위 패키징 절차를 사용합니다.
 
 ## 새 서버 실행
 
-1. 대상 PC에 Node.js 22.13 이상을 준비합니다.
+1. 대상 PC에 위 보안 기준을 충족하는 Node.js를 준비합니다.
 2. 서버 ZIP을 원하는 폴더에 풉니다.
 3. 압축을 푼 폴더에서 다음 명령을 실행합니다. 별도 `npm install`은 필요하지 않습니다.
 

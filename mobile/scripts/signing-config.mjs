@@ -10,7 +10,7 @@ export const mobileRoot = path.dirname(path.dirname(fileURLToPath(import.meta.ur
 export const signingEnvPath = path.join(mobileRoot, ".env.signing.local");
 export const signingPublicMetadataPath = path.join(mobileRoot, ".release-signing.public.local.json");
 
-const defaultKeystorePath = path.join(
+export const defaultKeystorePath = path.join(
   os.homedir(),
   ".multiagent-signing",
   "multiagent-mobile-release.p12",
@@ -20,26 +20,43 @@ function fromEnvironmentOrFile(environment, values, name, fallback = "") {
   return String(environment[name] || values[name] || fallback).trim();
 }
 
+function windowsSigningCredential(action, requireExisting = false) {
+  const powershell = path.join(process.env.SystemRoot || "C:/Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const script = path.join(mobileRoot, "scripts", "windows-signing-credential.ps1");
+  const result = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", script, "-Action", action,
+    ...(requireExisting ? ["-RequireExisting"] : [])], { encoding: "utf8", windowsHide: true });
+  if (result.status === 3) return null;
+  if (result.error || result.status !== 0) throw new Error("Windows Credential Manager could not open the Acedia signing entry.");
+  return result.stdout.trim();
+}
+
+export function initializeWindowsSigningCredential() {
+  if (process.platform !== "win32") throw new Error("Windows Credential Manager is available on Windows only.");
+  if (windowsSigningCredential("Initialize", fs.existsSync(defaultKeystorePath)) === null) {
+    throw new Error("The release keystore already exists. Restore its password before using Windows Credential Manager.");
+  }
+}
+
 export function loadSigningEnvironment(options = {}) {
   const environment = options.environment || process.env;
   const envFile = options.envFile || signingEnvPath;
   const values = fs.statSync(envFile, { throwIfNoEntry: false })?.isFile()
     ? parseEnv(fs.readFileSync(envFile, "utf8"))
     : {};
-  const storePassword = fromEnvironmentOrFile(
+  const configuredPassword = fromEnvironmentOrFile(
     environment,
     values,
     "MULTIAGENT_ANDROID_KEYSTORE_PASSWORD",
   );
+  const keystorePath = path.resolve(fromEnvironmentOrFile(environment, values, "MULTIAGENT_ANDROID_KEYSTORE_PATH", defaultKeystorePath));
+  const storedPassword = !configuredPassword && !options.environment && process.platform === "win32" && keystorePath === defaultKeystorePath
+    ? windowsSigningCredential("Read") : null;
+  const storePassword = configuredPassword || storedPassword || "";
   const config = {
     envFile,
-    keystorePath: path.resolve(fromEnvironmentOrFile(
-      environment,
-      values,
-      "MULTIAGENT_ANDROID_KEYSTORE_PATH",
-      defaultKeystorePath,
-    )),
+    keystorePath,
     storePassword,
+    passwordFromWindows: Boolean(storedPassword),
     keyAlias: fromEnvironmentOrFile(
       environment,
       values,
@@ -85,7 +102,7 @@ export function writeSigningFiles(config, certificateSha256) {
     `MULTIAGENT_ANDROID_CERT_SHA256=${quoteEnv(certificateSha256)}`,
     "",
   ].join("\n");
-  fs.writeFileSync(config.envFile, text, { encoding: "utf8", mode: 0o600 });
+  if (!config.passwordFromWindows) fs.writeFileSync(config.envFile, text, { encoding: "utf8", mode: 0o600 });
   fs.writeFileSync(signingPublicMetadataPath, `${JSON.stringify({
     certificateSha256,
     apkPath: path.join(mobileRoot, "android", "app", "build", "outputs", "apk", "release", "app-release.apk"),

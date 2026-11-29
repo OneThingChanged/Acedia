@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SessionMessages, sessionMessageText } from './session-messages.mjs';
+import { ATTACHED_BODY_MAX_CHARS, SessionMessages, attachedMessageContext, sessionMessageNotification, sessionMessageText } from './session-messages.mjs';
 import { SessionDeliveries } from './session-delivery.mjs';
 import { SessionReadiness } from './session-readiness.mjs';
 import { WorkspaceManagement } from './workspace-management.mjs';
@@ -78,6 +78,22 @@ it('waits for startup once, captures the first bound conversation and never repl
   expect(one.messageId).toBe(two.messageId);
   expect(f.notify).toHaveBeenCalledExactlyOnceWith('sender', expect.objectContaining({ expectedConversationId: 'new-conversation' }));
   await f.call('message-send', body); expect(f.notify).toHaveBeenCalledOnce();
+});
+it('keeps a native handoff pinned to one conversation and retries the original queued ID once', async () => {
+  const f = fixture();
+  let ready = false;
+  const entry = { aiToolId: 'codex', poolRouted: true };
+  f.service.context = id => f.active.has(id) ? { entry, conversationId: 'conversation' } : null;
+  f.service.prepare = async (_id, options) => { expect(options.transport).toBe('native'); return { ready, reason: 'native-turn-not-ready' }; };
+  const body = { sessionId: 'receiver', expectedConversationId: 'conversation', requestKey: 'native-once', message: text, transport: 'native', waitMs: 0 };
+  const queued = await f.call('message-send', body);
+  expect(queued.delivery).toMatchObject({ status: 'queued', reason: 'native-turn-not-ready' });
+  ready = true;
+  await expect(f.service.retryQueued(queued.messageId)).resolves.toMatchObject({ status: 'started' });
+  expect(f.notify).toHaveBeenCalledExactlyOnceWith('sender', expect.objectContaining({ transport: 'native', expectedConversationId: 'conversation', message: expect.stringContaining(queued.messageId) }));
+  expect((await f.call('message-send', body)).messageId).toBe(queued.messageId);
+  await expect(f.service.retryQueued(queued.messageId)).rejects.toMatchObject({ statusCode: 409 });
+  expect(f.notify).toHaveBeenCalledOnce();
 });
 it('queues initialization timeouts but refuses another runtime or conversation', async () => {
   for (const change of ['timeout', 'runtime', 'conversation']) {
@@ -297,6 +313,86 @@ it('fails closed for corrupt stored content and after a persistence failure', as
   const g = fixture(); fs.mkdirSync(g.options.file + '.tmp');
   await expect(g.call('message-send', { sessionId: 'receiver', message: text, requestKey: 'fail' })).rejects.toMatchObject({ statusCode: 503 });
   expect(g.notify).not.toHaveBeenCalled();
+});
+it('delivers a waiting message when the receiver is woken, and does not rewrite the store while it stays busy', async () => {
+  const f = fixture(), entry = { aiToolId: 'codex', startedAt: 1 }; let ready = false;
+  f.service.context = () => ({ entry, conversationId: 'conversation' });
+  f.service.prepare = vi.fn(async () => ({ ready, reason: 'turn-working' }));
+  f.service.receipt = async () => null; f.service.wait = async () => {};
+  const queued = await f.call('message-send', { sessionId: 'receiver', message: text, requestKey: 'wake', waitMs: 0 });
+  expect(queued.delivery).toMatchObject({ status: 'queued', reason: 'turn-working' });
+  const save = vi.spyOn(f.service, 'save'), publish = vi.fn(); f.service.publish = publish;
+  f.service.prepare.mockClear();
+  await f.service.wake('receiver');
+  expect(f.service.prepare).toHaveBeenCalledTimes(4);
+  expect(save).not.toHaveBeenCalled(); expect(publish).not.toHaveBeenCalled(); expect(f.notify).not.toHaveBeenCalled();
+  await f.service.poll(); expect(save).not.toHaveBeenCalled();
+  ready = true;
+  await Promise.all([f.service.wake('receiver'), f.service.wake('receiver')]);
+  expect(f.notify).toHaveBeenCalledExactlyOnceWith('sender', expect.objectContaining({ sessionId: 'receiver', message: expect.stringContaining(queued.messageId) }));
+  expect(f.service.records[0].delivery.status).toBe('started');
+  await f.service.wake('receiver'); await f.service.wake('other');
+  expect(f.notify).toHaveBeenCalledOnce();
+});
+it('attaches a short body to the prompt of the exact receiver and conversation being notified, and counts it as read', async () => {
+  const f = fixture(); let release;
+  f.notify.mockImplementation(() => new Promise(resolve => { release = resolve; }));
+  const sending = f.call('message-send', { sessionId: 'receiver', message: text, requestKey: 'attach' });
+  await vi.waitFor(() => expect(f.notify).toHaveBeenCalled());
+  const record = f.service.records[0], notification = f.notify.mock.calls[0][1];
+  expect(notification.message).toBe(sessionMessageNotification(record.messageId, { attached: true }));
+  expect(notification.message).toMatch(/^[\x20-\x7e]+$/);
+  expect(f.service.attachment('other', notification.requestKey, 'conversation')).toBeNull();
+  expect(f.service.attachment('receiver', notification.requestKey, 'another-conversation')).toBeNull();
+  expect(f.service.attachment('receiver', 'text_' + '0'.repeat(32), 'conversation')).toBeNull();
+  expect(record.readAt).toBeNull();
+  const attached = f.service.attachment('receiver', notification.requestKey, 'conversation');
+  expect(attached).toMatchObject({ messageId: record.messageId, sourceId: 'sender', sourceName: '한글 관리자', message: text, bytes: Buffer.byteLength(text) });
+  const context = attachedMessageContext(attached);
+  expect(context).toContain(text); expect(context).toContain('sessionId sender'); expect(context).not.toContain('[Acedia handoff:');
+  release({ deliveryId: 'notification', status: 'received', receivedAt: 1000 });
+  expect(await sending).toMatchObject({ readAt: 1000, readVia: 'hook', bodyDelivery: 'attached', delivery: { status: 'received' }, hint: expect.stringContaining('finish your turn') });
+  expect((await f.call('message-receive', {}, 'receiver')).messages).toEqual([]);
+  expect((await f.call('message-receive', { messageId: record.messageId }, 'receiver')).messages[0].message).toBe(text);
+  const restarted = new SessionMessages(f.options);
+  expect(restarted.records[0]).toMatchObject({ readVia: 'hook', bodyDelivery: 'attached' });
+});
+it('keeps a long body in the inbox and types the plain reference for it', async () => {
+  const f = fixture(), long = '가'.repeat(ATTACHED_BODY_MAX_CHARS + 1);
+  const sent = await f.call('message-send', { sessionId: 'receiver', message: long, requestKey: 'long' });
+  const notification = f.notify.mock.calls[0][1];
+  expect(notification.message).toBe(sessionMessageNotification(sent.messageId));
+  expect(sent.bodyDelivery).toBeUndefined();
+  f.service.records[0].delivery = { status: 'sent' };
+  expect(f.service.attachment('receiver', notification.requestKey, 'conversation')).toBeNull();
+  expect(f.service.records[0].readAt).toBeNull();
+});
+it('follows pushed terminal receipts for the same sender and receiver without polling', async () => {
+  const f = fixture(); f.service.receipt = async () => null;
+  f.notify.mockResolvedValue({ deliveryId: 'd', status: 'received', receivedAt: 1000 });
+  expect((await f.call('message-send', { sessionId: 'receiver', message: text, requestKey: 'push' })).delivery.status).toBe('received');
+  const record = f.service.records[0], receipt = { requestKey: record.notificationKey, sourceId: 'sender', targetId: 'receiver', deliveryId: 'd' };
+  f.service.applyReceipt({ ...receipt, sourceId: 'other', status: 'started', startedAt: 1100 });
+  f.service.applyReceipt({ ...receipt, status: 'failed', reason: 'not-sent' });
+  expect(record.delivery.status).toBe('received');
+  f.service.applyReceipt({ ...receipt, status: 'started', startedAt: 1100, turnId: 'turn' });
+  expect(record.delivery).toMatchObject({ status: 'started', startedAt: 1100, turnId: 'turn' });
+  f.service.applyReceipt({ ...receipt, status: 'unconfirmed', reason: 'late' });
+  expect(record.delivery.status).toBe('started');
+  expect(JSON.parse(fs.readFileSync(f.options.file, 'utf8'))[0].delivery.status).toBe('started');
+});
+it('tells a session that finds its inbox empty to stop polling, and stops rechecking old uncertain receipts', async () => {
+  const f = fixture(); let clock = 1000; f.service.now = () => clock;
+  expect((await f.call('message-receive', {}, 'receiver')).hint).toMatch(/finish your turn/);
+  expect(await f.call('message-receive', { direction: 'outbox' })).not.toHaveProperty('hint');
+  f.notify.mockRejectedValue(Error('paste may have happened'));
+  const uncertain = await f.call('message-send', { sessionId: 'receiver', message: text, requestKey: 'uncertain-age' });
+  expect(uncertain.delivery.status).toBe('unconfirmed');
+  expect(await f.call('message-receive', { messageId: uncertain.messageId, markRead: false }, 'receiver')).not.toHaveProperty('hint');
+  f.service.receipt = vi.fn(async () => null);
+  await f.service.poll(); expect(f.service.receipt).toHaveBeenCalledOnce();
+  clock += 7 * 60 * 60 * 1000;
+  await f.service.poll(); expect(f.service.receipt).toHaveBeenCalledOnce();
 });
 
 async function integration() {

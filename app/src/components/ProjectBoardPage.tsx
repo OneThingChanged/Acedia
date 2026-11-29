@@ -13,8 +13,50 @@ import { PixelOffice } from './PixelOffice';
 import { boardOfficeData } from '../lib/boardOffice';
 import { SessionLifecycleButton } from './SessionLifecycleButton';
 import { BoardRequestDetail } from './BoardRequestDetail';
+import { QuestionForm } from './QuestionForm';
+import { parseChatPrompt } from '../lib/chatPrompt';
+import type { ChatAnswer } from '../../electron/shared/chat-prompt.mjs';
 import { latestIncoming, sessionTableMatches, transferTitle } from '../lib/sessionTable';
 import type { BoardEdgeStyle, BoardProjectManagement, BoardSessionManagement, BoardViewMode } from '../lib/workBoard';
+
+type BoardNativeQuestion = { sessionId: string; question: { id: string; question: string; answeredIndices?: number[] } };
+
+function BoardQuestionAction({ item, provider, onAnswered }: { item: BoardItem; provider: string; onAnswered: () => void }) {
+  const { text } = useAppLanguage();
+  const [current, setCurrent] = useState<BoardNativeQuestion | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [sent, setSent] = useState(false);
+  const prompt = current ? parseChatPrompt('question', current.question.question, null, provider) : null;
+  const questions = prompt?.questions?.filter((_, i) => !current?.question.answeredIndices?.includes(i)) ?? [];
+  const load = async () => {
+    setBusy(true);
+    setStatus('');
+    try {
+      const value = await invoke<BoardNativeQuestion | null>('project_board_question', { id: item.sessionId, itemId: item.id, fingerprint: item.fingerprint });
+      setCurrent(value);
+      if (!value) setStatus(text('이 질문은 세션에서 확인해 주세요.', 'This question needs attention in the session.'));
+    } catch (error) { setStatus(String(error)); }
+    finally { setBusy(false); }
+  };
+  const answer = async (answers: ChatAnswer[]) => {
+    if (!current || busy || sent) return;
+    setBusy(true);
+    setStatus('');
+    try {
+      await invoke('answer_question', { id: item.sessionId, sessionId: current.sessionId, questionId: current.question.id, answers });
+      setSent(true);
+      setStatus(text('답변을 전달했어요.', 'Answer sent.'));
+      onAnswered();
+    } catch (error) { setStatus(String(error)); }
+    finally { setBusy(false); }
+  };
+  return <div className="wb-question-action">
+    {questions.length ? <QuestionForm key={current?.question.id} questions={questions} disabled={busy || sent} onSubmit={answers => void answer(answers)} />
+      : <button type="button" disabled={busy} onClick={() => void load()}>{text('보드에서 답변하기', 'Answer on the board')}</button>}
+    {(status || (current && !questions.length)) && <p role="status">{status || text('이 질문은 세션에서 확인해 주세요.', 'This question needs attention in the session.')}</p>}
+  </div>;
+}
 
 const labels: Record<BoardState, [string, string]> = {
   idle: ['대기', 'Idle'], planned: ['배정 대기', 'Planned'], working: ['작업 중', 'Working'], waiting: ['내 답변 필요', 'Needs your answer'],
@@ -608,7 +650,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffi
         {selectedItem ? <article className="wb-result-detail"><span className="wb-detail-kind"><StateIcon state={selectedItem.kind}/>{text(...kinds[selectedItem.kind])}</span><h3>{selectedItem.kind === 'result' ? text('선택한 결과', 'Selected result') : actionLabel(selectedItem)}</h3><time>{new Date(selectedItem.createdAt).toLocaleString()}</time><p className="wb-copy">{selectedItem.summary || text('요약이 없습니다. 세션 대화에서 확인해 주세요.', 'Open the conversation for details.')}</p>
           {selectedItem.kind === 'result' && <><small>{selectedItem.scope === 'task' ? text('업무 검증 완료 결과', 'Verified task result') : selectedItem.scope === 'partial' ? text('부분 결과 · 업무 검증 전', 'Partial result · not verified') : text('응답 종료 결과 · 전체 업무 완료 판정 아님', 'Response result · not task verification')}</small><button className="wb-primary" disabled={busy || !!data?.storageError || !allItems.some(i => i.id === selectedItem.id)} onClick={() => { void acknowledge(selectedItem); }}>✓ {allItems.some(i => i.id === selectedItem.id) ? text('확인했어요', 'Reviewed') : text('확인 완료', 'Read')}</button><small>{text('이 결과 한 개만 확인 처리합니다. 승인·배포·세션 실행과는 무관합니다.', 'Reviews only this result; does not approve, publish or run work.')}</small></>}
           {!!selectedItem.artifacts?.length && <div className="wb-artifacts"><h3>{text('제출된 산출물', 'Submitted artifacts')}</h3>{selectedItem.artifacts.map((file, index) => <p className="wb-copy" key={index}>{file}</p>)}<small>{text('파일 열기·다운로드는 세션 대화에서 이용하세요.', 'Open or download these files in the conversation.')}</small></div>}
-          {selectedItem.kind === 'question' && <button className="wb-primary" disabled={busy} onClick={() => { void open(selectedSession.id, true); }}>{text('세션에서 답변하기', 'Answer in session')}</button>}
+          {selectedItem.kind === 'question' && <><BoardQuestionAction key={selectedItem.id} item={selectedItem} provider={selectedSession.provider} onAnswered={() => void refreshRef.current()} /><button disabled={busy} onClick={() => { void open(selectedSession.id, true); }}>{text('세션에서 답변하기', 'Answer in session')}</button></>}
           {selectedItem.kind === 'error' && <button disabled={busy || !!data?.storageError} onClick={() => { void acknowledge(selectedItem); }}>{text('이 오류 알림 정리', 'Dismiss this error notice')}</button>}
         </article> : selected?.itemId ? <p>{text('이 항목은 확인 또는 해결되었습니다.', 'This item was reviewed or resolved.')}</p> : <><h3>{text('미확인 항목', 'Unreviewed items')}</h3>{(itemsBySession.get(selectedSession.id) || []).map(item => <button className="wb-session-item" key={item.id} onClick={() => choose(selectedSession.id, item.id)}><StateIcon state={item.kind}/><span>{item.summary || text(...kinds[item.kind])}</span></button>)}{!itemsBySession.get(selectedSession.id)?.length && <p>{text('확인할 새 항목이 없습니다.', 'No new items to review.')}</p>}</>}
         <div className="wb-actions"><button disabled={busy} onClick={() => { void open(selectedSession.id); }}>{text('세션 대화 열기', 'Open conversation')}</button><button disabled={busy} onClick={() => { void open(selectedSession.id, true); }}>{text('추가 지시 작성', 'Write follow-up')}</button></div>

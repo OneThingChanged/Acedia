@@ -17,8 +17,8 @@ export function startupBlocker(entry) {
 // Read the same transcript, fresh-launch and native-composer gates as delivery.
 // Acedia's stable session ID is sufficient; a CLI conversation need not exist.
 export class SessionReadiness {
-  constructor({ context, read, freshRead, ready, deliveryBlock = () => null, now = () => performance.now(), wait = delay }) {
-    Object.assign(this, { context, read, freshRead, ready, deliveryBlock, now, wait });
+  constructor({ context, read, freshRead, ready, nativeReady = () => false, deliveryBlock = () => null, now = () => performance.now(), wait = delay }) {
+    Object.assign(this, { context, read, freshRead, ready, nativeReady, deliveryBlock, now, wait });
   }
   canWait(id) {
     const entry = this.context(id)?.entry;
@@ -58,12 +58,13 @@ export class SessionReadiness {
     // remain authoritative even if no new SessionStart hook was emitted.
     const resumedSession = !!current?.sessionId && entry.resumeContext?.sessionId === current.sessionId && current.sessionId === target.conversationId;
     const cancellation = current?.turn?.status === 'cancelled' ? { cancelledAt: current.turn.at } : {};
+    const native = current && target.conversationId && this.nativeReady(after) ? { nativeReady: true } : {};
     if (current && target.conversationId && current.sessionId === target.conversationId && this.ready(target, { resumedSession, ...cancellation })) {
-      return result('ready', 'ready', { ready: true });
+      return result('ready', 'ready', { ready: true, ...native });
     }
-    if (this.canWait(sessionId)) return result('starting', 'first-message-initializing');
+    if (!native.nativeReady && this.canWait(sessionId)) return result('starting', 'first-message-initializing');
     if (!current) return result('blocked', 'transcript-unavailable');
-    return result('blocked', current.sessionId !== target.conversationId ? 'conversation-changed' : 'composer-or-runtime-not-ready');
+    return result('blocked', current.sessionId !== target.conversationId ? 'conversation-changed' : 'composer-or-runtime-not-ready', native);
   }
   async waitForReady(sessionId, waitMs, pinned = this.context(sessionId)) {
     const deadline = this.now() + waitMs;

@@ -133,7 +133,7 @@ Electron의 공통 처리기가 세션·질문 ID와 실제 xterm 화면을 확�
 ‘터미널에서 답변’을 사용한다. 관리 훅을 Node helper로 바꿔 세션 시작·작업 이벤트를
 복구했으며, 답변 완료 후 백그라운드 메모리 추출 요청이 Working을 다시 켜지 않도록 한다.
 호스트 업데이트 후 기존 Qwen 세션을 Restart해야 새 훅이 적용된다.
-[Qwen 검증 기록](remote-service.md#qwen-chat-2026-10-15-source)을 참고한다.
+[Qwen 검증 기록](remote-chat.md#qwen-chat-2026-10-15-source)을 참고한다.
 
 새 질문은 한 번만 알린다. 알림을 클릭하면 해당 세션의 Chat을 연다. 같은 질문을
 훅과 transcript에서 모두 발견하거나 화면을 다시 연결해도 중복 팝업을 만들지 않는다.

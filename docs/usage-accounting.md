@@ -7,12 +7,18 @@ tags:
   - tokens
   - sqlite
 status: stable
-last_updated: 2026-10-11
-stale_after: 2026-10-31
+last_updated: 2026-11-28
+stale_after: 2027-02-28
 sources:
   - id: usage-service
     resource: ../app/electron/services/usage-service.mjs
     title: "Electron usage service"
+  - id: transcript-reader
+    resource: ../app/electron/services/usage-transcript-reader.mjs
+    title: "Bounded transcript reads and record-size limit"
+  - id: account-pool-session
+    resource: ../app/electron/services/account-pool-session.mjs
+    title: "Native session rate-limit notifications"
   - id: usage-tests
     resource: ../app/electron/services/usage-service.test.mjs
     title: "Usage aggregation tests"
@@ -52,7 +58,7 @@ with events. Incomplete final lines are retried after they are completed.
 Completion hooks and concurrent refresh/import requests share in-flight work.
 A single JSONL record exceeding 64 MiB stops that file at its last safe
 checkpoint and reports an incomplete refresh, rather than dropping usage or
-growing memory without a bound. Other files can still be collected.
+growing memory without a bound. Other files can still be collected.[^transcript-reader]
 
 Passive reads share one job and reuse a completed attempt for up to 30 seconds;
 explicit Refresh also requests collection. Ongoing turns and newly discovered
@@ -145,7 +151,7 @@ not hide its quota. The usage dialog links to the existing account-management
 page. See [account usage unification](account-pool.md).
 
 Pool quotas come from the pool's encrypted credential workflow, shared background
-refresh job and the bound native session's `account/rateLimits/updated` notifications.
+refresh job and the bound native session's `account/rateLimits/updated` notifications.[^account-pool-session]
 The adapter never copies credentials or changes session
 owners, and never attributes an old default transcript quota to a pool account.
 Account registration appears before a quota exists. Account removal retains the
@@ -213,6 +219,8 @@ retains its own update timestamp; equal names or percentages do not establish ac
 identity. See [profile display management](properties-and-usage.md).[^usage-service][^usage-ui][^status-bar]
 
 [^usage-service]: Electron usage service
+[^transcript-reader]: Bounded transcript reads and record-size limit
+[^account-pool-session]: Native session rate-limit notifications
 [^usage-tests]: Usage aggregation tests
 [^account-pool]: Routed request outcomes and response usage
 [^usage-ui]: Dashboard and Remote usage UI

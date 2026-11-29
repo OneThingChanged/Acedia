@@ -324,7 +324,7 @@ function assistantLabel(tool?: string) {
   return "Assistant";
 }
 
-const AssistantTurn = memo(function AssistantTurn({ run, files, tool, owner, onOpenPath, onQuote, folder }: { run: ChatBlock[]; files: ConversationArtifact[]; tool?: string; owner?: ToolOwner; folder?: string; onOpenPath?: ImagePathOpener; onQuote?: (message: string) => void }) {
+const AssistantTurn = memo(function AssistantTurn({ run, files, tool, owner, onOpenPath, onQuote, onSendReview, folder }: { run: ChatBlock[]; files: ConversationArtifact[]; tool?: string; owner?: ToolOwner; folder?: string; onOpenPath?: ImagePathOpener; onQuote?: (message: string) => void; onSendReview?: (message: string) => boolean }) {
   const { text } = useAppLanguage();
   const segments = groupAssistantBlocks(run);
   const answer = run.filter(block => block.kind === "text").map(block => block.text || "").filter(Boolean).join("\n\n");
@@ -361,11 +361,11 @@ const AssistantTurn = memo(function AssistantTurn({ run, files, tool, owner, onO
         }
         return null;
       })}
-      <ChatFiles files={files} folder={folder} onOpenPath={onOpenPath} />
+      <ChatFiles files={files} folder={folder} onOpenPath={onOpenPath} onSendReview={onSendReview} />
       {answer && <div className="chat-message-actions"><ChatCopyButton value={answer} label={text("답변 복사", "Copy response")} />{onQuote && <button type="button" className="chat-copy-button chat-quote-button" title={text("답변 인용", "Quote response")} aria-label={text("답변 인용", "Quote response")} onClick={() => { const selection = window.getSelection(); onQuote(selection?.toString().trim() && root.current?.contains(selection.anchorNode) && root.current?.contains(selection.focusNode) ? selection.toString().trim() : answer); }}><ChatIcon name="quote" /></button>}</div>}
     </div>
   );
-}, (previous, next) => previous.tool === next.tool && previous.folder === next.folder && previous.onOpenPath === next.onOpenPath && previous.onQuote === next.onQuote && sameChatFiles(previous.files, next.files) && previous.run.length === next.run.length && previous.run.every((block, index) => block === next.run[index]));
+}, (previous, next) => previous.tool === next.tool && previous.folder === next.folder && previous.onOpenPath === next.onOpenPath && previous.onQuote === next.onQuote && previous.onSendReview === next.onSendReview && sameChatFiles(previous.files, next.files) && previous.run.length === next.run.length && previous.run.every((block, index) => block === next.run[index]));
 
 export function ChatView({
   agentId,
@@ -466,6 +466,20 @@ export function ChatView({
   // Restored from the module store so switching to the terminal and back keeps
   // them; every mutation writes back through mutateQueue.
   const [queueState, setQueueState] = useState(() => ({ key: storeKey, items: queueStore.get(storeKey) ?? [] }));
+  // Mirror the queue so it survives a terminal ↔ chat switch.
+  const mutateQueue = useCallback((fn: (items: QueuedMessage[]) => QueuedMessage[]) => {
+    setQueueState(previous => {
+      const next = fn(previous.key === storeKey ? previous.items : queueStore.get(storeKey) ?? []);
+      if (next.length) queueStore.set(storeKey, next);
+      else queueStore.delete(storeKey);
+      return { key: storeKey, items: next };
+    });
+  }, [storeKey]);
+  const queueReview = useCallback((value: string) => {
+    if (DEAD_STATUSES.includes(agentStatus) || !sessionId || currentStoreKey.current !== storeKey) return false;
+    mutateQueue(items => [...items, { text: value, mode: "queue" }]);
+    return true;
+  }, [agentStatus, sessionId, storeKey, mutateQueue]);
   // Never drain the previous conversation's state during the render before
   // its reset effect runs.
   const queue = queueState.key === storeKey ? queueState.items : [];
@@ -861,9 +875,9 @@ export function ChatView({
           : <UserMessage text={blocks[range.start].text ?? ""} agentId={agentId} sequence={blocks[range.start].sequence} imageOnly={blocks[range.start].kind === "image"} folder={folder} onOpenPath={stableOpenPath} onReuse={reuseMessage} />}
       </div>
     ) : (
-      <AssistantTurn key={`a-${blockRenderKey(blocks[range.start])}`} run={blocks.slice(range.start, range.end)} files={chatFilesForTurn(artifacts, blocks.slice(range.start, range.end))} tool={provider || tool} owner={conversationMeta} folder={folder} onOpenPath={stableOpenPath} onQuote={quoteMessage} />
+      <AssistantTurn key={`${storeKey}:a-${blockRenderKey(blocks[range.start])}`} run={blocks.slice(range.start, range.end)} files={chatFilesForTurn(artifacts, blocks.slice(range.start, range.end))} tool={provider || tool} owner={conversationMeta} folder={folder} onOpenPath={stableOpenPath} onQuote={quoteMessage} onSendReview={queueReview} />
     )
-  ), [ranges, hidden, blocks, agentId, folder, stableOpenPath, reuseMessage, artifacts, provider, tool, conversationMeta, quoteMessage]);
+  ), [ranges, hidden, blocks, agentId, folder, stableOpenPath, reuseMessage, artifacts, provider, tool, conversationMeta, quoteMessage, queueReview, storeKey]);
 
   // Combine current transcript work with fresh hooks. Completion timestamps
   // end stale work without concealing a turn that started after that completion.
@@ -1040,21 +1054,6 @@ export function ChatView({
       }
     },
     [agentId, sessionId, storeKey]
-  );
-
-  // Mutate the queue and mirror it into the module store so it survives the
-  // ChatView unmount/remount on a terminal ↔ chat switch.
-  const mutateQueue = useCallback(
-    (fn: (q: QueuedMessage[]) => QueuedMessage[]) => {
-      setQueueState((prev) => {
-        const items = prev.key === storeKey ? prev.items : queueStore.get(storeKey) ?? [];
-        const next = fn(items);
-        if (next.length) queueStore.set(storeKey, next);
-        else queueStore.delete(storeKey);
-        return { key: storeKey, items: next };
-      });
-    },
-    [storeKey]
   );
 
   // Explicit steering can bypass future reservations, but never a question,

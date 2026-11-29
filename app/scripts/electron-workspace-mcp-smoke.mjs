@@ -389,6 +389,7 @@ Write-Host -NoNewline (([char]27) + '[2J' + ([char]27) + '[H')
     assert.equal(code, 0, output);
     if (resumedOnly) {
       assert.ok(output.includes('ACEDIA_RESUMED_DELIVERY_REAL_DEV_APP_READ_STARTED_ONCE_DRAFT_GUARD_OK'), output);
+      for (const line of output.match(/^RESUMED_[A-Z_]+ .*$/gm) || ['RESUMED_TIMINGS unavailable']) console.log(line);
       console.log('ACEDIA_RESUMED_DELIVERY_REAL_DEV_APP_READ_STARTED_ONCE_DRAFT_GUARD_OK');
     } else if (connectionOnly) {
       const marker = 'ACEDIA_CONNECTION_HOST_CAPABILITIES_BOTH_PROVIDER_SKILLS_NO_MUTATION_NO_FOCUS_OK';

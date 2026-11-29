@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   preparePtySubmission,
-  encodeConptyUnicode,
   PTY_SUBMIT_DELAY_MS,
   PTY_SUBMIT_QUIET_MS,
   PTY_SUBMIT_TIMEOUT_MS,
@@ -65,12 +64,11 @@ describe("PTY message submission", () => {
       .rejects.toThrow('reset was not confirmed');
     expect(writes).toEqual(['/clear', '\r']);
   });
-  it("preserves Unicode as unmodified UTF-16 key records while keeping paste controls intact", async () => {
+  it("leaves manually entered Unicode intact between bracketed paste controls", async () => {
     const writes = [];
     await submitPtyMessage({ ptyProcess: { write: s => writes.push(s) }, message: 'A·→🚀\n한',
-      encodeInput: encodeConptyUnicode, wait: async () => {} });
-    expect(writes).toEqual(['\x1b[200~A\x1b[0;0;183;1;0;1_\x1b[0;0;8594;1;0;1_'
-      + '\x1b[0;0;55357;1;0;1_\x1b[0;0;56960;1;0;1_\r\x1b[0;0;54620;1;0;1_\x1b[201~', '\r']);
+      wait: async () => {} });
+    expect(writes).toEqual(['\x1b[200~A·→🚀\r한\x1b[201~', '\r']);
   });
   it("keeps a single-line message as ordinary terminal input", () => {
     expect(preparePtySubmission("상태 확인해줘")).toBe("상태 확인해줘");

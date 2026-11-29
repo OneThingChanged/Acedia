@@ -7,7 +7,7 @@ import { AccountPool } from '../electron/services/account-pool.mjs';
 import { CodexScrollbackFilter } from '../electron/services/terminal-stream.mjs';
 import { ActiveQuestions } from '../electron/services/active-questions.mjs';
 import { SessionDeliveries, deliveryComposerReady } from '../electron/services/session-delivery.mjs';
-import { submitPtyMessage, encodeConptyUnicode } from '../electron/services/pty-submit.mjs';
+import { submitPtyMessage } from '../electron/services/pty-submit.mjs';
 import { lastTurnModel } from '../electron/services/session-model-service.mjs';
 import { nativeCodexModel } from '../electron/services/session-model-memory.mjs';
 import { TaskOrchestration } from '../electron/services/task-orchestration.mjs';
@@ -23,7 +23,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-task-native-')), call
 const model = { model: 'gpt-6.1-sol', effort: 'high' };
 const catalog = { projects: [{ id: 'p', folder: root }], agents: [{ id: 'a', projectId: 'p', aiToolId: 'codex' }], availableTools: [{ id: 'codex' }] };
 const safeStorage = { isEncryptionAvailable: () => true, encryptString: s => Buffer.from(s), decryptString: b => b.toString() };
-const pool = new AccountPool(path.join(root, 'pool'), { port: 0, safeStorage, fetchImpl: async (url, options) => {
+const pool = new AccountPool(path.join(root, 'pool'), { legacyModelProxy: true, port: 0, safeStorage, fetchImpl: async (url, options) => {
   if (url.includes('/models')) return new Response('{"models":[]}', { headers: { 'content-type': 'application/json' } });
   const request = JSON.parse(options.body); calls.push(request);
   const item = { id: 'msg_fixture', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'TASK_NATIVE_FIXTURE_OK', annotations: [] }] };
@@ -59,7 +59,7 @@ try {
   deliveries = new SessionDeliveries({ file: path.join(root, 'deliveries.json'), read, freshRead,
     context: id => live.has(id) ? { entry: live.get(id), name: id, conversationId: workers.get(id)?.conversationId ?? null } : null,
     ready: target => deliveryComposerReady(target.entry),
-    submit: (id, entry, message, isCurrent) => submitPtyMessage({ ptyProcess: entry.process, message, isCurrent, encodeInput: process.platform === 'win32' ? encodeConptyUnicode : undefined }),
+    submit: (_id, entry, message, isCurrent, draftReady) => submitPtyMessage({ ptyProcess: entry.process, message, isCurrent, draftReady }),
   });
   const options = { file: path.join(root, 'tasks.json'), catalog: () => catalog, runtime: id => live.get(id), read, delivery: deliveries,
     defaults: () => model, models: async () => ({ models: [{ model: model.model, efforts: [{ effort: model.effort }] }] }),

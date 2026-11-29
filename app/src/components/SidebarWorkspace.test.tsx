@@ -229,8 +229,19 @@ describe("workspace sidebar", () => {
     expect(html).toContain("고정"); expect(html).toContain("보관한 대화");
     expect(html).not.toContain("deactivate-btn");
   });
-  it("keeps question state and unread completion accessible and marks foreign sessions unavailable", () => {
-    const html = render([agent("question", { status: "question", runtimeStatus: "running" }), agent("foreign")], { detachedAgentIds: new Set(["foreign"]), unreadCompletedAgentIds: new Set(["question"]) });
+  it("highlights questions in both sidebar lists even while awaiting child work or carrying unread completion", () => {
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "multiagent.sidebarExpandedProjects.v1" ? '["p"]' : null, setItem: vi.fn() });
+    vi.mocked(useDelegatedWait).mockReturnValueOnce({ question: { count: 1, childIds: ["child"], observedAt: 1000 } });
+    const html = render([
+      agent("question", { aiToolId: "claude", status: "question", runtimeStatus: "running" }),
+      agent("child", { status: "working", runtimeStatus: "running", sessionHierarchy: { parentId: "question" } }),
+      agent("foreign"),
+    ], { activeAgentId: "question", detachedAgentIds: new Set(["foreign"]), unreadCompletedAgentIds: new Set(["question"]) });
+    expect(html.match(/data-sidebar-agent-id="question" data-question-wait="true"/g)).toHaveLength(2);
+    expect(html.match(/data-question-wait="true"/g)).toHaveLength(2);
+    expect(html.match(/status-question/g)).toHaveLength(2);
+    expect(html.match(/data-delegated-wait="1"/g)).toHaveLength(2);
+    expect(html).not.toContain('data-background-wait="true"');
     expect(html).toContain("질문 · 답변 대기"); expect(html).toContain("읽지 않은 작업 완료");
     expect(html).not.toContain('agent-completion-badge');
     expect(html).toMatch(/data-sidebar-agent-id="foreign"[^>]+tabindex="-1" aria-disabled="true"/);

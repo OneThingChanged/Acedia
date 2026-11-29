@@ -2,22 +2,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { parseTerminalStartupPrompt } from '../shared/terminal-startup-prompt.mjs';
-import { sessionMessageNotification } from './session-messages.mjs';
+import { sessionMessageNotification, sessionMessageText } from './session-messages.mjs';
+import { saveTerminalInputReference } from './pasted-text.mjs';
 
 const hash = value => createHash('sha256').update(value.replace(/\r\n?/g, '\n').trim()).digest('hex');
 const fail = (message, statusCode = 409) => Object.assign(new Error(message), { statusCode });
 const keyPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 const watching = r => ['sending', 'sent', 'received', 'unconfirmed'].includes(r.status);
+const inputFileName = /^pasted-text-[a-f0-9-]{36}\.txt$/;
+const bytesHash = value => createHash('sha256').update(value, 'utf8').digest('hex');
 const validRecord = r => r && /^[0-9a-f-]{36}$/.test(r.deliveryId || '') && typeof r.sourceId === 'string' && typeof r.targetId === 'string'
   && keyPattern.test(r.requestKey || '') && /^[0-9a-f]{64}$/.test(r.signature || '') && /^[0-9a-f]{64}$/.test(r.messageHash || '')
   && (r.summary === undefined || typeof r.summary === 'string' && r.summary.length <= 200 && r.summary.isWellFormed())
   && ['sending', 'sent', 'received', 'started', 'failed', 'unconfirmed'].includes(r.status) && Number.isFinite(r.createdAt);
 const marker = /\[Acedia handoff: ([0-9a-f-]{36})\]/;
+const promptMarker = /^\s*\[Acedia handoff: ([0-9a-f-]{36})\]/;
 const envelopeText = (id, from, body) => `[Acedia handoff: ${id}]\nFrom: ${from}\n\n${body}`;
 const flatMailbox = /^\[Acedia handoff: ([0-9a-f-]{36})\]From: Acedia sessionAcedia session message ([0-9a-f-]{36})\./;
 const label = value => String(value).replace(/[\x00-\x1f\x7f]/g, ' ');
 const notificationLabel = value => String(value).toWellFormed().replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\s]+/gu, ' ').trim()
   .slice(0, 200).toWellFormed();
+const printableAscii = value => !/[^\x20-\x7e]/.test(value);
 
 export function normalizeHandoffText(text) {
   const value = text.replace(/\r\n?/g, '\n').trim();
@@ -155,8 +160,8 @@ export function deliveryEvidence(text, previous = { turn: null, receipts: [] }) 
 /** Persist intent before touching the PTY. Success requires a matching user
  * record and a NEW task_started, not merely a successful terminal write. */
 export class SessionDeliveries {
-  constructor({ file, context, read, ready, submit, freshRead = () => null, publish = () => {}, now = Date.now, timeoutMs = 15000 }) {
-    Object.assign(this, { file, context, read, ready, submit, freshRead, publish, now, timeoutMs });
+  constructor({ file, context, read, ready, submit, nativeReady = () => false, nativeSubmit = async () => null, freshRead = () => null, publish = () => {}, now = Date.now, timeoutMs = 15000 }) {
+    Object.assign(this, { file, context, read, ready, submit, nativeReady, nativeSubmit, freshRead, publish, now, timeoutMs });
     this.records = new Map(); this.live = new Map(); this.waiters = new Set(); this.locks = new Set(); this.inflight = new Map();
     try {
       const records = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -196,8 +201,16 @@ export class SessionDeliveries {
     fs.renameSync(this.file + '.tmp', this.file);
   }
   #view(record) {
-    const { signature, messageHash, previousTurnId, ...view } = record;
+    const { signature, messageHash, previousTurnId, inputFile, inputFileHash, ...view } = record;
     return { ...view };
+  }
+  readInputFile(record) {
+    if (!inputFileName.test(record.inputFile || '')) return null;
+    try {
+      const messageFile = path.resolve(path.dirname(this.file), 'session-input-files', record.inputFile);
+      const text = sessionMessageText({ messageFile });
+      return bytesHash(text) === record.inputFileHash ? text : null;
+    } catch { return null; }
   }
   #update(record, status, extra = {}) {
     Object.assign(record, { status, updatedAt: this.now(), ...extra });
@@ -220,18 +233,22 @@ export class SessionDeliveries {
     // live timeout or report a later restart as another failed delivery.
     this.#observeRecord(record, result);
   }
-  async handle({ action, agentId, body, freshSession = false, mailboxNotification = false, retryNotSent = false }) {
+  /** `until: 'received'` lets a mailbox notification return once the CLI has
+   * accepted the prompt; the new turn is reported later through `publish`. */
+  async handle({ action, agentId, body, freshSession = false, mailboxNotification = false, retryNotSent = false, until = 'started' }) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail('JSON object required', 400);
     const allowed = action === 'send' ? ['sessionId', 'expectedConversationId', 'message', 'requestKey', 'waitMs'] : ['requestKey', 'waitMs'];
+    if (action === 'send' && mailboxNotification && body.transport === 'native') allowed.push('transport');
     if (Object.keys(body).some(k => !allowed.includes(k)) || typeof body.requestKey !== 'string' || !keyPattern.test(body.requestKey)) throw fail('Invalid delivery options or requestKey', 400);
     const waitMs = body.waitMs ?? (action === 'send' ? 8000 : 0);
     if (!Number.isInteger(waitMs) || waitMs < 0 || waitMs > 10000) throw fail('waitMs must be between 0 and 10000', 400);
     if (action === 'send') await this.#send(agentId, body, freshSession, mailboxNotification, retryNotSent);
     const record = this.#record(this.#key(agentId, body.requestKey));
     if (!record) throw fail('Delivery not found for this calling session', 404);
-    if (waitMs && ['sending', 'sent', 'received'].includes(record.status)) await new Promise(resolve => {
+    const pending = until === 'received' ? ['sending', 'sent'] : ['sending', 'sent', 'received'];
+    if (waitMs && pending.includes(record.status)) await new Promise(resolve => {
       const finish = () => { clearTimeout(timer); this.waiters.delete(check); resolve(); };
-      const check = () => { if (!['sending', 'sent', 'received'].includes(record.status)) finish(); };
+      const check = () => { if (!pending.includes(record.status)) finish(); };
       const timer = setTimeout(finish, waitMs); this.waiters.add(check); check();
     });
     return this.#view(record);
@@ -239,11 +256,11 @@ export class SessionDeliveries {
   async #send(sourceId, body, freshSession, mailboxNotification, retryNotSent) {
     if (typeof body.sessionId !== 'string' || !body.sessionId || body.sessionId.length > 256
       || (!(freshSession && body.expectedConversationId == null) && (typeof body.expectedConversationId !== 'string' || !body.expectedConversationId || body.expectedConversationId.length > 256))
-      || typeof body.message !== 'string' || !body.message.trim() || /[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(body.message)
+      || typeof body.message !== 'string' || !body.message.isWellFormed() || !body.message.trim() || /[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(body.message)
       || Buffer.byteLength(body.message, 'utf8') > 8192) throw fail('Invalid target, conversation or message (maximum 8 KiB; no terminal controls)', 400);
     if (sourceId === body.sessionId) throw fail('Select a different receiving session', 400);
     const key = this.#key(sourceId, body.requestKey);
-    const signature = hash(JSON.stringify([body.sessionId, body.expectedConversationId, body.message]));
+    const signature = hash(JSON.stringify([body.sessionId, body.expectedConversationId, body.message, ...(body.transport ? [body.transport] : [])]));
     const old = this.#record(key);
     if (old) {
       if (old.signature !== signature) throw fail('requestKey was already used with different content');
@@ -283,43 +300,68 @@ export class SessionDeliveries {
       const firstTurn = !!fresh && fresh.sessionId === target.conversationId && !current?.turn;
       const resumedSession = !!current?.sessionId && entry.resumeContext?.sessionId === current.sessionId && current.sessionId === target.conversationId;
       const cancellation = current?.turn?.status === 'cancelled' ? { cancelledAt: current.turn.at } : {};
+      const native = body.transport === 'native';
       const blocked = !current ? 'transcript-unavailable'
         : current.sessionId !== target.conversationId ? 'conversation-changed'
         : unbound && !firstTurn ? 'first-message-not-ready'
         : current.question ? 'question-pending'
         : current.lifecycle === 'working' && !firstTurn ? 'turn-working'
-        : !this.ready(target, { freshSession: firstTurn, resumedSession, ...cancellation }) ? 'composer-or-runtime-not-ready'
+        : native && !this.nativeReady(target) ? 'native-turn-not-ready'
+        : !native && !this.ready(target, { freshSession: firstTurn, resumedSession, ...cancellation }) ? 'composer-or-runtime-not-ready'
         : this.context(body.sessionId)?.entry !== entry ? 'session-changed'
         : entry.lastInputAt !== inputAt ? 'input-changed' : null;
       if (blocked) throw fail(`Receiving session is not ready (${blocked}); nothing sent`);
+      const isCurrent = () => this.context(sourceId)?.entry === source.entry
+        && this.context(body.sessionId)?.entry === entry && (unbound || this.context(body.sessionId)?.conversationId === target.conversationId)
+        && entry.lastInputAt === inputAt;
       const deliveryId = randomUUID();
-      const notificationFrom = mailboxNotification
-        ? [notificationLabel(source.projectName || ''), notificationLabel(source.name || sourceId) || sourceId].filter(Boolean).join(' / ')
-        : '';
-      const message = mailboxNotification
+      const projectName = notificationLabel(source.projectName || '');
+      const sourceName = notificationLabel(source.name || sourceId) || sourceId;
+      const notificationFrom = [projectName, sourceName].filter(Boolean).join(' / ');
+      let message = mailboxNotification
         ? `[Acedia handoff: ${deliveryId}] From: ${notificationFrom} | ${body.message}`
         : envelopeText(deliveryId, `${label(source.projectName || 'Project')} / ${label(source.name || sourceId)}`, body.message);
+      let terminalFrom, inputFile, inputFileHash;
       if (Buffer.byteLength(message, 'utf8') > 12288) throw fail('Delivery envelope too large', 400);
+      if (!native && mailboxNotification && printableAscii(body.message)) {
+        // The inbox and the app retain the exact sender names. The terminal
+        // only needs an ASCII sender reference and the durable inbox ID.
+        const sender = printableAscii(sourceName) ? sourceName : printableAscii(sourceId) ? `session ${sourceId}` : 'session';
+        terminalFrom = [printableAscii(projectName) && projectName, sender].filter(Boolean).join(' / ');
+        message = `[Acedia handoff: ${deliveryId}] From: ${terminalFrom} | ${body.message}`;
+      } else if (!native) {
+        const directory = path.join(path.dirname(this.file), 'session-input-files');
+        let saved;
+        try { saved = await saveTerminalInputReference(directory, message); }
+        catch { throw fail('Cannot save UTF-8 delivery file; nothing sent', 503); }
+        if (!isCurrent() || !this.ready(this.context(body.sessionId), { freshSession: firstTurn, resumedSession, ...cancellation })) {
+          throw fail('Receiving session changed while preparing the delivery file; nothing sent');
+        }
+        inputFile = path.basename(saved.file);
+        inputFileHash = bytesHash(message);
+        message = `[Acedia handoff: ${deliveryId}] ${saved.reference}`;
+      }
       const record = { deliveryId, requestKey: body.requestKey, sourceId, sourceName: source.name || sourceId,
         targetId: body.sessionId, targetName: target.name || body.sessionId, conversationId: target.conversationId ?? null,
         ...(mailboxNotification ? { notificationFrom } : { summary: deliverySummary(body.message) }),
+        ...(terminalFrom && terminalFrom !== notificationFrom ? { terminalFrom } : {}),
+        ...(inputFile ? { inputFile, inputFileHash } : {}),
         ...(unbound ? { freshUnbound: true } : {}),
         signature, messageHash: hash(message), previousTurnId: current.turn?.id || null,
         status: 'sending', createdAt: this.now(), updatedAt: this.now() };
       this.records.set(key, record);
       try { this.#save(); } catch { this.records.delete(key); this.unavailable = true; throw fail('Cannot record delivery; nothing sent', 503); }
       this.live.set(deliveryId, { entry, record }); this.publish(this.#view(record));
-      const isCurrent = () => this.context(sourceId)?.entry === source.entry
-        && this.context(body.sessionId)?.entry === entry && (unbound || this.context(body.sessionId)?.conversationId === target.conversationId)
-        && entry.lastInputAt === inputAt;
       try {
         inputAttempted = true;
-        const draftReady = mailboxNotification && entry.aiToolId === 'codex' ? () => codexDeliveryDraftReady(entry, message) : null;
-        const submitted = await this.submit(body.sessionId, entry, message, isCurrent, draftReady);
+        const draftReady = !native && entry.aiToolId === 'codex' ? () => codexDeliveryDraftReady(entry, message) : null;
+        const nativeTurnId = native && isCurrent() ? await this.nativeSubmit(target, message, deliveryId) : null;
+        const submitted = native ? !!nativeTurnId : await this.submit(body.sessionId, entry, message, isCurrent, draftReady);
+        if (nativeTurnId) record.nativeTurnId = nativeTurnId;
         if (!submitted) this.#update(record, 'failed', { reason: 'not-sent' });
         else if (record.status === 'sending') this.#update(record, 'sent', { sentAt: this.now() });
         else this.#update(record, record.status, { sentAt: this.now() });
-      } catch { this.#update(record, 'unconfirmed', { reason: 'submission-uncertain' }); }
+      } catch { if (record.status !== 'started') this.#update(record, 'unconfirmed', { reason: 'submission-uncertain' }); }
       this.observe(body.sessionId, entry, await this.read(body.sessionId).catch(() => null));
     } catch (error) { if (!inputAttempted) error.nothingSent = true; throw error; }
     finally { this.locks.delete(body.sessionId); }
@@ -329,6 +371,23 @@ export class SessionDeliveries {
     for (const { record, entry: expected } of this.live.values()) {
       if (record.targetId === id && expected === entry) this.#observeRecord(record, result);
     }
+  }
+  /** Whether a delivery to this session still awaits transcript evidence. */
+  watches(id) {
+    for (const { record } of this.live.values()) if (record.targetId === id && watching(record)) return true;
+    return false;
+  }
+  /** A prompt-submit hook means the CLI accepted exactly this terminal input.
+   * That confirms receipt at once; only the transcript can prove the new turn. */
+  hookReceipt(targetId, prompt, { at = this.now(), conversationId = null } = {}) {
+    const deliveryId = promptMarker.exec(typeof prompt === 'string' ? prompt : '')?.[1];
+    const live = deliveryId && this.live.get(deliveryId);
+    if (!live || live.record.targetId !== targetId || !watching(live.record) || this.context(targetId)?.entry !== live.entry
+      || conversationId && live.record.conversationId && conversationId !== live.record.conversationId) return null;
+    if (!live.record.receivedAt && ['sending', 'sent'].includes(live.record.status)) {
+      this.#update(live.record, 'received', { receivedAt: at, receivedVia: 'hook', reason: undefined });
+    }
+    return this.#view(live.record);
   }
   #observeRecord(record, result) {
     if (!result || !watching(record) || (!record.freshUnbound && result.sessionId !== record.conversationId)) return;
@@ -340,7 +399,7 @@ export class SessionDeliveries {
       record.conversationId = result.sessionId; record.freshUnbound = false;
     }
     if (!record.receivedAt) this.#update(record, 'received', { receivedAt: receipt.receivedAt, reason: undefined });
-    if (receipt.turnId && receipt.turnId !== record.previousTurnId && receipt.startedAt >= record.createdAt) {
+    if (receipt.turnId && receipt.turnId !== record.previousTurnId && (!record.nativeTurnId || receipt.turnId === record.nativeTurnId) && receipt.startedAt >= record.createdAt) {
       this.#update(record, 'started', { startedAt: receipt.startedAt, turnId: receipt.turnId, reason: undefined });
       this.live.delete(record.deliveryId);
     }

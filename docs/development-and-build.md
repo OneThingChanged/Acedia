@@ -8,7 +8,8 @@ tags:
   - electron
   - android
 status: stable
-stale_after: 2026-11-30
+last_updated: 2026-11-28
+stale_after: 2027-02-28
 sources:
   - id: desktop-manifest
     resource: ../app/package.json
@@ -24,9 +25,15 @@ sources:
   - id: company-builder
     resource: ../app/scripts/build-electron-company.mjs
     title: "Company desktop build"
-  - id: local-developer-updater
-    resource: ../app/electron/services/local-developer-update.mjs
-    title: "Standard local developer update discovery"
+  - id: exe-updater
+    resource: ../app/electron/services/github-exe-update.mjs
+    title: "Standard EXE GitHub update discovery and verification"
+  - id: git-runtime
+    resource: ../app/electron/services/git-runtime.mjs
+    title: "Git executable resolution"
+  - id: vite-config
+    resource: ../app/vite.config.ts
+    title: "Renderer build chunks and test timeout"
   - id: store-builder
     resource: ../app/scripts/build-electron-store.mjs
     title: "Microsoft Store MSIX build"
@@ -43,10 +50,9 @@ sources:
 
 # Development and build
 
-> 2026-09-10 채널 변경: Standard는 GitHub에서 업데이트하는 공개 EXE 채널이다.
-> Store와 설치·업데이트를 분리하며 [사용자 데이터는 공유](shared-user-data.md)한다. 아래의 과거 개발자 전용/Store 단독 공개 정책보다
-> [EXE와 Store 배포 채널](exe-release-workflow.md)의 현재 절차를 우선한다.
-
+Commands below are relative to the repository root. Publication steps are in
+[EXE and Store channels](exe-release-workflow.md) and the
+[Release playbook](release-playbook.md).
 
 ## Requirements
 
@@ -55,20 +61,24 @@ installation or rebuild may also require the normal Windows C++ build-tool
 chain. Release APK signing requires a local keystore and passwords outside the
 repository.[^desktop-manifest][^mobile-builder]
 
+Git does not have to be on `PATH`. The host, the Store release runner and the
+tests resolve it from `ACEDIA_GIT_EXECUTABLE`, `PATH`, the usual Windows install
+folders, the packaged MinGit, then `.build-tools/mingit` in the repository.[^git-runtime]
+
 Install each package independently:
 
 ```powershell
-cd "K:\AI\MultiAgent\app"
+cd app
 npm install
 
-cd "K:\AI\MultiAgent\mobile"
+cd ../mobile
 npm install
 ```
 
 ## Desktop development
 
 ```powershell
-cd "K:\AI\MultiAgent\app"
+cd app
 npm run electron:dev
 ```
 
@@ -123,11 +133,18 @@ short-lived PowerShell tool call may return before the app finishes.
 Run checks in proportion to the change:
 
 ```powershell
-cd "K:\AI\MultiAgent\app"
+cd app
 npm test
 npm run build
 npm run electron:smoke
 ```
+
+`npm test` runs every Vitest file once. Many service tests start child processes
+or temporary Git repositories, so the per-test limit is 20 seconds instead of
+Vitest's 5-second default. Running the suite beside another heavy job, such as a
+packaging build, can still time out individual cases; rerun those files alone
+before treating them as failures. The renderer build splits xterm, React and the
+remaining libraries into separate chunks from application code.[^vite-config]
 
 Lifecycle, single-instance, bridge, and packaged smokes have dedicated package
 scripts. A release candidate should run the packaged Standard and Company smoke
@@ -153,7 +170,7 @@ It uses an isolated Electron profile and fixture account responses.
 ## Desktop packaging
 
 ```powershell
-cd "K:\AI\MultiAgent\app"
+cd app
 npm run electron:dist          # Standard NSIS
 npm run electron:dist:company  # Company NSIS
 npm run electron:dist:all      # Standard then Company
@@ -169,27 +186,22 @@ uses a distinct identity and excludes the APK.[^standard-builder][^company-build
 Build output is under `app/electron-dist/`. It is generated material and must
 not be treated as source documentation.
 
-### Standard developer updates
+### Standard EXE updates
 
-The installed Standard build does not need a GitHub release for routine
-developer updates. In **Settings → About → Update**, select the local
-`app/electron-dist/` directory once, then use **Check latest build**. The main
-process scans only that directory for exact
-`MultiAgent-Setup-X.Y.Z.0-x64.exe` names, selects the highest version newer than
-the running product version, saves active sessions, and launches that validated
-installer.[^local-developer-updater]
+An installed Standard build updates from the public GitHub Release channel. It
+checks at startup and from **Settings → About → Update**, compares all four
+version parts against `latest-exe.json`, verifies the downloaded installer's
+name, size and SHA-256, saves open sessions, and then launches it.[^exe-updater]
 
-Create a new Standard installer with `npm run electron:dist`, then use the
-installed app's update button. Do not select the Store subdirectory or an MSIX;
-Store builds remain Microsoft Store-managed. The optional
-`MULTIAGENT_DEVELOPER_UPDATE_DIR` environment variable can lock the folder for
-an automated developer environment; when present, the Settings picker is
-disabled.
+To try an unpublished build, run `npm run electron:dist` and start the produced
+`app/electron-dist/Acedia-Setup-X.Y.Z.R-x64.exe` by hand. The earlier in-app
+"local output folder" updater was removed on 2026-11-28: no build variant had
+selected it since the 2026-09-10 channel change, and it kept an installer-launching
+IPC surface that nothing used.
 
 Small changes increment the fourth product-version component at the Git commit
-boundary, for example `1.7.3.0` → `1.7.3.1`. Rebuilding the same commit retains
-its version. The local updater distinguishes these revisions even though the
-npm compatibility version remains `1.7.3`.
+boundary, for example `1.8.2.37` → `1.8.2.38`. Rebuilding the same commit retains
+its version. The npm compatibility version stays at the first three parts.
 
 ### Microsoft Store package
 
@@ -197,7 +209,7 @@ The development path uses a placeholder identity and a self-signed certificate
 whose private key stays in `Cert:\CurrentUser\My`:
 
 ```powershell
-cd "K:\AI\MultiAgent\app"
+cd app
 npm run electron:dist:store:dev
 npm run electron:verify:store:dev
 npm run electron:store-packaged-smoke
@@ -222,7 +234,7 @@ keys, or Store credentials.[^store-builder][^store-verifier]
 ## Android APK
 
 ```powershell
-cd "K:\AI\MultiAgent\mobile"
+cd mobile
 npm run typecheck
 npm test
 npm run apk
@@ -239,7 +251,9 @@ profile/authentication model is documented in [Remote service](remote-service.md
 [^dev-runner]: Electron development runner
 [^standard-builder]: Standard desktop build
 [^company-builder]: Company desktop build
-[^local-developer-updater]: Standard local developer update discovery
+[^exe-updater]: Standard EXE GitHub update discovery and verification
+[^git-runtime]: Git executable resolution
+[^vite-config]: Renderer build chunks and test timeout
 [^store-builder]: Microsoft Store MSIX build
 [^store-verifier]: Microsoft Store MSIX verifier
 [^mobile-manifest]: Android scripts

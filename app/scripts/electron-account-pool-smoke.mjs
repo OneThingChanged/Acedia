@@ -22,7 +22,7 @@ if (!process.versions.electron) {
   const quotaReads = new Map(), quotaFailures = new Set();
   void app.whenReady().then(async () => {
   try {
-    pool = new AccountPool(path.join(root, 'pool'), { safeStorage, port: 0,
+    pool = new AccountPool(path.join(root, 'pool'), { safeStorage, legacyModelProxy: true, port: 0,
       transcriptUsageForPeriods: periods => periods.length ? { events: 1, inputTokens: 1200, outputTokens: 300, cachedTokens: 800 } : null,
       rpcFactory: (_env, home) => {
       const rpc = new EventEmitter(); rpc.initialize = async () => rpc; rpc.close = () => {};

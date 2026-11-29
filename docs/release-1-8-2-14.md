@@ -19,7 +19,7 @@ last_updated: 2026-11-13
 
 검증: 전체 Vitest **249개 파일 / 2,016개 테스트**가 실패·대기 없이 통과했다. TypeScript/Vite 빌드와 실제 렌더러의 DOM 기반 문서 원문 전환·표·코드 이스케이프·검토 패널·터치 도구 재배치도 확인했다. 최초 실행의 Git PATH 누락과 전체 병렬 실행 중 WACK 검증 시간 초과를 구분했으며, Git 경로를 복구하고 작업자 수를 4개로 제한한 최종 전체 실행이 통과했다. GUI 자동화와 실제 사용자 세션으로의 메시지 전송은 수행하지 않았다.
 
-변경 계약과 초안에서 제품으로 가져온 범위는 [Remote 공통 작업실](remote-service.md#shared-workspace-ux-18214)에 정리했다.
+변경 계약과 초안에서 제품으로 가져온 범위는 [Remote 공통 작업실](remote-session-navigation.md#shared-workspace-ux-18214)에 정리했다.
 
 
 ## 패키지 검증

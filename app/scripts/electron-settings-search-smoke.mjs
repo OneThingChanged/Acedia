@@ -47,7 +47,7 @@ async function exercise() {
   }
   check(JSON.stringify(localStorage) === storage && !window.fixtureMutation, "Search changed persisted settings");
   const allowed = new Set(["app_startup_get", "get_model_defaults", "get_default_model_catalog", "idle_preferences_get", "notification_preferences_get", "power_policy_status", "saved_commands_get","browser_preferences_get","check_tools", "codex_accounts_list", "claude_accounts_list", "qwen_region_get", "conversation_storage_get",
-    "get_developer_update_settings", "get_ssh_public_key", "remote_config_get", "monitor_config_get",
+    "get_ssh_public_key", "remote_config_get", "monitor_config_get",
     "remote_access_list", "remote_server_status", "monitor_server_status", "tunnel_status", "account_pool_choices", "browser_extensions_list", "collector_status", "collector_sources"]);
   check(window.fixtureCalls.every(call => allowed.has(call.command)), "Navigation invoked an action: " + window.fixtureCalls.filter(call => !allowed.has(call.command)).map(call => call.command));
   await query("환경 변수");
@@ -269,6 +269,68 @@ async function exerciseAccountLaunchDefaults() {
   return 'SESSION_ACCOUNT_LAUNCH_SETTINGS_UI_OK';
 }
 
+// The Agents page structure: one tab per tool, provider-scoped account panels,
+// the Qwen region block, and a default account that survives a tab remount.
+async function exerciseAgentToolTabs() {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms || 100));
+  const check = (ok, message) => { if (!ok) throw Error(message); };
+  const until = async (predicate, message) => {
+    for (let attempt = 0; attempt < 50; attempt++) { if (predicate()) return; await wait(); }
+    throw Error(message);
+  };
+  const accountId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const storedDefault = () => JSON.parse(localStorage.getItem('multiagent.agentDefaults.v1') || '{}').codex?.codexAccountId ?? 'default';
+  const tabs = () => [...document.querySelectorAll('[role="tab"]')];
+  const tab = label => tabs().find(item => item.textContent.includes(label));
+  const select = async label => {
+    tab(label).click(); await wait();
+    check(tab(label).getAttribute('aria-selected') === 'true', label + ' tab was not selected');
+  };
+
+  // A query that differs from the previous step's, so the result list is rebuilt.
+  const search = document.querySelector('.app-settings-search input');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'Qwen 리전');
+  search.dispatchEvent(new Event('input', { bubbles: true })); await wait();
+  const result = document.querySelector('[data-setting-result="agents.qwen.region"]');
+  check(result, 'Qwen region search result missing'); result.click(); await wait();
+  check(tab('Qwen')?.getAttribute('aria-selected') === 'true', 'Search did not open the Qwen tab');
+
+  check(tabs().length === 6, 'Expected six agent tabs: ' + tabs().map(item => item.textContent.trim()).join(', '));
+  for (const label of ['공통', 'Codex', 'Claude', 'Antigravity', 'Qwen', 'Cline']) check(tab(label), 'Agent tab missing: ' + label);
+
+  const region = () => document.querySelector('[data-setting-id="agents.qwen.region"]');
+  check(region()?.textContent.includes('Qwen 리전'), 'Qwen region setting missing');
+  await until(() => region().querySelectorAll('.agent-region-btn').length === 1, 'Qwen region choices missing');
+  check(region().querySelector('.agent-region-btn.on'), 'Current Qwen region is not marked');
+  check(!document.querySelector('[data-account-provider]'), 'Account management shown for Qwen');
+
+  await select('Claude');
+  check(document.querySelector('[data-account-provider="claude"]'), 'Claude account management missing');
+  check(!document.querySelector('[data-account-provider="codex"]'), 'Codex accounts leaked into the Claude tab');
+
+  const original = storedDefault();
+  window.fixtureAccountState = 'saved';
+  try {
+    await select('Codex');
+    const account = () => document.querySelector('[data-setting-id="agents.codex.defaultAccount"] select');
+    const selectable = () => {
+      const option = account()?.querySelector('option[value="' + accountId + '"]');
+      return Boolean(option) && !option.disabled && !account().disabled;
+    };
+    await until(selectable, 'Saved account is not selectable as the default');
+    account().value = accountId; account().dispatchEvent(new Event('change', { bubbles: true })); await wait();
+    check(storedDefault() === accountId, 'Default account was not saved');
+    await select('Claude'); await select('Codex');
+    await until(selectable, 'Default account selector did not reload');
+    check(account().value === accountId, 'Default account did not survive a tab remount');
+    account().value = original; account().dispatchEvent(new Event('change', { bubbles: true })); await wait();
+    check(storedDefault() === original, 'Default account was not restored');
+  } finally {
+    window.fixtureAccountState = null;
+  }
+  return 'AGENT_TOOL_TABS_AND_DEFAULT_ACCOUNT_UI_OK';
+}
+
 async function exerciseTunnelConfiguration() {
   const wait = () => new Promise(resolve => setTimeout(resolve, 100));
   const set = async (field, value) => {
@@ -359,6 +421,7 @@ if (process.versions.electron) {
     console.log(await win.webContents.executeJavaScript("(" + exerciseSavedCommands.toString() + ")()"));
     console.log(await win.webContents.executeJavaScript("(" + exercisePolicies.toString() + ")()"));
     console.log(await win.webContents.executeJavaScript("(" + exerciseAccountLaunchDefaults.toString() + ")()"));
+    console.log(await win.webContents.executeJavaScript("(" + exerciseAgentToolTabs.toString() + ")()"));
     console.log(await win.webContents.executeJavaScript("(" + exerciseTunnelConfiguration.toString() + ")()"));
     console.log(await win.webContents.executeJavaScript("(" + exerciseAppStartup.toString() + ")()"));
     if(process.env.ACEDIA_STARTUP_SETTINGS_SCREENSHOT)await fs.writeFile(process.env.ACEDIA_STARTUP_SETTINGS_SCREENSHOT,(await win.webContents.capturePage()).toPNG());

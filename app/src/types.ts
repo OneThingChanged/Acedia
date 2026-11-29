@@ -320,6 +320,7 @@ export type TerminalEntry = {
 
 export type NewAgentPayload = {
   sessionHierarchy?: SessionHierarchy;
+  worktreeSessionId?: string;
   shellCommand?: string;
   launchOptions?: LaunchOptions;
   useAltScreen?: boolean;

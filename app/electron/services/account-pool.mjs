@@ -49,11 +49,13 @@ const backendOrigin = raw => {
 };
 
 export class AccountPool {
-  constructor(root, { safeStorage, command, nativeCommand, rpcFactory, sessionFactory = options => new AccountPoolSession(options), fetchImpl = fetch, port = 3020,
+  constructor(root, { safeStorage, command, nativeCommand, rpcFactory, sessionFactory = options => new AccountPoolSession(options),
+    legacyModelProxy = false, fetchImpl = fetch, port = legacyModelProxy ? 3020 : 0,
     upstream = DEFAULT_UPSTREAM, now = Date.now, transcriptUsageForPeriods = null, onRateLimitsChanged = () => {}, requestBodyBudget = new CodexRequestBodyBudget() } = {}) {
     this.root = root; this.file = path.join(root, 'pool.json'); this.safeStorage = safeStorage;
     this.command = command; this.rpcFactory = rpcFactory || ((env, home) => new AccountPoolRpc(command(), env, home));
     this.nativeCommand = nativeCommand; this.sessionFactory = sessionFactory; this.nativeSessions = new Map();
+    this.legacyModelProxy = legacyModelProxy;
     this.fetch = fetchImpl; this.port = port; this.upstream = upstream; this.now = now;
     this.transcriptUsageForPeriods = transcriptUsageForPeriods;
     this.onRateLimitsChanged = onRateLimitsChanged;
@@ -112,12 +114,12 @@ export class AccountPool {
         periodsByAccount.set(period.accountId, periods);
       }
     }
-    return { canManage: true, enabled: this.state.enabled, running: Boolean(this.server?.listening),
+    return { canManage: true, enabled: this.state.enabled, running: Boolean(this.server?.listening), directModelRequests: !this.legacyModelProxy,
       storage: { writable: !this.storageError, ...(this.storageError || {}) },
       accounts: this.state.accounts.map(a => ({ id: a.id, label: a.label, email: a.email || null, plan: a.plan || null,
         enabled: a.enabled, state: this.jobs.has(a.id) ? 'login_pending' : a.status, error: a.status === 'ready' ? null : a.loginError || null, limits: a.limits || null,
         ...this.accountAvailability(a),
-        limitsAt: a.limitsAt || null, cooldownUntil: a.cooldownUntil || null, stats: a.stats, active: this.active.get(a.id) || 0,
+        limitsAt: a.limitsAt || null, cooldownUntil: a.cooldownUntil || null, stats: a.stats, active: this.activeRequests(a.id),
         login: this.jobs.get(a.id)?.public || null,
         transcriptUsage: (() => { try { return this.transcriptUsageForPeriods?.(periodsByAccount.get(a.id) || []) || null; } catch { return null; } })() })),
       sessions: Object.entries(this.state.sessions).slice(-100).map(([id, s]) => ({ id, accountId: s.accountId, lastUsed: s.lastUsed })),
@@ -142,7 +144,7 @@ export class AccountPool {
   }
   remove(id) {
     this.account(id);
-    if (this.jobs.has(id) || this.locks.has(id) || this.active.get(id)) throw fail('진행 중인 로그인·요청이 끝난 뒤 제거하세요.', 409);
+    if (this.jobs.has(id) || this.locks.has(id) || this.activeRequests(id)) throw fail('진행 중인 로그인·요청이 끝난 뒤 제거하세요.', 409);
     // Remove only this service-owned credential file if an interrupted operation left one behind.
     fs.rmSync(path.join(this.home(id), 'auth.json'), { force: true });
     // Retain session ownership tombstones: an old conversation must never migrate silently.
@@ -224,7 +226,7 @@ export class AccountPool {
   async beginLogin(id, method = 'browser') {
     if (!['browser', 'device'].includes(method)) throw fail('지원하지 않는 로그인 방식입니다.');
     const a = this.account(id);
-    if (this.jobs.size || this.locks.has(id) || this.active.get(id)) throw fail('진행 중인 로그인·계정 요청을 먼저 완료하세요.', 409);
+    if (this.jobs.size || this.locks.has(id) || this.activeRequests(id)) throw fail('진행 중인 로그인·계정 요청을 먼저 완료하세요.', 409);
     const job = { public: null, rpc: null, timer: null, finished: false, oldAuth: a.auth }; this.jobs.set(id, job);
     a.status = 'login_required'; a.loginError = null; a.enabled = false; this.persist();
     const finish = async (success, error) => {
@@ -447,8 +449,18 @@ export class AccountPool {
   availableAccount() {
     const candidates = this.state.accounts.filter(a => this.eligible(a));
     const assigned = id => Object.values(this.state.sessions).filter(s => s.accountId === id).length;
-    candidates.sort((a, b) => (this.active.get(a.id) || 0) - (this.active.get(b.id) || 0) || assigned(a.id) - assigned(b.id) || a.stats.requests - b.stats.requests);
+    candidates.sort((a, b) => this.activeRequests(a.id) - this.activeRequests(b.id) || assigned(a.id) - assigned(b.id) || a.stats.requests - b.stats.requests);
     return candidates[0];
+  }
+  activeRequests(id) {
+    if (this.legacyModelProxy) return this.active.get(id) || 0;
+    let count = 0;
+    for (const lease of this.nativeSessions.values()) {
+      if (lease.accountId !== id || lease.runtime.closed) continue;
+      const channel = lease.runtime.nativeHandoff;
+      if (channel && (channel.state === 'active' || channel.pendingStarts.size || channel.pending?.kind === 'start')) count++;
+    }
+    return count;
   }
   launchAccount(id, preferredAccountId = null, defaultAccountId = null) {
     this.guard();
@@ -503,21 +515,31 @@ export class AccountPool {
   async start() {
     this.guard(); if (this.server?.listening) return; if (this.starting) return this.starting;
     this.starting = (async () => {
-      const server = http.createServer((req, res) => void this.proxy(req, res));
+      const server = http.createServer(this.legacyModelProxy ? (req, res) => void this.proxy(req, res)
+        : (_req, res) => { res.writeHead(404, { 'cache-control': 'no-store' }); res.end(); });
       server.headersTimeout = 15000; server.requestTimeout = 60000;
       server.on('upgrade', (req, socket, head) => this.upgrade(req, socket, head));
       await new Promise((resolve, reject) => { server.once('error', reject); server.listen(this.port, '127.0.0.1', resolve); });
       if (this.closed) { server.close(); throw fail('계정 서비스가 종료 중입니다.', 503); }
       this.server = server;
     })();
-    try { await this.starting; } catch { throw fail('분산 요청 서버를 시작하지 못했습니다. 포트 사용 상태를 확인하세요.', 503); } finally { this.starting = null; }
+    try { await this.starting; } catch { throw fail('Codex 세션 연결을 시작하지 못했습니다. 포트 사용 상태를 확인하세요.', 503); } finally { this.starting = null; }
   }
   async setEnabled(enabled) {
     this.guard(); if (typeof enabled !== 'boolean') throw fail('분산 사용 여부가 필요합니다.');
-    if (enabled) { if (!this.state.accounts.some(a => this.eligible(a))) throw fail('로그인 후 분산에 참여할 계정을 활성화하세요.'); await this.start(); }
+    if (enabled && !this.state.accounts.some(a => this.eligible(a))) throw fail('로그인 후 분산에 참여할 계정을 활성화하세요.');
     this.state.enabled = enabled; this.persist();
   }
   async launch(id, preferredAccountId = null, preserveOwnerId = null, defaultAccountId = null) {
+    if (!this.legacyModelProxy) throw fail('The legacy model relay is only available to isolated fixtures.', 404);
+    if (await this.assignLaunchAccount(id, preferredAccountId, preserveOwnerId, defaultAccountId) == null) return null;
+    const config = { model_provider: 'acedia_pool', 'model_providers.acedia_pool.name': 'Acedia Accounts',
+      'model_providers.acedia_pool.base_url': `http://127.0.0.1:${this.server.address().port}/provider`,
+      'model_providers.acedia_pool.wire_api': 'responses', 'model_providers.acedia_pool.env_key': 'ACEDIA_ACCOUNT_POOL_KEY',
+      'model_providers.acedia_pool.requires_openai_auth': false, 'model_providers.acedia_pool.supports_websockets': false };
+    return { env: { ACEDIA_ACCOUNT_POOL_KEY: this.token(id) }, args: Object.entries(config).flatMap(([key, value]) => ['-c', `${key}=${JSON.stringify(value)}`]) };
+  }
+  async assignLaunchAccount(id, preferredAccountId, preserveOwnerId, defaultAccountId) {
     this.guard();
     if (preferredAccountId != null && !validId(preferredAccountId)) throw fail('선택한 분산 계정이 올바르지 않습니다.');
     if (!this.state.enabled) {
@@ -539,42 +561,52 @@ export class AccountPool {
     }
     this.recordAssignment(id, this.state.sessions[id].accountId);
     this.persist();
-    const config = { model_provider: 'acedia_pool', 'model_providers.acedia_pool.name': 'Acedia Accounts',
-      'model_providers.acedia_pool.base_url': `http://127.0.0.1:${this.server.address().port}/provider`,
-      'model_providers.acedia_pool.wire_api': 'responses', 'model_providers.acedia_pool.env_key': 'ACEDIA_ACCOUNT_POOL_KEY',
-      'model_providers.acedia_pool.requires_openai_auth': false, 'model_providers.acedia_pool.supports_websockets': false };
-    return { env: { ACEDIA_ACCOUNT_POOL_KEY: this.token(id) }, args: Object.entries(config).flatMap(([key, value]) => ['-c', `${key}=${JSON.stringify(value)}`]) };
+    return this.state.sessions[id].accountId;
+  }
+  nativeHandoffFor(id, threadId) {
+    if (this.deliveryBlock(id)) return null;
+    const channel = this.nativeChannelFor(id, threadId);
+    return channel?.ready(threadId) ? channel : null;
+  }
+  nativeChannelFor(id, threadId) {
+    const lease = [...this.nativeSessions.values()].find(item => item.sessionId === id && item.ready && !item.runtime.closed);
+    return lease?.runtime.mainThreadId === threadId ? lease?.runtime.nativeHandoff ?? null : null;
   }
   async launchNative(id, preferredAccountId, preserveOwnerId, context) {
-    if (!await this.launch(id, preferredAccountId, preserveOwnerId, context.defaultAccountId)) return null;
-    const accountId = this.state.sessions[id].accountId;
+    const accountId = await this.assignLaunchAccount(id, preferredAccountId, preserveOwnerId, context.defaultAccountId);
+    if (!accountId) return null;
     for (const lease of this.nativeSessions.values()) if (lease.sessionId === id) lease.runtime.close();
     const leaseId = randomUUID();
     const lease = { id: leaseId, sessionId: id, accountId, tokenHashes: [], chatgptAccountId: null, runtime: null };
     const ensureAvailable = () => {
-      this.guard();
+      if (this.legacyModelProxy) this.guard();
+      else this.guardReadable();
       if (!this.state.enabled) throw fail('계정 분산이 꺼져 있습니다. 세션을 다시 시작하세요.', 503);
       if (this.state.sessions[id]?.accountId !== accountId || this.nativeSessions.get(leaseId) !== lease) {
         throw fail('이 세션의 분산 연결이 바뀌었습니다. 세션을 다시 시작하세요.', 503);
       }
       const account = this.state.accounts.find(a => a.id === accountId);
-      if (!this.eligible(account)) throw this.accountBlockError(account);
+      // Codex owns live quota and backend errors on direct connections. Cached
+      // limits participate in launch selection only.
+      if (this.legacyModelProxy ? !this.eligible(account) : !account?.auth) throw this.accountBlockError(account);
     };
     const getAuth = async (force = false, previousAccountId) => {
       ensureAvailable();
       if (previousAccountId && previousAccountId !== lease.chatgptAccountId) throw fail('계정이 다른 인증 갱신은 허용하지 않습니다.', 409);
-      const tokens = await this.credentials(accountId, force, false, true);
+      const tokens = await this.credentials(accountId, force, false, this.legacyModelProxy);
       ensureAvailable();
       if (lease.chatgptAccountId && lease.chatgptAccountId !== tokens.account_id) throw fail('분산 계정의 로그인 정보가 변경되었습니다.', 409);
       lease.chatgptAccountId = tokens.account_id;
-      const hash = digest(tokens.access_token);
-      lease.tokenHashes = [hash, ...lease.tokenHashes.filter(saved => !timingSafeEqual(saved, hash))].slice(0, 2);
+      if (this.legacyModelProxy) {
+        const hash = digest(tokens.access_token);
+        lease.tokenHashes = [hash, ...lease.tokenHashes.filter(saved => !timingSafeEqual(saved, hash))].slice(0, 2);
+      }
       return { accessToken: tokens.access_token, chatgptAccountId: tokens.account_id, chatgptPlanType: this.account(accountId).plan || null };
     };
     const runtime = this.sessionFactory({ env: context.env, cwd: context.cwd, configArgs: context.configArgs,
       onThreadSettings: context.onThreadSettings,
       onRateLimits: value => this.updateNativeRateLimits(lease, value),
-      providerUrl: `http://127.0.0.1:${this.server.address().port}/native-provider/${leaseId}`,
+      providerUrl: this.legacyModelProxy ? `http://127.0.0.1:${this.server.address().port}/native-provider/${leaseId}` : undefined,
       command: (args, env) => this.nativeCommand ? this.nativeCommand(args, env, context) : (() => {
         const command = this.command(); return { file: command.file, args: [...command.args, ...args] };
       })(), getAuth, ensureAvailable });

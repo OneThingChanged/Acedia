@@ -40,3 +40,9 @@ export function chatFilesForTurn(files: ConversationArtifact[], blocks: ChatBloc
 
 const TEXT_FILE = /^(?:md|mdx|markdown|txt|rst|adoc|ts|tsx|js|jsx|mjs|cjs|py|pyi|rs|go|c|h|cpp|hpp|cc|cs|java|kt|swift|rb|php|lua|css|scss|sass|less|vue|svelte|json|jsonc|yaml|yml|toml|xml|ini|conf|cfg|sql|sh|bash|ps1|bat|cmd|cmake|gradle|gitignore|gitattributes)$/i;
 export const isChangedDocument = (file: ConversationArtifact) => file.usage === "output" && (TEXT_FILE.test(file.kind) || /(?:^|[\\/])(?:Dockerfile|Makefile|\.gitignore|\.gitattributes|\.env(?:\.example)?)$/i.test(file.path));
+
+export function locateReviewedLine(lines: readonly string[] | null | undefined, originalLine: number, text: string) {
+  if (lines?.[originalLine - 1] === text) return { currentLine: originalLine, changed: false };
+  const match = lines?.indexOf(text) ?? -1;
+  return { currentLine: match >= 0 && lines?.lastIndexOf(text) === match ? match + 1 : null, changed: true };
+}

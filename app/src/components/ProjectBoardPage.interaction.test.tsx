@@ -4,6 +4,7 @@ import { ProjectBoardPage } from './ProjectBoardPage';
 import { SessionTableView } from './SessionTableView';
 import { PixelOffice } from './PixelOffice';
 import { BoardRequestDetail } from './BoardRequestDetail';
+import { QuestionForm } from './QuestionForm';
 import { SessionLifecycleButton } from './SessionLifecycleButton';
 import type { BoardSnapshot } from '../lib/workBoard';
 import { BOARD_CARD, boardLayout } from '../lib/workBoard';
@@ -559,6 +560,28 @@ it('opens the selected question in its session composer without deciding or revi
   elements(tree).find(e => e.type === 'button' && content(e) === '세션에서 답변하기')!.props.onClick();
   await Promise.resolve();
   expect(hooks.invoke).toHaveBeenCalledExactlyOnceWith('project_board_open_session', { id: 'c', compose: true });
+});
+
+it('submits a board answer using the Claude question IDs expected by the host', async () => {
+  const data = fixture();
+  data.sessions.find(session => session.id === 'c')!.provider = 'claude';
+  elements(render(data)).find(element => element.props['data-item-id'] === questionId)!.props.onClick({ currentTarget: { isConnected: false } });
+  const action = elements(render(data)).find(element => element.props.item?.id === questionId)!;
+  const renderQuestion = () => {
+    hooks.index = 0;
+    return (action.type as (props: Props) => ReactNode)(action.props);
+  };
+  hooks.values = [];
+  hooks.invoke.mockResolvedValueOnce({ sessionId: 'claude-conversation', question: { id: 'claude-tool-call', question: JSON.stringify({
+    questions: ['Scope', 'Mode'].map(header => ({ header, question: `${header}?`, options: [{ label: 'A' }, { label: 'B' }] })),
+  }) } });
+  elements(renderQuestion()).find(element => element.type === 'button')!.props.onClick();
+  await Promise.resolve();
+  const form = elements(renderQuestion()).find(element => element.type === QuestionForm)!;
+  expect(form.props.questions.map((question: { id: string }) => question.id)).toEqual(['claude-0', 'claude-1']);
+  const answers = [{ id: 'claude-0', optionIndex: 0, text: '' }, { id: 'claude-1', optionIndex: 1, text: '' }];
+  form.props.onSubmit(answers);
+  expect(hooks.invoke).toHaveBeenLastCalledWith('answer_question', { id: 'c', sessionId: 'claude-conversation', questionId: 'claude-tool-call', answers });
 });
 
 it('keeps related projects in place when folding while preserving totals, hierarchy and result filtering', () => {

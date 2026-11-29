@@ -18,7 +18,7 @@ afterEach(async () => { for (const { pool, root, web } of resources.splice(0)) {
 function fixture(options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-pool-test-'));
   const seen = [];
-  const pool = new AccountPool(root, { safeStorage, port: 0, fetchImpl: async (url, options) => {
+  const pool = new AccountPool(root, { safeStorage, legacyModelProxy: true, port: 0, fetchImpl: async (url, options) => {
     seen.push({ url, ...options });
     return new Response('data: ' + JSON.stringify({ type: 'response.completed', response: { id: 'r1', usage: { input_tokens: 12, output_tokens: 3, input_tokens_details: { cached_tokens: 4 } } } }) + '\n\n', { headers: { 'content-type': 'text/event-stream' } });
   }, ...options });
@@ -232,7 +232,7 @@ describe('Acedia account pool', () => {
   it('recovers an excluded automatic assignment after the app reloads its saved pool', async () => {
     const { pool, root, item, seen } = fixture(); const first = add(pool, 'A'), second = add(pool, 'B');
     await pool.setEnabled(true); await request(pool, 'one'); pool.update(first, false); pool.close();
-    const restored = new AccountPool(root, { safeStorage, port: 0, fetchImpl: pool.fetch }); item.pool = restored;
+    const restored = new AccountPool(root, { safeStorage, legacyModelProxy: true, port: 0, fetchImpl: pool.fetch }); item.pool = restored;
     expect(restored.state.sessions.one.accountId).toBe(first);
     expect((await request(restored, 'one')).response.status).toBe(200);
     expect(restored.state.sessions.one.accountId).toBe(second);

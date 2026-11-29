@@ -25,7 +25,7 @@ function clientRpc(socket) {
   }) };
 }
 async function fixture(overrides = {}) {
-  const { threadStartResult, threadResumeResult, hooksListResult, ...runtimeOverrides } = overrides;
+  const { threadStartResult, threadResumeResult, hooksListResult, turnStartResult, ...runtimeOverrides } = overrides;
   const seen = [], replies = [], authenticated = [];
   const backend = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise(resolve => backend.once('listening', resolve));
@@ -42,6 +42,7 @@ async function fixture(overrides = {}) {
         ? { account: { type: 'chatgpt', planType: 'pro' }, requiresOpenaiAuth: true, workspaceRouting: { chatgptAccountId: auth.chatgptAccountId, backendOrigin: 'https://chatgpt.com' } }
         : message.method === 'thread/start' && threadStartResult ? threadStartResult
         : message.method === 'thread/resume' && threadResumeResult ? threadResumeResult
+        : message.method === 'turn/start' && turnStartResult ? turnStartResult
         : message.method === 'hooks/list' && hooksListResult ? hooksListResult : { accepted: true };
       packet(socket, { id: message.id, result });
     });
@@ -76,6 +77,19 @@ async function fixture(overrides = {}) {
 }
 
 describe('native routed Codex sessions', () => {
+  it('submits a native handoff on the TUI upstream and retains its reply for the host', async () => {
+    const f = await fixture({ threadResumeResult: { thread: { id: 'existing', status: { type: 'idle' } } }, turnStartResult: { turn: { id: 'native-turn' } } });
+    await f.rpc.call('thread/resume', { threadId: 'existing' });
+    expect(f.runtime.nativeHandoff?.ready('existing')).toBe(true);
+    await expect(f.runtime.nativeHandoff.start('existing', '보관된 작업', 'handoff-id')).resolves.toBe('native-turn');
+    const request = f.seen.find(message => message.method === 'turn/start');
+    expect(request.params).toMatchObject({ threadId: 'existing', clientUserMessageId: 'handoff-id' });
+    const tuiSocket = [...f.backend.clients].at(-1);
+    packet(tuiSocket, { method: 'turn/completed', params: { threadId: 'existing', turn: { id: 'native-turn' } } });
+    await vi.waitFor(() => expect(f.rpc.notifications).toContainEqual(expect.objectContaining({ method: 'turn/completed' })));
+    expect(f.rpc.notifications.some(message => message.id === request.id)).toBe(false);
+    expect(f.runtime.nativeHandoff.ready('existing')).toBe(true);
+  });
   it('observes only the native TUI startup inventory and clears it when the thread starts', async () => {
     const data = [{ cwd: 'project', hooks: [], warnings: [], errors: [] }];
     const f = await fixture({ hooksListResult: { data } });

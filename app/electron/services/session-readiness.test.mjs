@@ -44,6 +44,19 @@ it('keeps a real transcript question or existing turn authoritative over a fresh
   f.read.mockResolvedValueOnce({ sessionId: 'different-conversation', turn: null });
   expect(await f.service.handle({ sessionId: 'stale' })).toMatchObject({ phase: 'changed', reason: 'conversation-changed', ready: false });
 });
+it('reports native readiness independently of a filled composer while respecting questions', async () => {
+  const f = fixture();
+  f.target.conversationId = 'conversation';
+  f.entry.firstMessageInput = true;
+  f.ready.mockReturnValue(false);
+  f.service.nativeReady = () => true;
+  f.read.mockResolvedValue({ sessionId: 'conversation', lifecycle: 'idle' });
+  expect(await f.service.inspect('existing')).toMatchObject({ ready: false, nativeReady: true });
+  f.read.mockResolvedValue({ sessionId: 'conversation', question: { id: 'latest' } });
+  const blocked = await f.service.inspect('existing');
+  expect(blocked.reason).toBe('question-pending');
+  expect(blocked.nativeReady).toBeUndefined();
+});
 it('does not wait past the budget or cross a changed runtime/conversation', async () => {
   const f = fixture(); f.service.freshRead = () => null;
   expect(await f.service.handle({ sessionId: 'slow', waitMs: 250 })).toMatchObject({ ready: false });

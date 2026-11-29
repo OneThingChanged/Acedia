@@ -74,6 +74,27 @@ it("buffers hidden output and replays it only to an attached view", () => {
   }]);
 });
 
+it('yields large PTY output to other sessions without losing line order or splitting Unicode', () => {
+  vi.useFakeTimers();
+  const deliveries = [], service = new TerminalSessionService({ sendDataToView: (_view, payload) => deliveries.push(payload) });
+  try {
+    const noisy = register(service, 'noisy', { ...fakePty(), pause: vi.fn(), resume: vi.fn() });
+    const normal = register(service, 'normal');
+    service.attach('noisy', 1);
+    service.attach('normal', 1);
+    const raw = 'x'.repeat(65535) + '🚀' + 'y'.repeat(32768);
+    noisy.emitData(raw);
+    normal.emitData('ready');
+    expect(noisy.pause).toHaveBeenCalledOnce();
+    expect(deliveries.map(value => value.id)).toEqual(['noisy', 'normal']);
+    expect(deliveries[0].sequenceEnd).toBe(65535);
+    vi.runAllTimers();
+    expect(noisy.resume).toHaveBeenCalledOnce();
+    expect(deliveries[2]).toMatchObject({ sequenceStart: 65535, data: '🚀' + 'y'.repeat(32768) });
+    expect(service.snapshotSince('noisy').data).toBe(raw);
+  } finally { service.closeAll(); vi.useRealTimers(); }
+});
+
 it.each(["sleep", "close", "restart"])("captures settings before disposing or killing a %s session", action => {
   const events = [];
   const service = new TerminalSessionService({ onBeforeClose: (entry, reason) => {

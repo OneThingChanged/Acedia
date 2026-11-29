@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { RemoteDeviceMonitorService } from "./remote-device-monitor-service.mjs";
 import { completionNotificationPreview } from "./remote-notification-preview.mjs";
 import { RemotePushService } from "./remote-push-service.mjs";
-import { compareProductVersions, parseProductVersion } from "./local-developer-update.mjs";
+import { compareProductVersions, parseProductVersion } from "./product-version.mjs";
 
 async function sendInputStatus(response, url, provider) {
   const id = url.searchParams.get('id'), sessionId = url.searchParams.get('sessionId') || undefined;
@@ -264,7 +264,7 @@ function remoteMobileApkInfo(apkPath, basePath, version) {
     const stats = fs.statSync(apkPath);
     if (!stats.isFile() || stats.size <= 0) return { available: false };
     if (basePath !== '/' && version && compareProductVersions(version, FIRST_MOBILE_VERSION_WITH_SERVICE_PATHS) < 0) {
-      return { available: false, reason: 'service-path-incompatible', version };
+      return { available: false, reason: 'service-path-incompatible', version, minimumVersion: FIRST_MOBILE_VERSION_WITH_SERVICE_PATHS };
     }
     return {
       available: true,
@@ -303,7 +303,12 @@ function parseSingleByteRange(value, size) {
 
 function sendRemoteMobileApk(request, response, apkPath, info) {
   if (info.reason === 'service-path-incompatible') {
-    sendJson(response, 409, { error: 'This Android APK does not support the Remote service path', reason: info.reason }, { 'cache-control': 'no-store' });
+    sendJson(response, 409, {
+      error: 'The bundled Android APK needs an update to use this Remote address',
+      reason: info.reason,
+      version: info.version,
+      minimumVersion: info.minimumVersion,
+    }, { 'cache-control': 'no-store' });
     return;
   }
   if (!info.available) {
@@ -1147,11 +1152,12 @@ export class LocalDashboardService {
             const body = await readJson(request);
             const id = String(body.id || "").trim();
             if (!id) { sendJson(response, 400, { error: "invalid session id" }); return; }
-            if (p.cancelSession?.(id) === false) {
+            const cancellation = await p.cancelSession?.(id);
+            if (cancellation === false) {
               sendJson(response, 409, { error: "session is not active" });
               return;
             }
-            sendJson(response, 200, { ok: true, status: "idle" });
+            sendJson(response, 200, { ok: true, status: cancellation === 'requested' ? 'cancelling' : 'idle' });
             return;
           }
           if (await serveRemoteWorkspaceApi(request, response, url, { providers: p, snapshot: () => this.snapshot(), allowed: () => this.isLocalOrigin(request), readJson })) return;
@@ -2046,11 +2052,12 @@ export class RemoteDashboardService {
             sendJson(response, 400, { error: "invalid session id" });
             return;
           }
-          if (this.cancelSession?.(id) === false) {
+          const cancellation = await this.cancelSession?.(id);
+          if (cancellation === false) {
             sendJson(response, 409, { error: "session is not active" });
             return;
           }
-          sendJson(response, 200, { ok: true, status: "idle" });
+          sendJson(response, 200, { ok: true, status: cancellation === 'requested' ? 'cancelling' : 'idle' });
           return;
         }
         if (await serveRemoteWorkspaceApi(request, response, url, { providers: this, snapshot: () => this.workspaceSnapshot(), allowed: () => this.isSameOrigin(request), readJson })) return;

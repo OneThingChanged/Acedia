@@ -21,6 +21,11 @@
 .chat-change-preview > p { color: var(--app-muted); font-size: 11px; line-height: 1.5; }
 .chat-change-preview .chat-diff { margin: 0; max-height: 380px; overflow: auto; font-size: 11px; }
 .chat-change-preview .chat-diff-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-review-add { margin-inline-start: .45rem; padding: 0 .3rem; }
+.chat-review-notes { display: grid; gap: .5rem; padding-top: .75rem; border-top: 1px solid var(--app-border); }
+.chat-review-notes label { display: grid; gap: .25rem; }
+.chat-review-notes textarea { width: 100%; min-height: 4rem; resize: vertical; }
+.chat-review-list { display: flex; flex-wrap: wrap; gap: .3rem; max-height: 6rem; overflow: auto; }
 .chat-changes-card button:focus-visible, .chat-changed-file > summary:focus-visible { outline: 2px solid var(--app-accent); outline-offset: -2px; }
 .chat-view-modern .chat-files-more { display: inline-flex; align-items: center; gap: 9px; margin-top: 8px; padding: 7px 10px; border: 1px solid var(--app-border); border-radius: 7px; background: transparent; color: var(--app-muted); font: inherit; font-size: 11px; cursor: pointer; }
 .chat-view-modern .chat-files-more:hover { background: var(--app-panel-hover); color: var(--app-heading); }

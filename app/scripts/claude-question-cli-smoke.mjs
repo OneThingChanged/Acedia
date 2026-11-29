@@ -17,7 +17,7 @@ import {firstMessageSession} from '../electron/services/session-first-message.mj
 import {SessionDeliveries, deliveryComposerReady} from '../electron/services/session-delivery.mjs';
 import {SessionReadiness} from '../electron/services/session-readiness.mjs';
 import {SessionMessages} from '../electron/services/session-messages.mjs';
-import {submitPtyMessage, encodeConptyUnicode} from '../electron/services/pty-submit.mjs';
+import {submitPtyMessage} from '../electron/services/pty-submit.mjs';
 const require=createRequire(import.meta.url),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const cases=[
   {name:'three',form:{questions:[
@@ -99,7 +99,7 @@ async function exercise(root){
       const freshRead=()=>firstMessageSession({entry:launchEntry,agent:{id:'fixture'},conversationId:sessionId});
       let submits=0;
       const deliveries=new SessionDeliveries({file:path.join(root,'delivery.json'),context,read,freshRead,ready:t=>deliveryComposerReady(t.entry),
-        submit:async(_id,entry,message,isCurrent)=>{submits++;entry.firstMessageSubmitted=true;return submitPtyMessage({ptyProcess:child,message,isCurrent,encodeInput:encodeConptyUnicode});}});
+        submit:async(_id,entry,message,isCurrent)=>{submits++;entry.firstMessageSubmitted=true;return submitPtyMessage({ptyProcess:child,message,isCurrent});}});
       const ready=new SessionReadiness({context,read,freshRead,ready:deliveries.ready});
       const messages=new SessionMessages({file:path.join(root,'inbox.json'),sessionFor:id=>({id,aiToolId:'claude'}),context,
         prepare:(id,{waitMs,context:pinned})=>ready.waitForReady(id,waitMs,pinned),
@@ -109,7 +109,8 @@ async function exercise(root){
       const body={sessionId:'fixture',requestKey:'native-first',message:'한글 첫 지시 → 내용 보존\n격리 CLI 테스트',waitMs:0};
       const sent=await messages.handle({action:'message-send',agentId:'parent',body});
       await until(async()=>{const result=await read();deliveries.observe('fixture',launchEntry,result);return deliveries.list('parent')[0]?.status==='started';},'native Claude exact user/assistant receipt');
-      assert.ok((await fs.readFile(transcriptPath,'utf8')).includes(' From: Fixture / 한글 검증 | Acedia session message '));
+      assert.ok((await fs.readFile(transcriptPath,'utf8')).includes(' From: Fixture / session parent | Acedia session message '));
+      assert.equal(deliveries.list('parent')[0].notificationFrom,'Fixture / 한글 검증');
       const inbox=await messages.handle({action:'message-receive',agentId:'fixture',body:{messageId:sent.messageId}});assert.equal(inbox.messages[0].message,body.message);
       await messages.handle({action:'message-send',agentId:'parent',body});assert.equal(submits,1);
       assert.ok(deliveries.list('parent')[0].turnId);assert.equal(deliveries.list('parent')[0].conversationId,sessionId);
@@ -140,6 +141,10 @@ async function exercise(root){
     await fs.writeFile(path.join(directory,'screen.txt'),screen.viewportText());await fs.writeFile(path.join(directory,'raw.txt'),raw);
     if(debugTranscript)await fs.copyFile(debugTranscript,path.join(directory,'transcript.jsonl'));throw error;
   }finally{
+    if(handoff&&child&&!childExited&&deliveryComposerReady(launchEntry)){
+      await submitPtyMessage({ptyProcess:child,message:'/exit'}).catch(()=>{});
+      for(let i=0;i<20&&!childExited;i++)await pause(100);
+    }
     if(child&&!childExited){child.write('\x03');await pause(200);if(!childExited)child.write('\x03');await pause(300);if(!childExited)try{child.kill();}catch{}}
     screen.dispose();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
   }

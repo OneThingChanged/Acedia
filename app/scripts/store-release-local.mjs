@@ -3,11 +3,15 @@ import { createRequire } from 'node:module';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { digest, sha256 } from './store-release-core.mjs';
+import { resolveGitExecutable } from '../electron/services/git-runtime.mjs';
 
 export function run(command, args, cwd, { log, env, input } = {}) {
   const childEnv = { ...(env || process.env) };
   if (command === 'git') for (const key of Object.keys(childEnv)) if (key.startsWith('GIT_')) delete childEnv[key];
-  const result = spawnSync(command, args, { cwd, env: childEnv, input, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  // Release shells do not always have Git on PATH; reuse the app's resolver so the
+  // bundled MinGit or an installed Git is found the same way the desktop host finds it.
+  const executable = command === 'git' ? (resolveGitExecutable({ env: childEnv }) ?? command) : command;
+  const result = spawnSync(executable, args, { cwd, env: childEnv, input, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   if (log) writeFileSync(log, `${result.stdout || ''}\n${result.stderr || ''}`);
   if (result.error || result.status !== 0) throw new Error(`${command.split(/[\\/]/).at(-1)} failed (${result.status ?? 'launch'}). ${log ? `See ${log}` : 'Check tool installation and arguments.'}`);
   return (result.stdout || '').trim();

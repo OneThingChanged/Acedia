@@ -24,7 +24,7 @@ sources:
   - resource: ../app/src/lib/spawn.ts
   - resource: ../app/electron/services/session-service.mjs
   - resource: ../app/electron/services/usage-service.mjs
-  - resource: ../app/scripts/electron-codex-accounts-smoke.mjs
+  - resource: ../app/scripts/electron-account-onboarding-smoke.mjs
 ---
 
 # Claude account profiles

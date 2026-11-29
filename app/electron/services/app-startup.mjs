@@ -1,5 +1,7 @@
 // OS settings are the source of truth. Never re-enable a startup entry during
 // app launch: Windows Task Manager may have intentionally disabled it.
+export const BACKGROUND_HOST_ARGUMENT = '--background-host';
+
 export class WindowsLoginStartup {
   constructor({ app, platform = process.platform, executable = process.execPath, variant, isolated = false, windowsStore = false }) {
     Object.assign(this, { app, platform, executable, variant, isolated, windowsStore });
@@ -14,18 +16,20 @@ export class WindowsLoginStartup {
     const reason = this.reason();
     if (reason) return { supported: false, enabled: false, registered: false, windowsDisabled: false, reason };
     const options = { path: this.executable, args: [] };
-    const result = this.app.getLoginItemSettings(options);
-    const item = result.launchItems?.find(item => item.name === this.variant.appUserModelId);
+    const foreground = this.app.getLoginItemSettings(options);
+    const item = foreground.launchItems?.find(item => item.name === this.variant.appUserModelId);
+    const background = item?.args?.includes(BACKGROUND_HOST_ARGUMENT) === true;
+    const result = background ? this.app.getLoginItemSettings({ ...options, args: [BACKGROUND_HOST_ARGUMENT] }) : foreground;
     const registered = result.openAtLogin === true;
     const windowsDisabled = registered && (item?.enabled === false || result.executableWillLaunchAtLogin === false);
-    return { supported: true, enabled: registered && !windowsDisabled, registered, windowsDisabled, reason: null };
+    return { supported: true, enabled: registered && !windowsDisabled, registered, windowsDisabled, background, reason: null };
   }
-  set(enabled) {
-    if (typeof enabled !== 'boolean') throw new TypeError('Invalid Windows startup setting');
+  set(enabled, background = this.read().background === true) {
+    if (typeof enabled !== 'boolean' || typeof background !== 'boolean') throw new TypeError('Invalid Windows startup setting');
     if (this.reason()) throw new Error('Windows startup is available in an installed EXE build.');
-    this.app.setLoginItemSettings({ openAtLogin: enabled, enabled, path: this.executable, args: [], name: this.variant.appUserModelId });
+    this.app.setLoginItemSettings({ openAtLogin: enabled, enabled, path: this.executable, args: background ? [BACKGROUND_HOST_ARGUMENT] : [], name: this.variant.appUserModelId });
     const state = this.read();
-    if (enabled ? !state.enabled : state.registered) throw new Error('Windows did not apply the startup setting. Check Startup apps in Windows Settings.');
+    if (enabled ? !state.enabled || state.background !== background : state.registered) throw new Error('Windows did not apply the startup setting. Check Startup apps in Windows Settings.');
     return state;
   }
 }

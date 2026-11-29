@@ -256,8 +256,9 @@ function WorkspaceSidebar(props: SidebarProps) {
 
   const renderAgent = (agent: Agent, nested = false, fromSearch = false, familyChildren = families.children.get(agent.id) || []) => {
     const sleeping = isStandbySession(agent);
+    const question = !sleeping && agent.status === "question";
     const delegatedCount = delegatedWait[agent.id]?.count || 0;
-    const background = !sleeping && (agent.status === 'background' || delegatedCount > 0);
+    const background = !sleeping && !question && (agent.status === 'background' || delegatedCount > 0);
     const childWait = delegatedCount > 0 && agent.status !== 'background';
     const waitingLabel = childWait ? text(`자식 작업 ${delegatedCount}개 대기`, `Waiting for ${delegatedCount} child task${delegatedCount === 1 ? '' : 's'}`)
       : text(...backgroundWaitingLabels(agent.activity?.backgroundCount));
@@ -280,7 +281,7 @@ function WorkspaceSidebar(props: SidebarProps) {
       ? text("Sleeping · 유휴 자동 중지 · 클릭하면 원래 대화 복원", "Sleeping · suspended while idle · click to resume the original conversation")
       : text("Sleeping · 클릭하면 시작", "Sleeping · click to start")
       : background ? waitingLabel
-      : agent.status === "question" ? text("질문 · 답변 대기", "Question · answer needed")
+      : question ? text("질문 · 답변 대기", "Question · answer needed")
       : agent.status === "waiting" || agent.status === "blocked" ? text("확인 필요", "Attention") : agent.status;
     const accountDetails = agent.id === inspectedSessionId && accountLabel
       ? `${text('Codex 계정', 'Codex account')}: ${accountLabel}` : undefined;
@@ -296,7 +297,7 @@ function WorkspaceSidebar(props: SidebarProps) {
       [model?.model, model?.effort, speed].filter(Boolean).join(" · "), statusTitle,
       parent && `${text("상위 세션", "Parent session")}: ${parent.name}`, taskState, contextDetails,
       detached && (props.detachedLabel || text("사용 중", "In use"))].filter(Boolean).join("\n");
-    return <li key={agent.id} data-sidebar-agent-id={agent.id} data-background-wait={background || undefined} data-child-wait={childWait || undefined} data-delegated-wait={delegatedCount || undefined} data-task-state={task?.state} data-sidebar-screen-id={screen?.groupId} style={screen ? { "--screen-color": screen.color } as CSSProperties : undefined} data-sidebar-search-result={fromSearch ? "session" : undefined} data-search-id={fromSearch ? agent.id : undefined} className={`agent-item sidebar-recent-row${nested ? " sidebar-project-session-row" : ""}${activeAgentId === agent.id && !props.browserHubActive && !props.organizationActive ? " active" : ""}${props.dragState?.fromAgentId === agent.id ? " agent-dragging" : ""}${unread ? " agent-completion-unread" : ""}${detached ? " agent-detached" : ""}${background ? ' has-background-work' : ''}`}
+    return <li key={agent.id} data-sidebar-agent-id={agent.id} data-question-wait={question || undefined} data-background-wait={background || undefined} data-child-wait={childWait || undefined} data-delegated-wait={delegatedCount || undefined} data-task-state={task?.state} data-sidebar-screen-id={screen?.groupId} style={screen ? { "--screen-color": screen.color } as CSSProperties : undefined} data-sidebar-search-result={fromSearch ? "session" : undefined} data-search-id={fromSearch ? agent.id : undefined} className={`agent-item sidebar-recent-row${nested ? " sidebar-project-session-row" : ""}${activeAgentId === agent.id && !props.browserHubActive && !props.organizationActive ? " active" : ""}${props.dragState?.fromAgentId === agent.id ? " agent-dragging" : ""}${unread ? " agent-completion-unread" : ""}${detached ? " agent-detached" : ""}${background ? ' has-background-work' : ''}`}
       role="button" tabIndex={detached ? -1 : 0} aria-disabled={detached} aria-current={activeAgentId === agent.id && !props.browserHubActive && !props.organizationActive ? "page" : undefined}
       aria-label={[agent.name, statusTitle, unread && text("읽지 않은 작업 완료", "Unread completion"), modelName, speed].filter(Boolean).join(" · ")}
       aria-description={[taskState, accountDetails, contextDetails, detached && (props.detachedLabel || text("사용 중", "In use"))].filter(Boolean).join("\n") || undefined}

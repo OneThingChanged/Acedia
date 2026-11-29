@@ -42,9 +42,14 @@ Kotlin monitor templates, so a version-only build cannot retain an older
 as **Acedia**; the package id and release signing identity remain compatible
 with existing installations.
 
-Copy `mobile/.env.example` to the ignored `mobile/.env.signing.local`, replace its one
-password value, and run `npm run signing:setup` once. The setup creates the external
-keystore and local public metadata used automatically by the standard desktop build.
+On Windows, run `npm run signing:setup -- --windows-vault` once to generate an
+external PKCS#12 keystore and store its password in Windows Credential Manager
+as **Acedia Android Release Signing**. Future local APK builds use that entry
+automatically. The standard desktop build uses the generated public signing
+metadata. Build environments with an existing signing configuration can use the
+release environment variables or the ignored `mobile/.env.signing.local` file.
+Keep the key and password recoverable, as Android updates require the installed
+app's signing identity.
 Its packaging guard verifies the
 signature, package id, non-debuggable manifest, and ARM64 ABI, then stages the
 APK outside `app.asar`. APK binaries and signing credentials are never tracked

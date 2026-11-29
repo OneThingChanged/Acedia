@@ -3,7 +3,7 @@ type: Integration
 title: Acedia 프로젝트·세션 MCP
 description: 기존 MCP 연결에서 프로젝트·세션과 조직도를 관리하고, UTF-8 전용 수신함·한글 메시지·답장·읽음 확인과 Codex 작업 전달을 지원한다.
 status: stable
-last_updated: 2026-11-25
+last_updated: 2026-11-29
 sources:
   - resource: ../app/electron/services/workspace-management.mjs
   - resource: ../app/electron/services/workspace-management.test.mjs
@@ -26,6 +26,9 @@ sources:
   - resource: ../app/src/App.tsx
   - resource: ../app/scripts/electron-workspace-mcp-smoke.mjs
   - resource: ../app/electron/services/session-delivery.mjs
+  - resource: ../app/electron/services/session-delivery.test.mjs
+  - resource: ../app/electron/services/hook-endpoint.test.mjs
+  - resource: ../app/electron/services/acedia-skills/acedia-workspace/references/messages.md
   - resource: ../app/electron/services/session-messages.mjs
   - resource: ../app/electron/services/session-messages.test.mjs
   - resource: ../app/electron/services/session-message-archive.mjs
@@ -106,7 +109,7 @@ HTTP에서도 검증했다. 기존 설치본은 업데이트하고 CLI를 다시
 자식에게 전달한 최신 지시의 착수·원문 읽음과 진행 상태로 표시하며, 단순한
 부모 관계로 대기를 추정하지 않는다. 원문 읽음·결과 확인·작업 완료 상태는
 변경하지 않는다. 고정 EXE 패키지의 인증된 작업 대기·보드 HTTP 조회에서도
-확인했다. [리더 대기 표시와 검증 범위](workspace-interactions.md#leader-waiting-for-child-work-18219),
+확인했다. [리더 대기 표시와 검증 범위](project-board.md#leader-waiting-for-child-work-18219),
 [배포 기록](release-1-8-2-19.md)을 따른다.
 
 | 도구 | 기능 |
@@ -194,10 +197,12 @@ coordinator의 같은 새 세션 정책을 사용한다. Cline·Shell 등 미지
 ## 한글 원문 전송·수신 API (2026-10-27, 1.8.1.96)
 
 한글과 여러 줄의 지시는 `acedia_session_message_send`를 권장한다. 본문을 UTF-8로
-호스트의 `session-messages-v1.json`에 저장한다. 새 터미널 알림은 `From: 프로젝트 / 세션`,
-메시지 ID, 수신 도구 호출 안내를 한 줄에 표시한다. 한글 발신 이름을 지원하며 받는 AI는
-`acedia_session_message_receive`로 원문을 읽는다. 기존 실행 옵션,
-대화·모델·effort·Fast, 창 포커스와 입력 초안을 유지하며 자동 재시작하지 않는다.
+호스트의 `session-messages-v1.json`에 저장한다. 터미널 알림은 발신자, 메시지 ID,
+수신 도구 호출 안내를 ASCII 한 줄로 전달한다. 발신자 이름에 한글 등이 포함되면
+터미널에서는 세션 ID를 사용하고, 앱과 받은편지함에는 원래 이름을 표시한다.
+받는 AI는 `acedia_session_message_receive`로 원문을 읽는다. 1.8.2.48부터는 짧은
+본문을 알림 프롬프트에 첨부해 이 호출을 생략한다([완료 훅 전달과 본문 첨부](#완료-훅-전달과-본문-첨부-18248)).
+기존 실행 옵션, 대화·모델·effort·Fast, 창 포커스와 입력 초안을 유지하며 자동 재시작하지 않는다.
 
 보내는 세션은 정확한 대상 ID와 중복 방지 키만 지정하면 된다. 실행 중인 로컬 Codex의
 현재 대화 ID는 호스트가 조회하며, 특정 대화에 고정하려면 `expectedConversationId`도
@@ -249,10 +254,11 @@ Codex 자동 알림은 Acedia가 넣은 알림 문장 전체가 입력창에 표
 | 값 | 확인한 내용 |
 | --- | --- |
 | `saved: true` | UTF-8 원문을 디스크에 저장 |
+| `delivery.status: received` | CLI가 알림 입력을 받아들임. 1.8.2.48부터 프롬프트 제출 훅으로 먼저 확인 |
 | `delivery.status: started` | 알림을 받은 CLI의 새 턴 시작. 원문 조회와 작업 완료는 별도로 확인 |
 | `delivery.status: inbox` | 알림 없이 수신함에 저장 |
 | `delivery.status: notification-error` / `unconfirmed` | 알림 처리 실패 또는 불확실. 원문은 보존하며 자동 재전송하지 않음 |
-| `readAt` | 받는 세션이 수신 도구로 원문을 읽고, 읽음 시간을 디스크에 저장 |
+| `readAt` | 원문이 받는 세션에 전달된 시간. 수신 도구로 읽었거나, `readVia: hook`이면 알림 프롬프트에 본문을 첨부 |
 
 같은 `requestKey`는 앱 재시작 후에도 같은 메시지를 반환하며 알림을 다시 보내지 않는다.
 본문·대상·답장 연결·알림 옵션이 달라지면 거부한다. 알림 수락 뒤 수신함 상태를 저장하기
@@ -308,6 +314,68 @@ BOM 제거 뒤 원문 UTF-8의 SHA-256과 비교하고, 다르면 저장·알림
 원문을 확인해야 하면 수신 세션에서 `acedia_session_message_receive`에 기존
 `messageId`를 지정한다. 전달 결과가 `unconfirmed`인 기존 요청은 중복 실행을 막기
 위해 자동 재전송하지 않는다.
+
+### 완료 훅 전달과 본문 첨부 (1.8.2.48)
+
+운영 기록 48시간을 측정한 결과에 따른 변경이다. 알림 입력 자체는 0.8초였지만,
+알림 대상 메시지의 51%는 받는 세션이 턴 진행 중이라 알림을 받지 못하고 스스로
+수신함을 훑어 중앙값 64초 뒤에 읽었다. 알림을 받은 나머지는 본문을 가져오는 호출에
+중앙값 6초를 더 썼다. Codex 세션의 도구 호출 중 34%가 이런 확인과 대기였다.
+
+전달 규칙은 다음과 같다.
+
+- **수신함이 기준이다.** 보낸 원문은 항상 수신함에 먼저 저장한다. 받는 세션이
+  쉬고 있으면 바로 알리고, 작업 중이면 대기한다.
+- **완료 훅이 대기열을 깨운다.** 받는 세션의 완료(`Stop`) 또는 세션 시작 훅이 오면
+  그 세션의 가장 오래된 대기 메시지를 즉시 다시 시도한다. 완료 훅 직후에는 입력창과
+  대화 기록이 조금 늦게 갱신되므로 약 1.75초 동안 네 번 시도한다. 기존 1.5초 주기
+  확인은 안전망으로 남는다. 준비 확인 조건은 바꾸지 않았다.
+- **짧은 본문은 알림에 첨부한다.** 본문이 7,000자 이하이면 `bodyDelivery: attached`로
+  기록한다. 터미널에는 지금처럼 ASCII 한 줄 알림만 입력하고, 받는 CLI의 프롬프트 제출
+  훅(`UserPromptSubmit`)이 호스트에 물어 같은 프롬프트의 추가 컨텍스트로 원문을
+  받는다. 파일을 만들지 않으며, 받는 AI는 수신 도구를 부르지 않고 바로 작업한다.
+  훅 출력은 비ASCII 문자를 모두 `\uXXXX`로 바꾼 JSON이라 콘솔 코드 페이지의 영향을
+  받지 않는다. 호스트는 첨부한 시점을 `readAt`과 `readVia: hook`으로 기록한다.
+- **긴 본문과 훅이 없는 경우는 기존 방식이다.** 7,000자를 넘으면 기존 알림 문장으로
+  수신 도구 호출을 안내한다. 첨부 알림에도 "첨부가 보이지 않으면 수신 도구로 읽으라"는
+  문장이 있어, 훅이 동작하지 않는 환경에서는 이전과 같은 두 단계로 동작한다.
+
+수신 확인도 훅을 쓴다. 프롬프트 제출 훅의 입력이 Acedia가 넣은 알림의 전달 ID로
+시작하면 `delivery.status: received`와 `receivedVia: hook`을 바로 기록하고, 약 0.4초와
+1.2초 뒤에 대화 기록을 읽어 새 턴 시작을 확인한다. 보내는 쪽의 전송 호출은 `received`가
+확인되면 반환한다. `started`는 이후 같은 메시지 기록에 반영된다. 터미널 전달 기록의
+변화는 메시지 기록으로 직접 전달하며, 주기적으로 다시 조회해 복사하지 않는다.
+
+대기하는 방법도 정했다. 답장을 기다리는 세션은 턴을 끝내면 된다. 답장은 같은 방식으로
+전달된다. 수신함을 반복 조회하거나 `sleep`으로 기다리면 그 세션이 작업 중으로 남아
+전달이 늦어진다. 이 안내는 스킬 참조 문서, 두 메시지 도구의 설명, 전송 응답의 `hint`와
+빈 수신함 조회 응답의 `hint`에 들어 있다.
+
+저장 부담도 줄였다. 같은 이유로 계속 대기 중인 메시지는 다시 확인할 때마다 저장소를
+새로 쓰거나 화면 이벤트를 내지 않는다. 저장할 때 각 기록을 한 번만 직렬화한다.
+6시간이 지난 `unconfirmed` 기록은 주기 확인에서 빼고, 조회할 때만 대조한다.
+
+검증 범위: 단위 검사로 깨우기, 첨부 대상·대화 일치, 읽음 기록, 영수증 반영, 훅 수신
+확인을 확인했고, 실제 PowerShell 훅 도우미가 호스트의 출력을 바이트 그대로 내보내는
+것을 확인했다. 설치된 Codex 0.172.0 실행 파일에는 `UserPromptSubmit` 출력의
+`hookSpecificOutput.additionalContext` 스키마가 있다. 실제 Codex·Claude 세션에서 첨부한
+본문이 모델에 보이는지는 아직 확인하지 않았다. `acedia_session_send` 직접 전달과 작업
+분담의 전달은 이번에 바꾸지 않았다.
+
+### Codex의 네이티브 전달 선택
+
+이미 실행 중인 로컬 계정 분산 Codex 세션에는 `acedia_session_message_send`에서
+`transport:"native"`와 `expectedConversationId`를 지정할 수 있다. 명령 원문은 기존
+UTF-8 수신함에 저장하고 알림은 수신 Codex가 연결한 App Server의 같은 대화로 제출한다.
+입력창에 타이핑하거나 작성 중인 초안을 덮어쓰지 않는다. 첫 메시지와 비활성 세션은
+기존 전달 경로를 사용한다.
+
+실행 중인 턴, 질문, 인증 문제, 또는 서버의 유휴 상태를 확인할 수 없는 경우 기존
+메시지를 대기시킨다. `acedia_session_status`의 `nativeReady:true`는 해당 대화의
+네이티브 전달 준비를 뜻한다. 응답의 `nativeTurnId`는 App Server가 반환한 ID다. 알림의 실제
+착수는 같은 턴과 메시지 영수증을 대조하며 `readAt`은 원문 읽음 확인으로 남는다.
+타임아웃 같은 불확실한 제출은 같은 대화를 확인할 때까지 자동 재전송이나 터미널
+폴백을 하지 않는다. 보드에서는 원문에 연결된 기존 대기 중 메시지만 재확인할 수 있다.
 
 ### 비활성 세션 시작 후 지시 전달 (1.8.2.22)
 
@@ -472,7 +540,7 @@ CLI의 현재 폴더·실제 확인 화면·신뢰가 적용될 Git 루트를 �
 명령 승인·로그인·사용자 질문은 각 확인 경로를 유지한다. `folder-trust`가 계속
 남으면 프로젝트 범위와 실제 확인 화면을 점검하며 새 세션·새 전달 키를 만들지 않는다.
 사람이 직접 만든 세션은 기존 프로젝트 자동 확인 옵션을 켠 경우에만 처리한다.
-자세한 조건은 [세션 시작 자동화](session-organization.md#api-생성-세션의-폴더-신뢰-자동-확인-2026-10-27-배포-전-소스)를 참고한다. 아직 EXE 배포 전이다.
+자세한 조건은 [세션 시작 자동화](session-organization.md#api-생성-세션의-폴더-신뢰-자동-확인-2026-10-27-18196)를 참고한다. 1.8.1.96 EXE에 포함됐다.
 
 Standard EXE 1.8.2.23부터 로컬 Codex의 `Hooks need review`도 자동 처리한다.
 실행 전 계정·프로젝트 설정과 Acedia 후크 스크립트를 검증해, 이 호스트가 설치한
@@ -815,17 +883,17 @@ binding에서 실행해 로그 조회·캐시·다른 계정 거부를 확인했
 ```
 
 메시지는 UTF-8 최대 8 KiB이며 줄바꿈 외의 터미널 제어 문자(탭 포함)를 거부한다. 들여쓰기는
-공백으로 보내야 한다. 앱이 고유 전달 번호와 보낸
-프로젝트·세션 표시를 붙인다. 여러 줄 붙여넣기 종료와 입력 화면 안정화를 확인하고 별도
-Enter를 보낸다. 중간에 사용자 입력·세션 종료·대화 변경을 감지하면 추가 입력을 멈춘다.
-Windows ConPTY에는 비 ASCII 문자를 명시적인 UTF-16 키 입력으로 전달해 특수기호나
-이모지가 단축키로 처리되어 빠지는 현상을 방지한다. 클립보드는 변경하지 않는다.
+공백으로 보내야 한다. 앱은 전달 번호와 발신 프로젝트·세션을 붙여 호스트의 로컬
+`session-input-files` 폴더에 UTF-8 TXT로 저장한다. 터미널에는 전달 번호와 ASCII `file://`
+주소만 입력하고 별도 Enter를 보낸다. 수신 세션은 주소를 로컬 경로로 변환해 원문을 읽는다.
+채팅 화면도 기록된 파일과 해시를 확인해 본문을 표시한다.
+파일 저장에 실패하거나 입력·세션·대화 상태가 바뀌면 추가 입력을 멈춘다.
 
 | 상태 | 확인한 사실 |
 | --- | --- |
 | `sending` | 전달 의도를 기록했으며 전송 처리 중 |
 | `sent` | 메시지와 별도 Enter를 전송. CLI 접수나 작업 시작을 아직 보증하지 않음 |
-| `received` | 수신 대화의 실제 사용자 메시지에서 전달 번호와 본문 해시가 일치 |
+| `received` | 수신 대화의 실제 사용자 메시지에서 전달 번호와 파일 참조 해시가 일치 |
 | `started` | 같은 메시지에 연결된 새로운 `task_started`와 턴 ID를 확인. 작업 완료를 뜻하지 않음 |
 | `failed` | 입력 전에 거부되어 전달하지 않음 |
 | `unconfirmed` | 전송 결과·수신·시작을 확정할 수 없음. 받는 세션을 확인하며 자동 재전송하지 않음 |

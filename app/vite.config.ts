@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
@@ -26,6 +27,28 @@ export default defineConfig(async () => ({
   // The packaged Electron renderer loads through file://. Absolute /assets
   // URLs make that window render blank.
   base: "./",
+
+  build: {
+    rollupOptions: {
+      output: {
+        // Keep the large, rarely changing libraries in their own chunks so the
+        // renderer bundle is not one 2 MB file and vendor code is not re-emitted
+        // on every app change. Each group below has no dependency on app code.
+        manualChunks(id: string) {
+          if (!/[\\/]node_modules[\\/]/.test(id)) return undefined;
+          if (/[\\/]node_modules[\\/]@xterm[\\/]/.test(id)) return "xterm";
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "react";
+          return "vendor";
+        },
+      },
+    },
+  },
+
+  // Many service tests start real child processes or temporary Git repositories.
+  // Vitest's 5 s default flakes on a busy machine; CI already runs with a longer limit.
+  test: {
+    testTimeout: 20_000,
+  },
 
   clearScreen: false,
   server: {

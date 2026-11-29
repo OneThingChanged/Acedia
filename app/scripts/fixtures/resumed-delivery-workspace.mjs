@@ -20,8 +20,11 @@ export async function exerciseResumedDelivery({ root, window, invoke, first, cal
     const target = await call('/sessions', { projectId: first.projectId, name: withDraft ? '재개 검수 · 초안 차단' : '재개 검수 · 기본', start: false, dangerous: false, requestKey: 'resumed-' + withDraft });
     if (withDraft) fs.writeFileSync(path.join(root, `hook-selected-${target.sessionId}`), 'selected');
     await invoke('spawn_pty', { id: target.sessionId, aiToolId: 'codex', cwd: projectFolder, initCommand: 'codex', launchOptions: { executable }, cols: 120, rows: 30 });
-    const stateFile = path.join(root, `resumed-${target.sessionId}.json`), read = () => JSON.parse(fs.readFileSync(stateFile));
-    await until(async () => fs.existsSync(stateFile) && (await call('/projects')).sessions.find(s => s.id === target.sessionId)?.conversationId === read().sessionId);
+    const stateFile = path.join(root, `resumed-${target.sessionId}.json`);
+    // The peer rewrites its state in place; retry a read that lands mid-write.
+    const read = () => { for (let attempt = 0; ; attempt++) { try { return JSON.parse(fs.readFileSync(stateFile)); } catch (error) { if (attempt >= 50) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); } } };
+    // The peer records its transcript only after both startup hooks returned.
+    await until(async () => fs.existsSync(stateFile) && !!read().transcript && (await call('/projects')).sessions.find(s => s.id === target.sessionId)?.conversationId === read().sessionId);
     const firstLaunch = read();
     assert.deepEqual(firstLaunch.hookReview, { initialSelection: withDraft ? 1 : 0, down: withDraft ? 0 : 1, enters: 1, confirmed: true });
     await call('/stop', { sessionId: target.sessionId });
@@ -61,7 +64,37 @@ export async function exerciseResumedDelivery({ root, window, invoke, first, cal
     const repeated = await message('send', request); assert.equal(repeated.messageId, saved.messageId);
     await until(async () => { const outbox = await message('receive', { direction: 'outbox', messageId: saved.messageId, markRead: false }); return outbox.messages[0].readAt && outbox.messages[0].delivery.status === 'started'; });
     assert.equal(read().launches, 2); assert.equal(read().notifications, 1);
-    cases.push({ withDraft, startupHooks: firstLaunch.hookReview, sameSessionAndConversation: true, originalRead: true, started: true, oneRestart: true, noDuplicateNotification: true });
+    // The short body reached the peer inside its own prompt-submit hook output,
+    // so it never called the inbox, and the host recorded that as the read.
+    assert.equal(read().bodyVia, 'hook');
+    const attached = (await message('receive', { direction: 'outbox', messageId: saved.messageId, markRead: false })).messages[0];
+    assert.equal(attached.readVia, 'hook'); assert.equal(attached.bodyDelivery, 'attached'); assert.equal(attached.delivery.receivedVia, 'hook');
+    if (!withDraft) {
+      const send = (text, requestKey) => message('send', { sessionId: target.sessionId, expectedConversationId: firstLaunch.sessionId, message: text, requestKey, waitMs: 0 });
+      const settled = async count => { await until(async () => read().notifications === count || !!read().error); assert.equal(read().error, undefined); };
+      // A long body stays in the inbox and is fetched by its ID as before.
+      const long = 'Long paragraph 긴 본문. '.repeat(380);
+      const longSaved = await send(long, 'long-body');
+      assert.equal(longSaved.bodyDelivery, undefined);
+      await settled(2);
+      assert.equal(read().original, long); assert.equal(read().bodyVia, 'receive');
+      // Two messages sent back to back: the second waits while the first turn
+      // runs and follows when that turn's completion hook arrives, in order.
+      const one = await send('첫째 메시지 [fixture work 2500 ms]', 'queued-one'), two = await send('둘째 대기 메시지\n줄바꿈 보존', 'queued-two');
+      assert.equal(two.delivery.status, 'queued', JSON.stringify(two.delivery));
+      await settled(4);
+      assert.deepEqual(read().history.slice(-2), [{ messageId: one.messageId, via: 'hook' }, { messageId: two.messageId, via: 'hook' }]);
+      assert.equal(read().original, '둘째 대기 메시지\n줄바꿈 보존');
+      // From the first turn's completion hook to Enter on the waiting message.
+      await until(async () => read().timeline?.length === 4);
+      const followMs = read().timeline[3].enterAt - read().timeline[2].doneAt;
+      assert.ok(followMs >= 0 && followMs < 5000, 'queued message followed after ' + followMs + ' ms');
+      console.log('RESUMED_QUEUED_MESSAGE_FOLLOWED_MS ' + followMs);
+      await until(async () => { const outbox = await message('receive', { direction: 'outbox', messageId: two.messageId, markRead: false }); return outbox.messages[0].readVia === 'hook' && outbox.messages[0].delivery.status === 'started'; });
+      assert.equal(read().launches, 2);
+    }
+    cases.push({ withDraft, startupHooks: firstLaunch.hookReview, sameSessionAndConversation: true, originalRead: true, started: true, oneRestart: true, noDuplicateNotification: true,
+      bodyAttachedByHook: true, ...(withDraft ? {} : { longBodyFetchedFromInbox: true, queuedMessageFollowedInOrder: true }) });
     await call('/stop', { sessionId: target.sessionId });
   }
   // The same native-looking prompt must stay blocked with an additional hook.

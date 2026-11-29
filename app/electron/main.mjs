@@ -59,7 +59,7 @@ import runtimeVariantModule from "./runtime-variant.cjs";
 import { sharedProfileRoot, discoverLegacyProfiles, initializeSharedProfile, acquireSharedProfileLease } from "./services/shared-profile.mjs";
 import { createTerminalHandlers } from "./handlers/terminal-handlers.mjs";
 import { CloseCoordinator } from "./services/close-coordinator.mjs";
-import { HookService } from "./services/hook-service.mjs";
+import { HookService, hookContextOutput } from "./services/hook-service.mjs";
 import {
   buildMiraControlSnapshot,
   deriveMiraControlState,
@@ -77,9 +77,9 @@ import { savePastedText } from "./services/pasted-text.mjs";
 import { SessionService } from "./services/session-service.mjs";
 import { ConversationStoreManager } from "./services/conversation-store.mjs";
 import { SessionNotes } from './services/session-notes.mjs';
-import { submitPtyMessage, encodeConptyUnicode } from "./services/pty-submit.mjs";
+import { submitPtyMessage } from "./services/pty-submit.mjs";
 import { createChatMessageSubmitter } from './services/chat-message-submission.mjs';
-import { SessionDeliveries, deliveryComposerReady } from './services/session-delivery.mjs';
+import { SessionDeliveries, codexDeliveryDraftReady, deliveryComposerReady } from './services/session-delivery.mjs';
 import { firstMessageSession, noteFirstMessageInput } from './services/session-first-message.mjs';
 import { SessionReadiness, startupBlocker } from './services/session-readiness.mjs';
 import { StartupAutomation, startupPrompt, registeredClaudeTrustRoot } from './services/startup-automation.mjs';
@@ -93,7 +93,7 @@ import { SessionRouting } from "./services/session-routing.mjs";
 import { SessionRelocation } from "./services/session-relocation.mjs";
 import { SessionStart } from "./services/session-start.mjs";
 import { SessionRegistry } from "./services/session-registry.mjs";
-import { SessionMessages } from './services/session-messages.mjs';
+import { SessionMessages, attachedMessageContext } from './services/session-messages.mjs';
 import { presentChatSessionMessages } from './services/chat-session-messages.mjs';
 import { TaskOrchestration } from "./services/task-orchestration.mjs";
 import { taskFileSnapshot } from './services/task-file-audit.mjs';
@@ -134,8 +134,7 @@ import { DiagnosticsService } from "./services/diagnostics-service.mjs";
 import { UpdaterLifecycle } from "./services/updater-lifecycle.mjs";
 import { GithubExeUpdateService } from "./services/github-exe-update.mjs";
 import { StartupUpdateService } from "./services/startup-update.mjs";
-import { WindowsLoginStartup, RemoteAppStartup } from './services/app-startup.mjs';
-import { LocalDeveloperUpdateService } from "./services/local-developer-update.mjs";
+import { BACKGROUND_HOST_ARGUMENT, WindowsLoginStartup, RemoteAppStartup } from './services/app-startup.mjs';
 import { cleanupLegacyElectronShortcuts } from "./services/windows-shortcut-cleanup.mjs";
 import { discoverGitSubmodules } from "./services/git-submodules.mjs";
 import { DocumentPreviewService } from "./services/document-preview-service.mjs";
@@ -151,6 +150,7 @@ import {
 import { browserFormRuntimeExpression } from "./services/browser-form-automation.mjs";
 import { uploadBrowserFiles } from "./services/browser-file-upload.mjs";
 import { isGitRepository, runGit } from "./services/git-command.mjs";
+import { createSessionWorktree } from './services/session-worktree.mjs';
 import { gitChanges, gitLetterFromCode, gitWorkingStatus } from "./services/git-changes.mjs";
 import {
   buildWindowSessionUsage,
@@ -439,10 +439,10 @@ if (!singleInstanceLockAcquired) {
   // Exit immediately before this losing instance opens SQLite or hook files.
   app.exit(0);
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
     if (singleInstanceSmoke) {
       console.log("[electron-smoke] MULTIAGENT_ELECTRON_SINGLE_INSTANCE_OK");
-    } else {
+    } else if (!argv?.includes(BACKGROUND_HOST_ARGUMENT)) {
       showWorkspaceWindow();
     }
   });
@@ -779,6 +779,9 @@ function publishAgentHookEvent(eventName, payload) {
       background_count: payload.background_count,
       lastTs: Date.now(),
     });
+    // A session that just finished a turn or started can take its waiting
+    // inbox messages now; the periodic poll remains only as a safety net.
+    if (['done', 'session-start'].includes(payload.event)) wakeSessionMessages(payload.id);
     // Track the live transcript path / session id per agent so the chat view
     // can read the conversation for any session.
     const transcriptPath = normalizeTranscriptPath(payload.transcript_path);
@@ -859,6 +862,7 @@ const hookService = new HookService({
   browserProvider: (request) => handleBrowserIntegration(request),
   workspaceProvider: (request) => workspaceManagement.handle(request),
   mcpScriptPath: browserMcpScriptPath,
+  hookOutput: event => sessionMessageHookOutput(event),
   onHook: payload => backgroundWorkMonitor?.prepare(payload),
   sendEvent: (event, payload) => {
     // A native output check may finish while the preceding Stop is reading an
@@ -1138,9 +1142,17 @@ function deliveryContext(id) {
 function deliveryAccountBlock(entry) {
   return entry.poolRouted && entry.aiToolId === 'codex' ? accountPool.deliveryBlock(entry.id) : null;
 }
+function nativeDeliveryChannel(target) {
+  const entry = target?.entry;
+  if (!entry?.poolRouted || forceClosing || !target.conversationId || questionResponder.isBusy(entry.id)
+    || capacityRetry.isActive(entry.id) || miraControlStartupState(entry)) return null;
+  return accountPool.nativeHandoffFor(entry.id, target.conversationId);
+}
 const sessionDeliveries = new SessionDeliveries({
   freshRead: freshDeliverySession,
   file: path.join(app.getPath('userData'), 'session-deliveries.json'), context: deliveryContext, read: currentQuestion,
+  nativeReady: target => !!nativeDeliveryChannel(target),
+  nativeSubmit: (target, message, deliveryId) => nativeDeliveryChannel(target)?.start(target.conversationId, message, deliveryId) ?? null,
   ready: (target, { freshSession = false, resumedSession = false, cancelledAt } = {}) => {
     const { entry } = target;
     const hook = monitorHooks.get(entry.id);
@@ -1156,23 +1168,25 @@ const sessionDeliveries = new SessionDeliveries({
     capacityRetry.cancel(id);
     const previous = entry.firstMessageSubmitted;
     entry.firstMessageSubmitted = true;
-    const submitted = await submitPtyMessage({ ptyProcess: entry.process, message, isCurrent, draftReady, forceBracketedPaste: !!draftReady,
-      encodeInput: process.platform === 'win32' ? encodeConptyUnicode : undefined });
+    const submitted = await submitPtyMessage({ ptyProcess: entry.process, message, isCurrent, draftReady, forceBracketedPaste: !!draftReady });
     if (!submitted && ptys.get(id) === entry) entry.firstMessageSubmitted = previous;
     return submitted;
   },
   publish: payload => {
     delegatedWork.transfer(payload);
     // The mailbox publishes the same delivery with the durable body read
-    // receipt. Keep the terminal-only envelope from raising its own alert.
+    // receipt. Keep the terminal-only envelope from raising its own alert, and
+    // hand the receipt to the message record instead of having it polled.
     const mailbox = /^text_[0-9a-f]{32}$/i.test(payload.requestKey) && sessionMessages.records.some(record => record.notificationKey === payload.requestKey
       && record.sourceId === payload.sourceId && record.targetId === payload.targetId);
-    if (!mailbox) sendEventToAll('agent:session-delivery', payload);
+    if (mailbox) sessionMessages.applyReceipt(payload);
+    else sendEventToAll('agent:session-delivery', payload);
   },
 });
 const sessionReadiness = new SessionReadiness({
   context: deliveryContext, read: currentQuestion, freshRead: freshDeliverySession,
   ready: (target, options) => sessionDeliveries.ready(target, options),
+  nativeReady: target => !!nativeDeliveryChannel(target),
   deliveryBlock: deliveryAccountBlock,
 });
 const sessionMessages = new SessionMessages({
@@ -1188,11 +1202,43 @@ const sessionMessages = new SessionMessages({
   },
   sessionFor: id => (monitorService?.state?.agents || []).find(agent => agent.id === id),
   context: deliveryContext,
-  prepare: (id, { waitMs, context }) => sessionReadiness.waitForReady(id, waitMs, context),
-  notify: (agentId, body) => sessionDeliveries.handle({ action: 'send', agentId, body, mailboxNotification: true, freshSession: true, retryNotSent: true }),
+  prepare: async (id, { waitMs, context, transport }) => {
+    if (transport !== 'native') return sessionReadiness.waitForReady(id, waitMs, context);
+    const status = await sessionReadiness.inspect(id);
+    return { ...status, ready: status.nativeReady === true,
+      reason: ['ready', 'composer-or-runtime-not-ready'].includes(status.reason) ? 'native-turn-not-ready' : status.reason };
+  },
+  notify: (agentId, body) => sessionDeliveries.handle({ action: 'send', agentId, body, mailboxNotification: true, freshSession: true, retryNotSent: true, until: 'received' }),
   receipt: async (agentId, requestKey) => { await sessionDeliveries.reconcile(agentId, requestKey); return sessionDeliveries.handle({ action: 'delivery', agentId, body: { requestKey, waitMs: 0 } }); },
   publish: value => sendEventToAll('agent:session-delivery', sessionMessages.notice(value)),
 });
+function wakeSessionMessages(id) {
+  try {
+    if (forceClosing || sessionRecovery.waitingDecision()) return;
+    void sessionMessages.wake(id).catch(error => console.warn('[electron] message wake unavailable', error.message));
+  } catch (error) { console.warn('[electron] message wake unavailable', error.message); }
+}
+// Read the transcript shortly after the CLI accepted a notification instead of
+// waiting for the next poll to confirm that its turn started.
+function observeDeliverySoon(id) {
+  for (const delay of [400, 1200]) setTimeout(async () => {
+    const entry = ptys.get(id);
+    if (!entry || !sessionDeliveries.watches(id)) return;
+    const result = await currentQuestion(id).catch(() => null);
+    if (result && ptys.get(id) === entry) sessionDeliveries.observe(id, entry, result);
+  }, delay).unref?.();
+}
+// The receiver's prompt-submit hook both confirms that the CLI accepted a
+// notification and carries the short message body into that same prompt.
+function sessionMessageHookOutput(event) {
+  if (event.hook_event_name !== 'UserPromptSubmit' || !event.id || !event.prompt || forceClosing) return null;
+  const receipt = sessionDeliveries.hookReceipt(event.id, event.prompt, { at: event.received_at, conversationId: event.session_id });
+  if (!receipt) return null;
+  observeDeliverySoon(event.id);
+  if (!/^text_[0-9a-f]{32}$/i.test(receipt.requestKey)) return null;
+  const attached = sessionMessages.attachment(event.id, receipt.requestKey, event.session_id);
+  return attached ? hookContextOutput('UserPromptSubmit', attachedMessageContext(attached)) : null;
+}
 const sessionLaunchSettings = new SessionLaunchSettings({
   agentFor: id => {
     const agent = sessionModelAgent(id);
@@ -1297,7 +1343,7 @@ const sessionRecovery = new SessionRecovery({ file: path.join(app.getPath('userD
   context: deliveryContext, readiness: id => sessionReadiness.inspect(id),
   closing: () => forceClosing || closeCoordinator?.isPending() === true,
   submit: (_id, entry, message, isCurrent) => submitPtyMessage({ ptyProcess: entry.process, message, isCurrent,
-    encodeInput: process.platform === 'win32' ? encodeConptyUnicode : undefined }),
+    draftReady: entry.aiToolId === 'codex' ? () => codexDeliveryDraftReady(entry, message) : null }),
 });
 function captureSessionRecovery() {
   const catalog = Array.isArray(monitorService.state?.agents) ? monitorService.state : savedBoardCatalog;
@@ -1713,12 +1759,18 @@ const sessionProviders = {
     sendEventToAll("remote:rename-session", payload);
     return true;
   },
-  cancelSession: (id) => {
+  cancelSession: async (id) => {
     const agentId = asString(id).trim();
     capacityRetry.cancel(agentId);
     if (questionResponder.isBusy(agentId)) return false;
     const entry = ptys.get(agentId);
     if (!entry) return false;
+    const threadId = agentSessionIds.get(agentId) || accountBindings.get(agentId)?.sessionId || entry.resumeContext?.sessionId;
+    const nativeInterrupt = entry.poolRouted ? accountPool.nativeChannelFor(agentId, threadId)?.interrupt(threadId) : null;
+    if (nativeInterrupt) {
+      try { await nativeInterrupt; return 'requested'; }
+      catch { return false; }
+    }
     try {
       terminalSessions.write(agentId, "\x1b");
     } catch {
@@ -1841,12 +1893,6 @@ const electronTestUpdateFeed =
   "https://github.com/OneThingChanged/Multiagent/releases/download/electron-test/";
 const githubExeUpdater = new GithubExeUpdateService({ currentVersion: productVersion, cacheDir: path.join(app.getPath("userData"), "exe-updates") });
 let updateDownloaded = false;
-let pendingLocalInstaller = null;
-const localDeveloperUpdateService = new LocalDeveloperUpdateService({
-  configPath: path.join(app.getPath("userData"), "developer-update.json"),
-  currentVersion: productVersion,
-  environmentDirectory: process.env.MULTIAGENT_DEVELOPER_UPDATE_DIR ?? "",
-});
 const updaterLifecycle = new UpdaterLifecycle({
   baseDir: hookBaseDir,
   onInstallTimeout() {
@@ -1912,11 +1958,7 @@ const diagnosticsService = new DiagnosticsService({
 
 async function checkForElectronUpdate() {
   if (runtimeVariant.updateProvider !== "github") {
-    throw new Error(
-      isStoreBuild
-        ? "Microsoft Store 빌드는 Windows Store에서 업데이트를 관리합니다."
-        : "Standard 빌드는 지정한 로컬 출력 폴더에서 업데이트합니다."
-    );
+    throw new Error("Microsoft Store 빌드는 Windows Store에서 업데이트를 관리합니다.");
   }
   if (runtimeVariant.id === "standard") return app.isPackaged ? githubExeUpdater.check() : null;
   if (!app.isPackaged && !process.env.MULTIAGENT_UPDATE_FEED_URL) return null;
@@ -1954,11 +1996,7 @@ async function checkForElectronUpdate() {
 
 async function downloadElectronUpdate() {
   if (runtimeVariant.updateProvider !== "github") {
-    throw new Error(
-      isStoreBuild
-        ? "Microsoft Store 빌드는 앱 내부에서 업데이트를 설치할 수 없습니다."
-        : "Standard 빌드는 지정한 로컬 출력 폴더의 설치 파일을 사용합니다."
-    );
+    throw new Error("Microsoft Store 빌드는 앱 내부에서 업데이트를 설치할 수 없습니다.");
   }
   if (runtimeVariant.id === "standard") {
     await githubExeUpdater.download((progress) => sendEventToAll("update:progress", progress));
@@ -3655,39 +3693,6 @@ function closeEverything() {
 }
 
 function completeCloseAction(action, trigger) {
-  if (action === "install-local-update") {
-    if (runtimeVariant.id !== "standard") {
-      throw new Error("로컬 개발자 업데이트는 Standard 빌드에서만 사용할 수 있습니다.");
-    }
-    const prepared = pendingLocalInstaller;
-    pendingLocalInstaller = null;
-    if (
-      !prepared ||
-      !localDeveloperUpdateService.validatePreparedInstaller(
-        prepared.update,
-        prepared.directory
-      )
-    ) {
-      throw new Error("업데이트 설치 파일이 변경되었거나 더 이상 존재하지 않습니다.");
-    }
-    updaterLifecycle.record("local-install-requested", {
-      trigger,
-      version: prepared.update.version,
-    });
-    try {
-      const installer = spawn(prepared.update.path, [], {
-        detached: true,
-        stdio: "ignore",
-        windowsHide: false,
-      });
-      installer.unref();
-    } catch (error) {
-      updaterLifecycle.record("local-install-launch-failed", error);
-      throw error;
-    }
-    closeEverything();
-    return;
-  }
   if (action === "install-update") {
     if (isStoreBuild) {
       throw new Error("Microsoft Store 빌드는 Windows Store에서 업데이트를 설치합니다.");
@@ -5653,6 +5658,20 @@ async function invokeCommand(event, command, rawArgs) {
       await warmProjectBoard(); return projectBoard.delegatedWaitSnapshot(args.revision);
     case 'project_board_transfer_detail':
       await warmProjectBoard(); return projectBoard.transferDetail(args.id);
+    case 'project_board_question': {
+      await warmProjectBoard();
+      const stillShown = () => projectBoard.snapshot().items.some(row => row.id === args.itemId && row.sessionId === args.id && row.kind === 'question' && row.fingerprint === args.fingerprint);
+      if (!stillShown()) throw new Error('The board question changed.');
+      const current = await currentQuestion(args.id);
+      if (!current?.sessionId || !current.question?.id || current.question.toolName === 'command-approval' || !stillShown()) return null;
+      return { sessionId: current.sessionId, question: current.question };
+    }
+    case 'project_board_retry_transfer': {
+      await warmProjectBoard();
+      const transfer = projectBoard.snapshot().transfers.find(row => row.id === args.id && row.isMessage && row.status === 'queued');
+      if (!transfer) throw new Error('The queued handoff changed.');
+      return sessionMessages.retryQueued(transfer.id);
+    }
     case 'project_board_ack':
       await warmProjectBoard(); return projectBoard.acknowledge(args.id, args.fingerprint, args.itemId);
     case 'project_board_ack_results':
@@ -6290,6 +6309,12 @@ async function invokeCommand(event, command, rawArgs) {
     }
     case "git_status":
       return gitStatusForTree(args.folder);
+    case "git_create_session_worktree": {
+      if (!runtimeByWebContents.get(event.sender.id)?.workspace_window) throw new Error('A workspace window is required.');
+      const project = miraControlCatalog().projects.find(candidate => candidate.id === args.projectId);
+      if (!project?.folder || project.sshHostId) throw new Error('Select a local Git project.');
+      return createSessionWorktree(project.folder, args.sessionId);
+    }
     case "git_changes":
       return gitChanges(args.folder);
     case "resource_usage":
@@ -6728,7 +6753,7 @@ async function invokeCommand(event, command, rawArgs) {
     case "usage_profile_visibility_set":
       return usageIndex.setProfileVisibility(args.profileKey, args.hidden);
     case 'app_startup_get': return loginStartup.read();
-    case 'app_startup_set': return loginStartup.set(args.enabled);
+    case 'app_startup_set': return loginStartup.set(args.enabled, args.background);
     case "remote_config_get":
       return remoteService.config;
     case "remote_config_set":
@@ -6821,38 +6846,6 @@ async function invokeCommand(event, command, rawArgs) {
       return checkForElectronUpdate();
     case "download_and_install_update":
       return downloadElectronUpdate();
-    case "get_developer_update_settings":
-      if (runtimeVariant.id !== "standard") {
-        throw new Error("로컬 개발자 업데이트는 Standard 빌드에서만 사용할 수 있습니다.");
-      }
-      return localDeveloperUpdateService.settings();
-    case "set_developer_update_directory":
-      if (runtimeVariant.id !== "standard") {
-        throw new Error("로컬 개발자 업데이트는 Standard 빌드에서만 사용할 수 있습니다.");
-      }
-      return localDeveloperUpdateService.setDirectory(asString(args.directory));
-    case "check_for_developer_update":
-      if (runtimeVariant.id !== "standard") {
-        throw new Error("로컬 개발자 업데이트는 Standard 빌드에서만 사용할 수 있습니다.");
-      }
-      return localDeveloperUpdateService.check();
-    case "install_developer_update": {
-      if (runtimeVariant.id !== "standard") {
-        throw new Error("로컬 개발자 업데이트는 Standard 빌드에서만 사용할 수 있습니다.");
-      }
-      const result = await localDeveloperUpdateService.check();
-      if (!result.directory) throw new Error("먼저 개발자 빌드 출력 폴더를 지정하세요.");
-      if (!result.update) throw new Error("현재 버전보다 새로운 설치 파일이 없습니다.");
-      pendingLocalInstaller = {
-        directory: result.directory,
-        update: result.update,
-      };
-      if (!requestGracefulClose("install-local-update")) {
-        pendingLocalInstaller = null;
-        throw new Error("앱 종료 준비를 시작하지 못했습니다.");
-      }
-      return { version: result.update.version };
-    }
     case "relaunch":
       if (updateDownloaded) {
         requestGracefulClose("install-update");
@@ -7028,13 +7021,12 @@ if (singleInstanceLockAcquired) void app.whenReady().then(async () => {
   await loadSshSecrets();
   if (monitorService.config.enabled) await monitorService.start().catch(console.error);
   if (usageDashboard.config.enabled) await usageDashboard.start().catch(console.error);
-  initialWindow = createAppWindow({
-    workspaceWindowId: lastWorkspaceWindowId,
-    restoreWorkspace: true,
-  });
-  console.log(
-    `[electron] workspace window created id=${initialWindow.id} workspace=${lastWorkspaceWindowId}`
-  );
+  if (smokeMode || !tray || !process.argv.includes(BACKGROUND_HOST_ARGUMENT)) {
+    initialWindow = createAppWindow({ workspaceWindowId: lastWorkspaceWindowId, restoreWorkspace: true });
+    console.log(`[electron] workspace window created id=${initialWindow.id} workspace=${lastWorkspaceWindowId}`);
+  } else {
+    console.log('[electron] background host ready');
+  }
   // Do not await a network connection before showing the app. Stored opt-in is
   // independent from Windows registration and manual Remote Start/Stop.
   void remoteStartup.run();

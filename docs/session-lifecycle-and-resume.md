@@ -7,7 +7,8 @@ tags:
   - hooks
   - resume
 status: stable
-stale_after: 2026-11-30
+last_updated: 2026-11-28
+stale_after: 2027-02-28
 sources:
   - id: app-shell
     resource: ../app/src/App.tsx
@@ -31,8 +32,8 @@ sources:
     resource: ../app/src/lib/agentActivity.ts
     title: "Runtime and hook activity state"
   - id: lifecycle
-    resource: ../app/src/lib/sessionLifecycle.ts
-    title: "Renderer session lifecycle transitions"
+    resource: ../app/src/lib/startupReadiness.ts
+    title: "Startup readiness fallback"
   - id: hook-service
     resource: ../app/electron/services/hook-service.mjs
     title: "Hook receiver and configuration"
@@ -50,18 +51,23 @@ sources:
 
 Configured agent state and a live PTY are separate. Runtime state describes
 process availability (`idle`, `starting`, `recovering`, `running`, `exited`, or
-`unreachable`); work state describes hook activity (`working`, `waiting`,
-`blocked`, or `done`).[^activity]
+`unreachable`). Work state describes hook activity: `working`, `background`
+(waiting for background agents), `waiting`, `blocked`, or `done`, with
+`unknown` and `idle` when no activity is reported.[^activity]
 
-After application recovery, a session remains `starting` or `recovering` until
-PTY output/readiness or a hook confirms that the provider CLI initialized. The
-UI must not mark every reopened session as working merely because a process was
-spawned.[^lifecycle]
+A started session stays `starting` or `recovering` until something confirms the
+provider CLI initialized. A hook is the fastest signal. PTY output promotes
+`idle` and `starting` sessions to `running`, but not `recovering` ones. If
+neither arrives within 20 seconds, a fallback releases a session that is still
+in the exact initializing state it started with, because a background PTY may
+have no renderer subscriber and some launches miss the start hook. The UI must
+not mark every reopened session as working merely because a process was
+spawned.[^lifecycle][^app-shell]
 
 ## Start and provider resume
 
 Configure new desktop sessions in the [wide session creation dialog](session-creation.md).
-Account and worker choices become session launch settings; the dialog's layout
+Account and launch choices become session launch settings; the dialog's layout
 does not change the provider's start or resume lifecycle.
 
 On a cold desktop start, saved sessions and the previous Screen layout return
@@ -92,7 +98,7 @@ for existing local AI sessions. Earlier integration activation opens a visible
 window. See [Workspace MCP](workspace-mcp.md#기존-세션-백그라운드-시작).
 
 Spawning resolves the local or SSH command, provider session ID, terminal
-compatibility flags, dangerous mode, and optional content-worker settings.
+compatibility flags, and dangerous mode.
 Local Codex and Claude sessions resume through provider session identifiers;
 Windows SSH can resume when its reverse-hook path is available.[^spawn][^session-index]
 
@@ -120,6 +126,14 @@ remaining permanently busy.[^activity][^hook-service]
 
 ### Previous-run recovery confirmation (Standard EXE 1.8.2.25)
 
+Installed Windows EXE builds can start the host without opening the workspace
+at sign-in. Enable **Launch Acedia when I sign in to Windows**, then **Start the
+host in the tray at sign-in**. The same mode is available for manual launch via
+`Acedia.exe --background-host`. Tray → Open reattaches workspace views to a
+running host. Closing a workspace window leaves its CLI sessions running.
+Full application exit and installation updates use the previous-run recovery
+journal described below.
+
 Published in [Standard EXE 1.8.2.25](release-1-8-2-25.md); update the installed host to use this behavior.
 
 A full exit now checkpoints the live local Codex/Claude session set before the
@@ -142,8 +156,10 @@ commands stay dormant instead of being re-executed.
 
 Only previously working sessions receive one continuation request, after their
 exact conversation, process, unchanged configuration and empty native composer
-are confirmed. The request tells the agent to consult current artifacts, workers
-and results before continuing the existing user request. Original tasks are not
+are confirmed. Acedia saves the continuation instructions in a local UTF-8 TXT
+file and submits a one-line ASCII file reference. If the save fails, the session
+is flagged for manual attention before any terminal input. The request tells the
+agent to consult current artifacts, workers and results before continuing. Original tasks are not
 copied/replayed. An already-working session or a delivered message/user draft
 prevents another request. Unknown transcripts, changed accounts/configuration,
 login/questions and startup timeouts remain visible for manual attention.
@@ -196,8 +212,8 @@ of silently opening an empty replacement database.[^conversation-store]
 
 ## Constraints
 
-* transcript chat and provider-resume discovery are implemented for Codex and
-  Claude, not every terminal tool;
+* provider-resume discovery is implemented for Codex and Claude, and transcript
+  chat for Codex, Claude and Qwen, not every terminal tool;
 * remote SSH provider files are unavailable to local transcript/usage scanners;
 * POSIX SSH does not use the Windows reverse-hook resume path;
 * an unavailable or replaced provider session ID must fail guarded external
@@ -210,7 +226,7 @@ of silently opening an empty replacement database.[^conversation-store]
 [^session-index]: Provider transcript and session index
 [^spawn]: Spawn and resume command construction
 [^activity]: Runtime and hook activity state
-[^lifecycle]: Renderer session lifecycle transitions
+[^lifecycle]: Startup readiness fallback
 [^hook-service]: Hook receiver and configuration
 [^reopen-journal]: Full-exit recovery journal
 [^conversation-store]: Per-session conversation index

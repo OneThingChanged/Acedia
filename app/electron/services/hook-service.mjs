@@ -209,7 +209,10 @@ function Send-MultiAgentHook([string]$targetPort, [string]$targetToken) {
   if ($assistantMessage) { $bodyMap.assistant_message = $assistantMessage }
   $body = $bodyMap | ConvertTo-Json -Compress
   $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($body)
-  Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:$targetPort/event" -Body $bodyBytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 2 -UseBasicParsing | Out-Null
+  $response = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:$targetPort/event" -Body $bodyBytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 2 -UseBasicParsing
+  # The host may answer with hook output for the CLI. It is ASCII-only JSON,
+  # so the console code page cannot alter it.
+  if ($response -is [System.Management.Automation.PSCustomObject] -and $response.stdout -is [string] -and $response.stdout) { $script:hookStdout = $response.stdout }
 }
 try {
   Send-MultiAgentHook $port $token
@@ -231,7 +234,17 @@ try {
   }
   if (-not $recovered) { "$ts |   error: $primaryError" | Out-File -FilePath $logPath -Append -Encoding utf8 }
 }
+if ($hookStdout) { [Console]::Out.Write($hookStdout) }
 `;
+
+/** Hook stdout that adds text to the model's context for this event. Claude
+ * Code and Codex share this schema. Non-ASCII is escaped so that neither the
+ * helper's console code page nor a pipe can corrupt it. */
+export function hookContextOutput(hookEventName, additionalContext) {
+  return JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } })
+    .replace(/[\u007f-￿]/g, char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+const MAX_HOOK_OUTPUT_CHARS = 256 * 1024;
 
 const NODE_HELPER_SCRIPT = `const chunks=[];
 for await (const chunk of process.stdin) chunks.push(chunk);
@@ -530,7 +543,9 @@ export class HookService {
     browserProvider = null,
     workspaceProvider = null,
     mcpScriptPath = "",
+    hookOutput = null,
   }) {
+    this.hookOutput = hookOutput;
     this.baseDir = baseDir;
     this.helperPath = path.join(baseDir, "notify.ps1");
     this.nodeHelperPath = path.join(baseDir, 'notify.mjs');
@@ -841,6 +856,14 @@ export class HookService {
         await this.sessionService.noteHook(event).catch(() => {});
         await this.onHook?.(event);
         this.sendEvent("agent:hook-event", event);
+        // Optional text for the CLI that ran this hook, such as a message
+        // body attached to its prompt. A failure here must not fail the hook.
+        let stdout = null;
+        try { stdout = await this.hookOutput?.(event); } catch { stdout = null; }
+        if (typeof stdout === "string" && stdout && stdout.length <= MAX_HOOK_OUTPUT_CHARS) {
+          sendJson(response, 200, { ok: true, stdout });
+          return;
+        }
       }
       response.writeHead(200).end("ok");
     });

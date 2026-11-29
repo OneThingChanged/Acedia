@@ -7,11 +7,21 @@ tags:
   - mcp
   - security
 status: stable
-stale_after: 2026-12-07
+last_updated: 2026-11-28
+stale_after: 2027-02-28
 sources:
   - id: browser-server
     resource: ../app/electron/services/browser-mcp-server.mjs
     title: "Managed browser MCP server"
+  - id: hook-service
+    resource: ../app/electron/services/hook-service.mjs
+    title: "Managed MCP configuration and integration routes"
+  - id: terminal-launcher
+    resource: ../app/electron/services/terminal-launcher.mjs
+    title: "Launch gating and runtime descriptor"
+  - id: browser-capture
+    resource: ../app/electron/services/browser-capture.mjs
+    title: "Hidden-view screenshot capture"
   - id: browser-context
     resource: ../app/electron/services/browser-context.mjs
     title: "Snapshot and annotation sanitization"
@@ -70,8 +80,11 @@ sources:
 MultiAgent owns application-local browser profiles with multiple native tabs.
 The existing default profile keeps its original cookie storage. Additional profiles
 have separate persistent partitions; tabs within a profile share cookies, while
-Chrome and Edge retain separate data. A hidden host and blank tab start before
-restored agent sessions, and browser views disable background throttling. Closing
+Chrome and Edge retain separate data. A hidden host and blank tab are started
+at application startup; a failure is logged and startup continues. Codex, Claude
+and Qwen sessions wait for that browser integration before their CLI starts,
+while Cline and Antigravity wait for the hook service only. Browser views disable
+background throttling. Closing
 visible workspaces leaves these browser sessions alive with the tray process.
 Agents share the tab catalog and select by stable browser ID. Catalog entries
 include profile ID/name, and opening a tab can select a configured profile.
@@ -120,18 +133,26 @@ prevents a delayed bounds update from exposing a blocked browser again.[^image-v
 
 ## Managed MCP connection
 
-The same managed connection also exposes local project registration and session
-creation tools. See [Workspace MCP](workspace-mcp.md) for the tool schemas,
-acknowledgement behavior, and restart requirements.
+The same managed connection also exposes the `acedia_*` workspace tools:
+connection diagnosis, the local Dashboard, the project board, project and
+session creation and settings, session start/stop and messaging, and task
+planning and delivery. See [Workspace MCP](workspace-mcp.md) for those tool
+schemas, acknowledgement behavior, and restart requirements.
 
 The `multiagent-browser` MCP process uses newline-delimited JSON-RPC over stdio.
-The PTY environment supplies its loopback integration port, bearer token,
-associated agent ID, and script path. The MCP process opens no independent
-network listener.[^browser-server]
+The PTY environment supplies the associated agent ID and the script path. A
+local session also receives a runtime descriptor file and runtime ID, and its
+MCP process reads the loopback integration port and bearer token from that file.
+The descriptor must carry the same runtime ID as the launching app instance, so
+a different instance or profile cannot substitute its endpoint; a mismatch is
+reported as a changed runtime. Sessions without a descriptor use the port and
+token environment variables. The MCP process opens no independent network
+listener.[^browser-server][^terminal-launcher]
 
 Codex project configuration explicitly whitelists `MULTIAGENT_AGENT_ID`,
-`MULTIAGENT_PORT`, `MULTIAGENT_TOKEN`, and `MULTIAGENT_MCP_SCRIPT` for the MCP
-stdio child. The managed Codex entry remains disabled in the persisted project
+`MULTIAGENT_PORT`, `MULTIAGENT_TOKEN`, `MULTIAGENT_MCP_SCRIPT`,
+`MULTIAGENT_RUNTIME_FILE`, and `MULTIAGENT_RUNTIME_ID` for the MCP stdio
+child.[^hook-service] The managed Codex entry remains disabled in the persisted project
 configuration because the same file can be loaded by Codex outside Acedia,
 where those runtime variables do not exist. Before launch, Acedia installs the
 same complete dormant transport in the selected Codex account home. This is
@@ -140,9 +161,9 @@ the working folder's project configuration. Acedia then enables the entry with
 a per-launch Codex override only after both the hidden browser and authenticated
 loopback broker are ready. The stdio MCP child itself is still created by the
 CLI at CLI startup; the browser and broker are the app-lifetime services that
-must already be ready.[^electron-main]
+must already be ready.[^hook-service][^terminal-launcher]
 
-The fixed tools are:
+The fixed browser tools are:
 
 * `browser_tabs`, `browser_open`, `browser_show`, and `browser_navigate`;
 * `browser_snapshot` and `browser_screenshot`;
@@ -293,7 +314,9 @@ still supplies placement/reveal hints. Research and automation keep using its
 `tabId` in the background. Only an explicit user request to see the page should
 call `browser_show`, with an existing `tabId` and `placement: "right"` (the default)
 or `"tab"` for a requested visible tab. It connects that same tab without
-navigation or creating another browser. Agent
+navigation or creating another browser. Pass a `tabId` from `browser_tabs`: an
+unknown or stale `tabId` does not fail, it creates a new blank background tab
+and shows that instead. Agent
 connection requests preserve the user's current Screen, selected pane and tab.
 A new browser can be prepared in the owner's inactive Screen without switching
 to it. A tab already separated into another pane, Screen or workspace window
@@ -397,8 +420,9 @@ New AI tabs belong to the hidden, non-focusable browser host; actions on existin
 tabs retain their placement. Users reveal tabs explicitly through the Browser Hub
 or pane tabs; placement requests follow the connection behavior above.
 `browser_open` uses the configured home page when its URL is omitted.
-Screenshots use CDP viewport capture rather than making a hidden native view
-visible. The isolated `electron-browser-background-smoke.mjs` verifies hidden
+Screenshots first use Electron's native page capture with the view kept hidden,
+and fall back to CDP viewport capture when no display surface is available;
+neither path makes a hidden native view visible.[^browser-capture] The isolated `electron-browser-background-smoke.mjs` verifies hidden
 navigation, DOM input and non-empty capture with no window show/focus events.
 Installed-app typing continuity remains a rollout check.[^browser-server][^electron-main]
 
@@ -462,21 +486,6 @@ Integration calls require the per-process bearer token and associated agent ID
 and reject browser-origin requests. A running CLI must restart after managed MCP
 configuration changes because MCP clients load configuration at startup.
 
-[^browser-server]: Managed browser MCP server
-[^browser-context]: Snapshot and annotation sanitization
-[^browser-form-automation]: Semantic form targeting and verified browser actions
-[^browser-file-upload]: Explicit native browser file selection
-[^browser-form-smoke]: Fixture-driven Electron browser form smoke
-[^browser-ui]: Embedded browser toolbar and selection UI
-[^browser-tabs-ui]: Pane browser tabs and reveal UI
-[^browser-hub-ui]: Application-wide browser tab hub
-[^sidebar]: Global browser hub entry
-[^annotation-preload]: Isolated annotation preload
-[^preview-service]: Project-scoped HTML preview service
-[^electron-main]: Native browser ownership and integration routes
-[^image-viewer]: Image viewer native-view occlusion
-[^native-view-occlusion]: Renderer overlay blockers for native views
-
 ## Downloads and visit history
 
 The embedded toolbar exposes Downloads and History panels. The shared browser
@@ -498,3 +507,24 @@ The native web view is hidden while the management panel is open.[^browser-activ
 real fixture download, exact saved bytes, completed state, and restored history
 with a temporary profile and destination. The production save-dialog interaction
 and installed Store behavior still require installation-level verification.[^browser-download-smoke]
+
+[^browser-server]: Managed browser MCP server
+[^hook-service]: Managed MCP configuration and integration routes
+[^terminal-launcher]: Launch gating and runtime descriptor
+[^browser-capture]: Hidden-view screenshot capture
+[^browser-activity]: Local download and visit history
+[^browser-activity-panel]: Download and history management panel
+[^browser-download-smoke]: Real Electron download and persistence smoke
+[^browser-context]: Snapshot and annotation sanitization
+[^browser-form-automation]: Semantic form targeting and verified browser actions
+[^browser-file-upload]: Explicit native browser file selection
+[^browser-form-smoke]: Fixture-driven Electron browser form smoke
+[^browser-ui]: Embedded browser toolbar and selection UI
+[^browser-tabs-ui]: Pane browser tabs and reveal UI
+[^browser-hub-ui]: Application-wide browser tab hub
+[^sidebar]: Global browser hub entry
+[^annotation-preload]: Isolated annotation preload
+[^preview-service]: Project-scoped HTML preview service
+[^electron-main]: Native browser ownership and integration routes
+[^image-viewer]: Image viewer native-view occlusion
+[^native-view-occlusion]: Renderer overlay blockers for native views

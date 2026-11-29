@@ -192,7 +192,7 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
       const legacy = Number(statistics.legacyFailedOrCancelled) || 0;
       const legacyDisconnected = Number(statistics.version >= 3 ? statistics.legacyDisconnected : statistics.cancelled) || 0;
       const cancelled = statistics.version >= 3 ? Number(statistics.cancelled) || 0 : 0;
-      const numbers = el('p', `${t('요청')} ${statistics.requests.toLocaleString()} · ${t(legacy ? '새 집계 실패' : '실패')} ${statistics.failures.toLocaleString()} · ${t('완료 전 연결 종료')} ${cancelled.toLocaleString()}`);
+      const numbers = el('p', `${t(data.directModelRequests ? '이전 중계 요청' : '요청')} ${statistics.requests.toLocaleString()} · ${t(legacy ? '새 집계 실패' : '실패')} ${statistics.failures.toLocaleString()} · ${t('완료 전 연결 종료')} ${cancelled.toLocaleString()}`);
       const measured = Number(statistics.measuredRequests) > 0 || statistics.inputTokens + statistics.outputTokens > 0;
       const transcript = account.transcriptUsage;
       const usage = el('p', transcript?.events > 0
@@ -200,7 +200,9 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
         : measured
           ? `${t('확인된 입력 토큰')} ${statistics.inputTokens.toLocaleString()} · ${t('확인된 출력 토큰')} ${statistics.outputTokens.toLocaleString()}`
           : t('토큰 사용량 미집계'));
-      card.append(title, badges, state, numbers, usage);
+      card.append(title, badges, state);
+      if (!data.directModelRequests || statistics.requests > 0) card.append(numbers);
+      card.append(usage);
       if (transcript?.events > 0) card.append(el('small', '기록된 계정 배정 기간의 Codex 대화 토큰입니다.'));
       if (legacy) card.append(el('small', t('기존 실패·취소 혼합 {0}건은 분리할 수 없습니다.', [legacy.toLocaleString()])));
       if (legacyDisconnected) card.append(el('small', t('기존 연결 종료 {0}건은 완료 여부를 확인할 수 없습니다.', [legacyDisconnected.toLocaleString()])));
@@ -276,7 +278,8 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
       card.append(actions); list.append(card);
     }
     if (loginAccountId) return;
-    if (!data.recent.length) records.append(el('p', '분산으로 처리한 요청이 없습니다. 분산을 켜고 새 Codex 세션을 시작하세요.'));
+    if (data.directModelRequests) records.append(el('p', '직접 연결의 사용량은 계정 카드의 대화 기록 토큰에서 확인할 수 있습니다.'));
+    else if (!data.recent.length) records.append(el('p', '분산으로 처리한 요청이 없습니다. 분산을 켜고 새 Codex 세션을 시작하세요.'));
     if (data.recent.length) {
       const table=el('table'), head=el('thead'), hr=el('tr'), body=el('tbody');
       for(const label of ['시간','세션','계정','처리 상태','토큰']) hr.append(el('th',label));

@@ -9,13 +9,6 @@ export const PTY_SUBMIT_TIMEOUT_MS = 3000;
 export const PTY_DRAFT_TIMEOUT_MS = 8000;
 const pending = new WeakSet();
 
-// ConPTY's character-to-key translation can assign modifiers to Unicode
-// punctuation. Codex then treats it as a shortcut. Explicit UTF-16 key records
-// preserve those characters without changing the user's clipboard or text.
-export function encodeConptyUnicode(input) {
-  return input.replace(/[^\x00-\x7f]/g, char => `\x1b[0;0;${char.charCodeAt(0)};1;0;1_`);
-}
-
 export function preparePtySubmission(message, forceBracketedPaste = false) {
   const value = String(message ?? "");
   if (!forceBracketedPaste && !/[\r\n]/.test(value)) return value;
@@ -26,7 +19,6 @@ export function preparePtySubmission(message, forceBracketedPaste = false) {
 export async function submitPtyMessage({
   ptyProcess,
   message,
-  encodeInput = value => value,
   writeInput = value => ptyProcess.write(value),
   waitForOutputQuiet = true,
   forceBracketedPaste = false,
@@ -49,7 +41,7 @@ export async function submitPtyMessage({
     subscription = ptyProcess.onData?.(() => { lastOutput = now(); sawOutput = true; });
     // A terminal paste is one ordered input event. The explicit closing marker
     // lets Codex/Claude finish a multiline paste before the discrete Enter.
-    writeInput(encodeInput(preparePtySubmission(value, forceBracketedPaste)));
+    writeInput(preparePtySubmission(value, forceBracketedPaste));
     const started = now();
     await wait(PTY_SUBMIT_DELAY_MS);
     // For verified handoffs, the draft itself is the readiness signal.

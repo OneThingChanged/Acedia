@@ -19,16 +19,11 @@ import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
 import { invoke } from "../platform/runtime";
 import {
   check,
-  checkDeveloperUpdate,
-  getDeveloperUpdateSettings,
-  installDeveloperUpdate,
   openDialog,
   openStoreProduct,
   openUrl,
   relaunch,
-  setDeveloperUpdateDirectory,
   writeClipboardText,
-  type DeveloperUpdate,
   type Update,
 } from "../platform/plugins";
 import { APP_THEMES } from "../lib/appTheme";
@@ -91,14 +86,6 @@ type InstallState =
 type StoreLaunchState =
   | { status: "idle" }
   | { status: "opening" }
-  | { status: "error"; message: string };
-
-type DeveloperUpdateState =
-  | { status: "idle" }
-  | { status: "checking" }
-  | { status: "current" }
-  | { status: "available"; update: DeveloperUpdate }
-  | { status: "installing"; update: DeveloperUpdate }
   | { status: "error"; message: string };
 
 type RemoteStatus = {
@@ -313,7 +300,7 @@ export function SettingsModal({
   showUsageBar: boolean;
   onShowUsageBarChange: (show: boolean) => void;
   buildVariant: "standard" | "company" | "store";
-  updateProvider: "github" | "local-developer" | "microsoft-store";
+  updateProvider: "github" | "microsoft-store";
   onClose: () => void;
 }) {
   useNativeViewOcclusion();
@@ -384,13 +371,6 @@ export function SettingsModal({
   });
   const [install, setInstall] = useState<InstallState>({ status: "idle" });
   const [storeLaunch, setStoreLaunch] = useState<StoreLaunchState>({ status: "idle" });
-  const [developerUpdateDirectory, setDeveloperUpdateDirectoryState] =
-    useState<string | null>(null);
-  const [developerUpdateSource, setDeveloperUpdateSource] =
-    useState<"configured" | "environment" | "none">("none");
-  const [developerUpdate, setDeveloperUpdate] = useState<DeveloperUpdateState>({
-    status: "idle",
-  });
   const [sound, setSound] = useState<NotificationSoundConfig>(() =>
     loadNotificationSound()
   );
@@ -459,21 +439,6 @@ export function SettingsModal({
   };
 
   useEffect(refreshConversationStorage, []);
-
-  useEffect(() => {
-    if (updateProvider !== "local-developer") return;
-    void getDeveloperUpdateSettings()
-      .then((settings) => {
-        setDeveloperUpdateDirectoryState(settings.directory);
-        setDeveloperUpdateSource(settings.source);
-      })
-      .catch((error) => {
-        setDeveloperUpdate({
-          status: "error",
-          message: error instanceof Error ? error.message : String(error),
-        });
-      });
-  }, [buildVariant]);
 
   const applyConversationStoragePath = async (nextPath: string | null) => {
     setConversationStorageBusy(true);
@@ -990,53 +955,6 @@ export function SettingsModal({
     }
   };
 
-  const handlePickDeveloperUpdateDirectory = async () => {
-    try {
-      const selected = await openDialog({ directory: true, multiple: false });
-      if (typeof selected !== "string" || !selected) return;
-      const settings = await setDeveloperUpdateDirectory(selected);
-      setDeveloperUpdateDirectoryState(settings.directory);
-      setDeveloperUpdateSource(settings.source);
-      setDeveloperUpdate({ status: "idle" });
-    } catch (error) {
-      setDeveloperUpdate({
-        status: "error",
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
-  };
-
-  const handleCheckDeveloperUpdate = async () => {
-    setDeveloperUpdate({ status: "checking" });
-    try {
-      const result = await checkDeveloperUpdate();
-      setDeveloperUpdateDirectoryState(result.directory);
-      setDeveloperUpdateSource(result.source);
-      setDeveloperUpdate(
-        result.update
-          ? { status: "available", update: result.update }
-          : { status: "current" }
-      );
-    } catch (error) {
-      setDeveloperUpdate({
-        status: "error",
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
-  };
-
-  const handleInstallDeveloperUpdate = async (update: DeveloperUpdate) => {
-    setDeveloperUpdate({ status: "installing", update });
-    try {
-      await installDeveloperUpdate();
-    } catch (error) {
-      setDeveloperUpdate({
-        status: "error",
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
-  };
-
   const handleCheckForUpdates = async () => {
     setInstall({ status: "idle" });
     setUpdateCheck({ status: "checking" });
@@ -1093,9 +1011,7 @@ export function SettingsModal({
   const isBusy =
     updateCheck.status === "checking" ||
     install.status === "downloading" ||
-    install.status === "installing" ||
-    developerUpdate.status === "checking" ||
-    developerUpdate.status === "installing";
+    install.status === "installing";
 
   const query = search.trim();
   const results = searchSettings(query, { buildVariant, disabledTools }, text);
@@ -2299,31 +2215,7 @@ export function SettingsModal({
                     : "EXE · GitHub"}
               </span>
             </div>
-            {updateProvider === "local-developer" && developerUpdateDirectory && (
-              <div className="app-about-row">
-                <span className="app-about-label">
-                  {text("출력 폴더", "Output folder")}
-                </span>
-                <span
-                  className="app-about-value"
-                  title={developerUpdateDirectory}
-                  style={{ overflowWrap: "anywhere" }}
-                >
-                  {developerUpdateDirectory}
-                </span>
-              </div>
-            )}
-            {updateProvider === "local-developer" &&
-              (developerUpdate.status === "available" ||
-                developerUpdate.status === "installing") && (
-                <div className="app-about-row">
-                  <span className="app-about-label">Latest</span>
-                  <span className="app-about-value">
-                    v{formatProductVersion(developerUpdate.update.version)}
-                  </span>
-                </div>
-              )}
-            {updateProvider !== "local-developer" && updateCheck.status === "available" && (
+            {updateCheck.status === "available" && (
               <div className="app-about-row">
                 <span className="app-about-label">Latest</span>
                 <span className="app-about-value">
@@ -2335,8 +2227,7 @@ export function SettingsModal({
               className={`app-update-message ${
                 updateCheck.status === "error" ||
                 install.status === "error" ||
-                storeLaunch.status === "error" ||
-                developerUpdate.status === "error"
+                storeLaunch.status === "error"
                   ? "app-update-error"
                   : ""
               }`}
@@ -2353,23 +2244,6 @@ export function SettingsModal({
                 text(`Microsoft Store 열기 실패: ${storeLaunch.message}`, `Failed to open Microsoft Store: ${storeLaunch.message}`)}
               {updateProvider === "microsoft-store" && storeLaunch.status !== "error" &&
                 text("업데이트는 Microsoft Store에서 자동으로 관리됩니다. 새 버전을 직접 확인하려면 Store 제품 페이지를 여세요.", "Updates are managed automatically by Microsoft Store. Open the Store product page to check for a new version manually.")}
-              {updateProvider === "local-developer" && developerUpdate.status === "idle" &&
-                (developerUpdateDirectory
-                  ? text("출력 폴더에서 새 개발자 빌드를 확인하세요.", "Check the output folder for a newer developer build.")
-                  : text("먼저 개발자 빌드 출력 폴더를 지정하세요.", "Choose the developer build output folder first."))}
-              {updateProvider === "local-developer" && developerUpdate.status === "checking" &&
-                text("출력 폴더를 확인하는 중입니다...", "Checking the output folder…")}
-              {updateProvider === "local-developer" && developerUpdate.status === "available" &&
-                text(
-                  `새 설치 파일을 찾았습니다: ${tailPath(developerUpdate.update.path)} (${formatBytes(developerUpdate.update.size)})`,
-                  `A newer installer was found: ${tailPath(developerUpdate.update.path)} (${formatBytes(developerUpdate.update.size)})`,
-                )}
-              {updateProvider === "local-developer" && developerUpdate.status === "current" &&
-                text("현재 버전보다 새로운 설치 파일이 없습니다.", "No installer newer than the current version was found.")}
-              {updateProvider === "local-developer" && developerUpdate.status === "installing" &&
-                text("세션을 저장한 뒤 설치 프로그램을 실행합니다...", "Saving sessions, then launching the installer…")}
-              {updateProvider === "local-developer" && developerUpdate.status === "error" &&
-                text(`로컬 업데이트 실패: ${developerUpdate.message}`, `Local update failed: ${developerUpdate.message}`)}
               {updateProvider === "github" && install.status === "idle" &&
                 updateCheck.status === "idle" &&
                 "Click Check to see if a new release is available."}
@@ -2397,38 +2271,6 @@ export function SettingsModal({
                     ? text("Microsoft Store 여는 중...", "Opening Microsoft Store…")
                     : text("Microsoft Store에서 업데이트 확인", "Check for updates in Microsoft Store")}
                 </button>
-              </div>
-            )}
-            {updateProvider === "local-developer" && (
-              <div className="app-update-actions">
-                <button
-                  className="btn-secondary app-update-btn"
-                  onClick={handlePickDeveloperUpdateDirectory}
-                  disabled={isBusy || developerUpdateSource === "environment"}
-                  title={developerUpdateSource === "environment"
-                    ? "MULTIAGENT_DEVELOPER_UPDATE_DIR"
-                    : undefined}
-                >
-                  {text("출력 폴더 선택", "Choose output folder")}
-                </button>
-                <button
-                  className="btn-secondary app-update-btn"
-                  onClick={handleCheckDeveloperUpdate}
-                  disabled={isBusy || !developerUpdateDirectory}
-                >
-                  {developerUpdate.status === "checking"
-                    ? text("확인 중...", "Checking…")
-                    : text("최신 빌드 확인", "Check latest build")}
-                </button>
-                {developerUpdate.status === "available" && (
-                  <button
-                    className="btn-primary app-update-btn"
-                    onClick={() => handleInstallDeveloperUpdate(developerUpdate.update)}
-                    disabled={isBusy}
-                  >
-                    {text("업데이트 설치", "Install update")}
-                  </button>
-                )}
               </div>
             )}
             {updateProvider === "github" && <div className="app-update-actions">

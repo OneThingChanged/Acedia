@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionMessages, sessionMessageNotification } from './session-messages.mjs';
 import { SessionDeliveries } from './session-delivery.mjs';
@@ -41,7 +41,7 @@ function fixture(provider = 'codex') {
 
 it.each(['codex', 'claude'])('restores an actual %s mailbox envelope without changing the wire, transcript, cursor or AI receipts', async provider => {
   const f = fixture(provider), raw = await f.send();
-  expect(raw).toContain(' From: ProjectWitch / 개발 관리자 | Acedia session message ');
+  expect(raw).toContain(' From: ProjectWitch / session caller | Acedia session message ');
   expect(raw).not.toMatch(/[\r\n]/);
   const row = provider === 'codex'
     ? { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: raw }] } }
@@ -76,13 +76,22 @@ it('can render an old page after restart and makes missing/corrupt mailbox conte
   }
 });
 
-it('keeps plain handoffs readable when the older send API included the body directly', async () => {
+it('keeps both file-backed handoffs and older inline handoffs readable without modifying the transcript', async () => {
   const f = fixture();
-  const legacy = original.replaceAll('\t', '  ');
-  await f.deliveries.handle({ action: 'send', agentId: 'caller', body: { sessionId: 'target', expectedConversationId: 'conversation', message: legacy, requestKey: 'legacy', waitMs: 0 } });
+  const message = original.replaceAll('\t', '  ') + '\r\n  ';
+  const sent = await f.deliveries.handle({ action: 'send', agentId: 'caller', body: { sessionId: 'target', expectedConversationId: 'conversation', message, requestKey: 'direct', waitMs: 0 } });
   const raw = f.options.submit.mock.calls[0][2];
-  const result = f.present(f.page(raw.replaceAll('\n', '\r\n')));
-  expect(result.blocks[0].sessionMessage).toMatchObject({ message: legacy, sourceName: '개발 관리자', targetName: 'PW_검수' });
+  expect(f.present(f.page(raw)).blocks[0]).toMatchObject({ text: raw, sessionMessage: { message, sourceName: '개발 관리자', targetName: 'PW_검수' } });
+  const altered = f.page(raw + '-different.txt');
+  expect(f.present(altered)).toBe(altered);
+  const record = f.deliveries.records.get('caller:direct');
+  fs.appendFileSync(path.join(path.dirname(f.options.file), 'session-input-files', record.inputFile), 'altered');
+  expect(f.present(f.page(raw)).blocks[0].sessionMessage.message).toBeNull();
+
+  const legacy = `[Acedia handoff: ${sent.deliveryId}]\nFrom: ProjectWitch / 개발 관리자\n\n${message.trim()}`;
+  delete record.inputFile;
+  record.messageHash = createHash('sha256').update(legacy).digest('hex');
+  expect(f.present(f.page(legacy.replaceAll('\n', '\r\n'))).blocks[0].sessionMessage.message).toBe(message.trim());
 });
 
 it('restores older mailbox notifications with or without the original line breaks', async () => {
@@ -103,7 +112,7 @@ it('uses the exact inbox delivery binding after a completed receipt rotates out 
   expect(f.present(f.page(raw)).blocks[0].sessionMessage.message).toBe(original);
   const otherConversation = { ...f.page(raw), sessionId: 'other' };
   expect(f.present(otherConversation)).toBe(otherConversation);
-  const editedSender = f.page(raw.replace('개발 관리자', '다른 세션'));
+  const editedSender = f.page(raw.replace('session caller', 'session other'));
   expect(f.present(editedSender)).toBe(editedSender);
   f.messages.records[0].delivery.deliveryId = 'unrelated';
   const page = f.page(raw); expect(f.present(page)).toBe(page);

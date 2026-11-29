@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionRecovery, recoveryConfiguration, recoveryWorkMode, RECOVERY_CONTINUATION } from './session-recovery.mjs';
 const roots = [];
@@ -66,9 +67,20 @@ it('Yes restores exact conversations, workers before leaders, and only asks prev
   const f = fixture(); expect(f.yes().sessionIds).toEqual(['a1', 'a2', 'a0']);
   f.launch('a0'); f.launch('a1'); f.launch('a2');
   await f.service.tick(); await f.service.tick();
-  expect(f.submit).toHaveBeenCalledOnce(); expect(f.submit.mock.calls[0][0]).toBe('a0'); expect(f.submit.mock.calls[0][2]).toBe(RECOVERY_CONTINUATION);
+  expect(f.submit).toHaveBeenCalledOnce(); expect(f.submit.mock.calls[0][0]).toBe('a0');
+  const reference = f.submit.mock.calls[0][2];
+  expect(reference).toMatch(/^Acedia recovery\. [\x20-\x7e]+$/);
+  const file = fileURLToPath(reference.match(/file:\/\/\/\S+$/)[0]);
+  expect(fs.readFileSync(file)).toEqual(Buffer.from(RECOVERY_CONTINUATION, 'utf8'));
   expect(f.service.status().sessions.map(r => r.state)).toEqual(['continued', 'restored', 'restored']);
   expect(f.service.claim(f.args('a0'))).toEqual({ id: 'a0', state: 'continued' });
+});
+it('reports a continuation file failure before any terminal input is sent', async () => {
+  const f = fixture(['working']); f.yes(); f.launch('a0');
+  fs.writeFileSync(path.join(f.root, 'session-input-files'), 'file blocks the directory');
+  await f.service.tick();
+  expect(f.submit).not.toHaveBeenCalled();
+  expect(f.service.status().sessions[0]).toMatchObject({ state: 'needs-attention', reason: 'continuation-file-unavailable' });
 });
 it.each(['question', 'working'])('preserves a live %s instead of pasting another command', async phase => {
   const f = fixture(['working']); f.yes(); f.launch('a0'); f.readiness.mockResolvedValue({ ready: false, phase });

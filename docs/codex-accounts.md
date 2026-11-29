@@ -131,9 +131,12 @@ between accounts. Accounts are not switched automatically when a quota is exhaus
 Unit tests cover isolated environments, registry reload/corruption, login
 completion/cancellation without credential output, scoped transcript resolution,
 per-account quota storage, account round trips, and cold-start persistence.
-`node app/scripts/electron-codex-accounts-smoke.mjs` exercises the real account
-UI and registry with a simulated authentication process in an isolated Electron
-profile. The user confirmed successful account login and use in the development app on
+`npm run electron:account-onboarding-smoke` exercises the real account UI and
+registry with a simulated authentication process in an isolated Electron
+profile; `electron:new-session-smoke` and `electron:properties-smoke` cover
+account selection for new and existing sessions, and `electron:settings-search-smoke`
+covers the agent tabs and the default account surviving a tab remount. The older unregistered
+`electron-codex-accounts-smoke.mjs` was removed on 2026-11-28. The user confirmed successful account login and use in the development app on
 2026-09-07. See [session lifecycle](session-lifecycle-and-resume.md) and
 [usage accounting](usage-accounting.md) for the shared runtime behavior.
 

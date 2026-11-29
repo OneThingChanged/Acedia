@@ -253,7 +253,7 @@ type RuntimeFlags = {
   open_agent_id?: string | null;
   build_variant?: "standard" | "company" | "store";
   remote_enabled?: boolean;
-  update_provider?: "github" | "local-developer" | "microsoft-store";
+  update_provider?: "github" | "microsoft-store";
   startup_update_enabled?: boolean;
   live_agent_ids?: string[];
 };
@@ -2996,13 +2996,14 @@ function App() {
       if (!project) {
         return { created: false, error: text("세션을 생성할 프로젝트를 찾을 수 없습니다.", "Could not find a project for the new session.") };
       }
-      const hierarchy = normalizeSessionHierarchy(payload.sessionHierarchy);
-      const parent = hierarchy?.parentId ? agentsRef.current.find((agent) => agent.id === hierarchy.parentId) : undefined;
+      let hierarchy = normalizeSessionHierarchy(payload.sessionHierarchy);
+      const parentId = hierarchy?.parentId;
+      const parent = parentId ? agentsRef.current.find((agent) => agent.id === parentId) : undefined;
       if (hierarchy?.parentId && (!parent || parent.projectId !== project.id)) {
         return { created: false, error: text("부모 세션이 없거나 다른 프로젝트에 있습니다.", "The parent is unavailable or belongs to another project.") };
       }
       const inherited = parent ? resolveSessionSettings(parent, agentsRef.current, projectsRef.current) : undefined;
-      const id = options.agentId ?? crypto.randomUUID();
+      const id = options.agentId ?? payload.worktreeSessionId ?? crypto.randomUUID();
       const tool = toolForId(payload.aiToolId);
       const addAgent = () => {
         const next: Agent[] = [
@@ -3043,6 +3044,10 @@ function App() {
         return { created: true, id };
       }
       try {
+        if (payload.worktreeSessionId) {
+          const { folder } = await invoke<{ folder: string }>("git_create_session_worktree", { projectId: project.id, sessionId: id });
+          hierarchy = { ...hierarchy, folderOverride: folder, inheritFolder: false };
+        }
         const { claimed } = await invoke<{ claimed: boolean }>("claim_agent_for_window", {
           agentId: id,
         });
@@ -4893,12 +4898,12 @@ function App() {
           parentWorkingFolder={(remote ? parentSettings?.remoteFolder : parentSettings?.folder) ?? ""}
           onCancel={() => { setShowModal(false); setNewSessionParentId(null); }}
           onCreate={async (payload) => {
-            setShowModal(false);
             const parent = newSessionParentId ? agentsRef.current.find((agent) => agent.id === newSessionParentId) : undefined;
             if (newSessionParentId && !parent) { setNewSessionParentId(null); pushToast("", project?.name || "", text("부모 세션이 삭제되어 자식을 만들 수 없습니다.", "The parent was deleted; the child could not be created.")); return false; }
-            setNewSessionParentId(null);
             const result = await createAgent(payload, { projectId: parent?.projectId ?? project?.id });
             if (!result.created || !result.id) { if (result.error) pushToast("", project?.name || "", result.error); return false; }
+            setShowModal(false);
+            setNewSessionParentId(null);
             if (parent) {
               setOrganizationSelectedId(result.id);
               const started = await spawnAgentInBackground(result.id);

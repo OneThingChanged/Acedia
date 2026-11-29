@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { CodexNativeHandoff } from './codex-native-handoff.mjs';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -109,7 +110,8 @@ export class AccountPoolSession extends EventEmitter {
     this.privateToken = randomBytes(32).toString('base64url');
     this.pending = new Map(); this.sequence = 0; this.sockets = new Set(); this.closed = false;
     this.threadOverrides = codexThreadOverrides(configArgs);
-    this.config = { model_provider: 'openai', openai_base_url: providerUrl, cli_auth_credentials_store: 'ephemeral' };
+    this.config = { model_provider: 'openai', cli_auth_credentials_store: 'ephemeral',
+      ...(providerUrl ? { openai_base_url: providerUrl } : {}) };
   }
   async start() {
     try {
@@ -215,6 +217,11 @@ export class AccountPoolSession extends EventEmitter {
   async attach(client) {
     this.sockets.add(client); client.on('error', () => {});
     let upstream;
+    const handoff = new CodexNativeHandoff(message => {
+      if (message.method === 'turn/start') this.ensureAvailable();
+      if (upstream?.readyState !== WebSocket.OPEN) throw failure('Codex 세션 연결이 종료되었습니다.');
+      send(upstream, message);
+    });
     const queue = []; let queuedBytes = 0;
     const threadRequests = new Map();
     const relay = raw => {
@@ -227,6 +234,7 @@ export class AccountPoolSession extends EventEmitter {
         }
         if (AUTH_MUTATIONS.has(message.method)) throw failure('이 세션의 계정은 Acedia 계정 관리에서 변경하세요.');
         if (THREAD_STARTS.has(message.method) || message.method === 'turn/start' || message.method === 'turn/steer') this.ensureAvailable();
+        handoff.outbound(message);
         if (THREAD_STARTS.has(message.method)) {
           this.startupHooksClosed = true;
           this.startupHookList = null;
@@ -251,6 +259,8 @@ export class AccountPoolSession extends EventEmitter {
     client.on('message', relay);
     client.on('close', () => {
       queue.length = 0; queuedBytes = 0; threadRequests.clear(); this.sockets.delete(client); upstream?.terminate();
+      handoff.close();
+      if (this.nativeHandoff === handoff) this.nativeHandoff = null;
       if (this.startupHookList?.client === client) this.startupHookList = null;
     });
     try {
@@ -269,11 +279,14 @@ export class AccountPoolSession extends EventEmitter {
         }
         if (threadRequests.delete(message.id) && message.result?.thread?.id) {
           this.mainThreadId = message.result.thread.id;
+          handoff.bind(message.result.thread);
+          this.nativeHandoff = handoff;
           this.#settings({ threadId: this.mainThreadId, settings: { model: message.result.model,
             effort: message.result.reasoningEffort, ...(Object.hasOwn(message.result, "serviceTier") ? { serviceTier: message.result.serviceTier } : {}) } });
         }
         if (message.method === "thread/settings/updated") this.#settings(message.params);
         if (message.method === 'account/rateLimits/updated') this.#rateLimits(message.params);
+        if (handoff.inbound(message)) return;
         sendCodexText(client, raw);
       });
       for (const payload of queue) sendCodexText(upstream, payload);

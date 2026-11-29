@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { MAX_REMOTE_DOCUMENT_BYTES } from "../shared/remote-attachments.mjs";
 
 export async function savePastedText(directory, text) {
@@ -11,4 +12,10 @@ export async function savePastedText(directory, text) {
   const file = path.join(directory, `pasted-text-${randomUUID()}.txt`);
   await fs.writeFile(file, text, { encoding: "utf8", flag: "wx", mode: 0o600 });
   return file;
+}
+
+export async function saveTerminalInputReference(directory, text) {
+  const file = await savePastedText(directory, text);
+  // A file URL carries even a non-ASCII profile path as printable ASCII.
+  return { file, reference: `Read the original UTF-8 instructions from this local file (decode the file URL): ${pathToFileURL(file).href}` };
 }

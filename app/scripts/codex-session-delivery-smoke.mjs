@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import * as pty from 'node-pty';
 import { AccountPool } from '../electron/services/account-pool.mjs';
@@ -13,7 +14,7 @@ import { WorkspaceManagement } from '../electron/services/workspace-management.m
 import { HookService } from '../electron/services/hook-service.mjs';
 import { CodexScrollbackFilter } from '../electron/services/terminal-stream.mjs';
 import { codexRetryPromptReady } from '../electron/services/codex-capacity-retry.mjs';
-import { submitPtyMessage, encodeConptyUnicode } from '../electron/services/pty-submit.mjs';
+import { submitPtyMessage } from '../electron/services/pty-submit.mjs';
 import { firstMessageSession, noteFirstMessageInput } from '../electron/services/session-first-message.mjs';
 import { StartupAutomation, startupPrompt } from '../electron/services/startup-automation.mjs';
 import { TaskOrchestration } from '../electron/services/task-orchestration.mjs';
@@ -41,7 +42,7 @@ const catalog = () => ({ projects: [{ id: 'p', name: 'Fixture', folder: projectF
 const calls = [], updates = [];
 let terminal, service, hook, mcp, transcript, conversationId, polling, startupPolicy, confirmStartup;
 const safeStorage = { isEncryptionAvailable: () => true, encryptString: s => Buffer.from(s), decryptString: b => b.toString() };
-const pool = new AccountPool(path.join(root, 'pool'), { port: 0, safeStorage, fetchImpl: async (url, options) => {
+const pool = new AccountPool(path.join(root, 'pool'), { legacyModelProxy: true, port: 0, safeStorage, fetchImpl: async (url, options) => {
   if (url.includes('/models')) return new Response('{"models":[]}', { headers: { 'content-type': 'application/json' } });
   const request = JSON.parse(options.body); calls.push(request);
   const item = { id: 'msg_fixture', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'SESSION_DELIVERY_FIXTURE_OK', annotations: [] }] };
@@ -124,7 +125,7 @@ try {
     console.log('RESUMED_DELIVERY_READINESS', JSON.stringify({ composer: deliveryComposerReady(entry), transcript: await read() }));
   }
   let submissions = 0;
-  const options = { file: path.join(root, 'deliveries.json'), read,
+  const options = { file: path.join(root, '한글 사용자 #100%', 'deliveries.json'), read,
     freshRead:()=>firstMessageSession({entry,agent:catalog().agents[1],conversationId:conversationId??null}),
     context: id => id === 'caller' ? { entry: caller, name: '한글 관리자', projectName: 'Fixture' }
       : id === 'target' ? { entry, name: 'UI', conversationId:conversationId??null } : null,
@@ -132,7 +133,7 @@ try {
     submit: (_id, _entry, message, isCurrent, draftReady) => {
       submissions++;
       entry.firstMessageSubmitted = true;
-      return submitPtyMessage({ ptyProcess: terminal, message, isCurrent, draftReady, forceBracketedPaste: !!draftReady, encodeInput: encodeConptyUnicode });
+      return submitPtyMessage({ ptyProcess: terminal, message, isCurrent, draftReady, forceBracketedPaste: !!draftReady });
     } };
   service = new SessionDeliveries(options);
   const readiness = new SessionReadiness({ context: options.context, read, freshRead: options.freshRead, ready: options.ready });
@@ -187,7 +188,9 @@ try {
     await waitFor(async () => (await read())?.turn?.status === 'done', 'completed mailbox notification turn');
     const userRows = fs.readFileSync(transcript, 'utf8').split('\n').flatMap(line => { try { const r = JSON.parse(line); return r.type === 'response_item' && r.payload?.role === 'user' ? r.payload.content.map(c => c.text || '') : []; } catch { return []; } });
     const reference = userRows.find(value => value.includes(stored.messageId));
-    assert.ok(reference); assert.ok(reference.includes(' From: Fixture / 한글 관리자 | Acedia session message ')); assert.ok(!reference.includes(message));
+    assert.ok(reference); assert.ok(reference.includes(' From: Fixture / session caller | Acedia session message '));
+    assert.match(reference, /^[\x20-\x7e]+$/);
+    assert.equal(stored.delivery.notificationFrom, 'Fixture / 한글 관리자');
     const headers = { authorization: 'Bearer ' + hook.token, 'x-acedia-agent-id': 'target', 'content-type': 'application/json; charset=utf-8' };
     const response = await fetch(`http://127.0.0.1:${hook.port}/integration/v1/workspace/messages/receive`, { method: 'POST', headers, body: JSON.stringify({ messageId: stored.messageId, includeBase64: true }) });
     assert.equal(response.status, 200); const original = (await response.json()).messages[0];
@@ -230,7 +233,11 @@ try {
   const generations = () => calls.filter(c => !JSON.stringify(c.input).includes('Generate a concise, single-line task title'));
   const last = generations().at(-1);
   assert.ok(last.input.some(item => JSON.stringify(item).includes('ORIGINAL_CONTEXT_MARKER')));
-  assert.ok(last.input.some(item => item.role === 'user' && item.content.some(c => c.text?.includes(message))));
+  const wire = last.input.filter(item => item.role === 'user').flatMap(item => item.content).map(c => c.text)
+    .find(value => value?.startsWith(`[Acedia handoff: ${receipt.deliveryId}]`));
+  assert.match(wire, /^[\x20-\x7e]+$/);
+  const file = fileURLToPath(wire.match(/file:\/\/\/\S+$/)[0]);
+  assert.deepEqual(fs.readFileSync(file), Buffer.from(`[Acedia handoff: ${receipt.deliveryId}]\nFrom: Fixture / 한글 관리자\n\n${message}`, 'utf8'));
   const count = generations().length;
   const again = await rpc('tools/call', { name: 'acedia_session_send', arguments: body });
   assert.equal(again.structuredContent.deliveryId, receipt.deliveryId); assert.equal(again.structuredContent.status, 'started');

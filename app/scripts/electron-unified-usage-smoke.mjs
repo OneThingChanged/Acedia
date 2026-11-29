@@ -45,7 +45,7 @@ if (process.versions.electron) {
     try {
       const local = new ProviderAccounts(directory, 'codex', { baseEnv: { CODEX_HOME: path.join(directory, 'default') } });
       const quota = percent => ({ rateLimits: { planType: 'plus', primary: { usedPercent: percent, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } });
-      pool = new AccountPool(path.join(directory, 'pool'), { safeStorage, port: 0,
+      pool = new AccountPool(path.join(directory, 'pool'), { safeStorage, legacyModelProxy: true, port: 0,
         onRateLimitsChanged: () => { for (const win of windows) if (!win.isDestroyed()) win.webContents.send('multiagent:event', 'usage:changed', {}); },
         sessionFactory: options => {
           const runtime = Object.assign(new EventEmitter(), options, { publicToken: 'fixture-native-session', closed: false,

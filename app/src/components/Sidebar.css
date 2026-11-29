@@ -140,9 +140,14 @@
 .app-theme-light .sidebar-screen-item, .app-theme-light .sidebar-recent-row[data-sidebar-screen-id] { --screen-ink: color-mix(in srgb, var(--screen-color) 65%, #000); }
 .app-theme-light .sidebar-workspace { --completion-color: #167a38; }
 .sidebar-workspace .sidebar-recent-row.agent-completion-unread { background: color-mix(in srgb, var(--completion-color) 11%, var(--app-panel)); background-image: none; animation: none; }
-.sidebar-workspace .sidebar-recent-row.agent-completion-unread::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 1px solid color-mix(in srgb, var(--completion-color) 55%, transparent); border-radius: inherit; animation: sidebar-completion-pulse 1.6s ease-in-out 3; }
+.sidebar-workspace .sidebar-recent-row.agent-completion-unread:not(:where([data-question-wait]))::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 1px solid color-mix(in srgb, var(--completion-color) 55%, transparent); border-radius: inherit; animation: sidebar-completion-pulse 1.6s ease-in-out 3; }
 @keyframes sidebar-completion-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .sidebar-workspace .sidebar-recent-row.agent-completion-unread::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sidebar-workspace .sidebar-recent-row.agent-completion-unread:not(:where([data-question-wait]))::after { animation: none; } }
+.sidebar-recent-row[data-question-wait] {
+  --wait-head: var(--question-color, #22d3ee);
+  --wait-track: color-mix(in srgb, var(--wait-head) 25%, transparent);
+  --wait-tail: color-mix(in srgb, var(--wait-head) 65%, transparent);
+}
 .sidebar-workspace .sidebar-recent-row .status { flex: 0 0 5px; width: 5px; height: 5px; margin: 0; }
 .sidebar-session-copy { min-width: 0; flex: 1; }
 .sidebar-workspace .sidebar-recent-row .agent-name { display: block; color: var(--app-heading); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

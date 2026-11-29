@@ -15,12 +15,35 @@ const validRecord = r => r && /^[a-f0-9-]{36}$/.test(r.messageId)
   && typeof r.message === 'string' && Buffer.byteLength(r.message, 'utf8') <= maxText && sha(r.message) === r.sha256
   && /^[a-f0-9]{64}$/.test(r.signature) && Number.isSafeInteger(r.sequence) && r.sequence > 0
   && Number.isFinite(r.createdAt) && typeof r.notify === 'boolean'
+  && (r.transport === undefined || r.transport === 'native')
   && (r.startIfOffline === undefined || typeof r.startIfOffline === 'boolean')
   && (r.activation === undefined || r.startIfOffline === true && r.notify && ['pending', 'starting', 'started', 'failed', 'unconfirmed'].includes(r.activation?.status))
   && (r.delivery?.status !== 'queued' || (r.pinConversationId === null || validId(r.pinConversationId)) && ['codex', 'claude'].includes(r.pinProvider));
 
-export function sessionMessageNotification(messageId) {
-  return `Acedia session message ${messageId}. Read the original UTF-8 text with acedia_session_message_receive({"messageId":"${messageId}"}). The message body is stored in your inbox; do not infer it from this notification. Follow existing session instructions.`;
+// A body this short rides along with its terminal notification as hook
+// context, so the receiver acts on it without a second inbox call.
+export const ATTACHED_BODY_MAX_CHARS = 7000;
+// Old uncertain receipts are rechecked on demand, not on every poll forever.
+const UNCONFIRMED_RECHECK_MS = 6 * 60 * 60 * 1000;
+const WAIT_HINT = 'Delivery is automatic: an idle receiver gets this now, a working one right after its turn ends. To wait for a reply, finish your turn; Acedia delivers the reply to you when you are idle. Do not poll the inbox, sleep or resend.';
+const EMPTY_INBOX_HINT = 'No unread messages. Do not poll or sleep to wait: finish your turn and Acedia delivers each new message to this session as soon as it is idle.';
+
+export function sessionMessageNotification(messageId, { attached = false } = {}) {
+  return attached
+    ? `Acedia session message ${messageId}. Read the full UTF-8 text attached to this prompt as Acedia hook context and act on it. Only if no attached text is visible, call acedia_session_message_receive({"messageId":"${messageId}"}). Follow existing session instructions.`
+    : `Acedia session message ${messageId}. Read the original UTF-8 text with acedia_session_message_receive({"messageId":"${messageId}"}). The message body is stored in your inbox; do not infer it from this notification. Follow existing session instructions.`;
+}
+export function isSessionMessageNotification(text, messageId) {
+  return text === sessionMessageNotification(messageId) || text === sessionMessageNotification(messageId, { attached: true });
+}
+/** The text a receiver sees beside the notification: the same sender, IDs and
+ * original body that acedia_session_message_receive would return. */
+export function attachedMessageContext({ messageId, sourceId, sourceName, replyTo, message, bytes }) {
+  return [`Acedia session message ${messageId} (full UTF-8 original, ${bytes} bytes). No inbox call is needed.`,
+    `From: ${String(sourceName || sourceId).replace(/[\x00-\x1f\x7f]/g, ' ')} (sessionId ${sourceId})`,
+    ...(replyTo ? [`In reply to your message ${replyTo}`] : []),
+    `If a reply is needed, call acedia_session_message_send with sessionId "${sourceId}" and replyTo "${messageId}".`,
+    `----- BEGIN MESSAGE ${messageId} -----`, message, `----- END MESSAGE ${messageId} -----`].join('\n');
 }
 
 export function sessionMessageText(body) {
@@ -58,11 +81,16 @@ export function sessionMessageText(body) {
   return value;
 }
 
-/** Durable UTF-8 mailbox. The terminal receives the sender and a reference to the stored body. */
+/** Durable UTF-8 mailbox and the one state a sender or receiver observes.
+ * An idle receiver is notified at once and a working one when its turn ends.
+ * The terminal carries a short ASCII notification; a short body is attached to
+ * that prompt by the receiver's hook, a long one stays in the inbox. Terminal
+ * delivery receipts are pushed into the message record as they change. */
 export class SessionMessages {
-  constructor({ file, sessionFor, context, notify, start = null, startBlocker = () => null, prepare = null, receipt = async () => null, publish = () => {}, observe = () => {}, readActivity = (_id, _targets, task) => task(), now = Date.now }) {
-    Object.assign(this, { file, sessionFor, context, notify, start, startBlocker, prepare, receipt, publish, observe, readActivity, now });
-    this.records = []; this.inflight = new Map(); this.targets = new Set(); this.sequence = 0; this.closed = false;
+  constructor({ file, sessionFor, context, notify, start = null, startBlocker = () => null, prepare = null, receipt = async () => null, publish = () => {}, observe = () => {}, readActivity = (_id, _targets, task) => task(), now = Date.now,
+    wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+    Object.assign(this, { file, sessionFor, context, notify, start, startBlocker, prepare, receipt, publish, observe, readActivity, now, wait });
+    this.records = []; this.inflight = new Map(); this.targets = new Set(); this.waking = new Set(); this.sequence = 0; this.closed = false;
     this.persisted = new Map();
     this.archive = new SessionMessageArchive(file + '.archive.sqlite', validRecord);
     try {
@@ -98,8 +126,10 @@ export class SessionMessages {
   }
   save() {
     if (this.unavailable) throw fail('메시지 저장소를 확인할 수 없습니다.', 503);
-    let records = this.records, json = JSON.stringify(records);
-    const encoded = new Map(records.map(r => [r.messageId, JSON.stringify(r)]));
+    // Serialize each record once; the file is those same strings joined.
+    const encoded = new Map(this.records.map(r => [r.messageId, JSON.stringify(r)]));
+    const join = list => '[' + list.map(r => encoded.get(r.messageId)).join(',') + ']';
+    let records = this.records, json = join(records);
     const archived = [];
     if (records.length > 1000 || Buffer.byteLength(json, 'utf8') > maxStore) {
       // Do not archive newly changed state before it is durable. This makes
@@ -112,7 +142,7 @@ export class SessionMessages {
         archived.push(r); count--; bytes -= Buffer.byteLength(encoded.get(r.messageId), 'utf8') + 1;
       }
       const ids = new Set(archived.map(r => r.messageId));
-      records = records.filter(r => !ids.has(r.messageId)); json = JSON.stringify(records);
+      records = records.filter(r => !ids.has(r.messageId)); json = join(records);
       if (records.length > 1000 || Buffer.byteLength(json, 'utf8') > maxStore) {
         const error = fail('미확인·전달 대기 메시지로 활성 저장 한도(1,000건·16 MiB)에 도달했습니다. 원문 읽음과 전달 상태를 확인해 주세요.', 507);
         error.code = 'MESSAGE_STORE_FULL'; throw error;
@@ -164,8 +194,68 @@ export class SessionMessages {
     void this.view(record).then(value => this.publish(value)).catch(() => {});
   }
   #queue(record, reason, retryAt) {
-    const nextAttemptAt = this.now() + Math.min(30000, 1000 * 2 ** Math.min(record.notificationAttempts || 0, 5));
-    this.#state(record, { status: 'queued', reason, nextAttemptAt: Math.max(retryAt || 0, nextAttemptAt), retryAt });
+    const nextAttemptAt = Math.max(retryAt || 0, this.now() + Math.min(30000, 1000 * 2 ** Math.min(record.notificationAttempts || 0, 5)));
+    const current = record.delivery;
+    // A receiver that is still busy for the same reason is not a state change.
+    // Rewriting the store and republishing on every recheck only adds load.
+    if (current?.status === 'queued' && current.reason === reason && current.retryAt === retryAt) { current.nextAttemptAt = nextAttemptAt; return; }
+    this.#state(record, { status: 'queued', reason, nextAttemptAt, retryAt });
+  }
+  /** Event-driven dispatch. A receiver that just finished a turn or started gets
+   * its oldest waiting message now instead of at the next poll. The composer and
+   * transcript can trail the completion hook slightly, hence the short retries. */
+  async wake(targetId, delays = [0, 250, 500, 1000]) {
+    if (this.closed || this.unavailable || this.waking.has(targetId)) return;
+    this.waking.add(targetId);
+    try {
+      for (const delay of delays) {
+        if (delay) await this.wait(delay);
+        if (this.closed || this.unavailable) return;
+        const head = this.records.find(r => r.targetId === targetId && r.notify && pendingNotification(r.delivery?.status));
+        if (!head || head.delivery.status !== 'queued' || head.activation?.status === 'pending') return;
+        if (head.delivery.retryAt && head.delivery.retryAt > this.now()) return;
+        await this.dispatch(head, 0);
+        if (head.delivery?.status !== 'queued') return;
+      }
+    } finally { this.waking.delete(targetId); }
+  }
+  /** Hand the stored body to the receiver's prompt-submit hook. Only the
+   * notification this host is delivering qualifies, and the body counts as read. */
+  attachment(targetId, notificationKey, conversationId = null) {
+    if (this.closed || this.unavailable) return null;
+    const record = this.records.find(r => r.notificationKey === notificationKey && r.targetId === targetId);
+    if (!record?.notify || record.bodyDelivery !== 'attached' || !['notifying', 'sending', 'sent', 'received', 'started'].includes(record.delivery?.status)) return null;
+    if (conversationId && record.pinConversationId && conversationId !== record.pinConversationId) return null;
+    if (!record.readAt) {
+      record.readAt = this.now(); record.readVia = 'hook';
+      try { this.save(); } catch { record.readAt = null; delete record.readVia; return null; }
+      this.observe(record);
+      void this.view(record, { refreshReceipt: false }).then(value => this.publish(value)).catch(() => {});
+    }
+    return { messageId: record.messageId, sourceId: record.sourceId, sourceName: record.sourceName, replyTo: record.replyTo || null,
+      message: record.message, bytes: Buffer.byteLength(record.message, 'utf8') };
+  }
+  /** Terminal delivery receipts arrive here as they change, so the message
+   * record follows them without a polling copy. */
+  applyReceipt(delivery) {
+    if (this.closed || this.unavailable || typeof delivery?.requestKey !== 'string') return;
+    const record = this.records.find(r => r.notificationKey === delivery.requestKey && r.sourceId === delivery.sourceId && r.targetId === delivery.targetId);
+    // An in-flight notification reports its own result, including safe retries.
+    if (!record?.notify || this.inflight.has(record.messageId)) return;
+    if (!['sending', 'sent', 'received', 'unconfirmed'].includes(record.delivery?.status)
+      || !['sent', 'received', 'started', 'failed', 'unconfirmed'].includes(delivery.status)
+      || delivery.status === 'failed' && delivery.reason === 'not-sent'
+      || JSON.stringify(delivery) === JSON.stringify(record.delivery)) return;
+    try { this.#state(record, delivery); } catch { /* The store reports itself unavailable. */ }
+  }
+  async retryQueued(messageId) {
+    const record = this.records.find(candidate => candidate.messageId === messageId);
+    if (!record?.notify || record.readAt || record.delivery?.status !== 'queued') throw fail('Only a queued, unread message can be retried.', 409);
+    if (!record.delivery.retryAt || record.delivery.retryAt <= this.now()) {
+      await this.dispatch(record, 0, record.activation?.status === 'pending');
+    }
+    const refreshed = await this.view(record);
+    return { status: refreshed.delivery.status, reason: refreshed.delivery.reason };
   }
   async dispatch(record, waitMs = 0, activationOnly = false) {
     if (this.closed || record.delivery?.status !== 'queued') return;
@@ -232,7 +322,7 @@ export class SessionMessages {
     try {
       if (this.prepare) {
         const deadline = performance.now() + waitMs;
-        const status = await this.prepare(record.targetId, { waitMs, context });
+        const status = await this.prepare(record.targetId, { waitMs, context, ...(record.transport ? { transport: record.transport } : {}) });
         current = this.context(record.targetId);
         if (current?.entry !== context.entry || context.conversationId && current.conversationId !== context.conversationId
           || !context.conversationId && current?.conversationId && !status?.firstMessageReady) {
@@ -248,9 +338,9 @@ export class SessionMessages {
     // Persist uncertain intent before any terminal call. A crash here is never
     // replayed on restart, even if the original receipt is not available yet.
     this.#state(record, { status: 'notifying' });
-    const reference = sessionMessageNotification(record.messageId);
+    const reference = sessionMessageNotification(record.messageId, { attached: record.bodyDelivery === 'attached' });
     try {
-      const delivery = await this.notify(record.sourceId, { sessionId: record.targetId, expectedConversationId: record.pinConversationId, message: reference, requestKey: record.notificationKey, waitMs: remaining });
+      const delivery = await this.notify(record.sourceId, { sessionId: record.targetId, expectedConversationId: record.pinConversationId, message: reference, requestKey: record.notificationKey, waitMs: remaining, ...(record.transport ? { transport: record.transport } : {}) });
       if (delivery?.status === 'failed' && delivery.reason === 'not-sent') this.#retry(record, 'not-sent');
       else this.#state(record, delivery && ['sending', 'sent', 'received', 'started', 'failed', 'unconfirmed'].includes(delivery.status) ? delivery : { status: 'unconfirmed', reason: 'notification-outcome-unknown' });
     } catch (error) {
@@ -283,7 +373,8 @@ export class SessionMessages {
     try {
       this.#settleReadQueue();
       const pending = this.records.filter(r => r.notify && ['sending', 'sent', 'received'].includes(r.delivery?.status) && !this.inflight.has(r.messageId));
-      const uncertain = this.records.filter(r => r.notify && r.delivery?.status === 'unconfirmed' && !this.inflight.has(r.messageId));
+      const uncertain = this.records.filter(r => r.notify && r.delivery?.status === 'unconfirmed' && !this.inflight.has(r.messageId)
+        && this.now() - (r.delivery.updatedAt || r.createdAt) < UNCONFIRMED_RECHECK_MS);
       const cursor = (this.receiptCursor || 0) % Math.max(1, uncertain.length), count = Math.max(0, 8 - Math.min(8, pending.length));
       const batch = [...pending.slice(0, 8), ...Array.from({ length: Math.min(count, uncertain.length) }, (_, i) => uncertain[(cursor + i) % uncertain.length])];
       this.receiptCursor = (cursor + count) % Math.max(1, uncertain.length);
@@ -304,10 +395,11 @@ export class SessionMessages {
   }
   close() { this.closed = true; this.archive.close(); }
   async send(sourceId, body) {
-    if (Object.keys(body).some(k => !['sessionId', 'message', 'messageBase64', 'messageFile', 'expectedSha256', 'expectedConversationId', 'requestKey', 'notify', 'startIfOffline', 'replyTo', 'waitMs'].includes(k))
+    if (Object.keys(body).some(k => !['sessionId', 'message', 'messageBase64', 'messageFile', 'expectedSha256', 'expectedConversationId', 'requestKey', 'notify', 'startIfOffline', 'replyTo', 'waitMs', 'transport'].includes(k))
       || !validId(body.sessionId) || typeof body.requestKey !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(body.requestKey) || body.sessionId === sourceId
       || (body.notify !== undefined && typeof body.notify !== 'boolean') || (body.expectedConversationId !== undefined && !validId(body.expectedConversationId))
       || (body.startIfOffline !== undefined && typeof body.startIfOffline !== 'boolean') || body.startIfOffline === true && body.notify === false
+      || body.transport !== undefined && (body.transport !== 'native' || body.notify === false || body.startIfOffline === true || !body.expectedConversationId)
       || (body.replyTo !== undefined && !validId(body.replyTo))) throw fail('대상 세션·requestKey·메시지 옵션을 확인하세요.');
     const waitMs = body.waitMs ?? 8000;
     if (!Number.isInteger(waitMs) || waitMs < 0 || waitMs > 10000) throw fail('waitMs는 0~10000입니다.');
@@ -315,7 +407,7 @@ export class SessionMessages {
     if (!target) throw fail('받는 세션을 찾을 수 없습니다.', 404);
     const message = sessionMessageText(body), notify = body.notify !== false;
     const signature = sha(JSON.stringify([body.sessionId, message, notify, body.replyTo || null, body.expectedConversationId || null,
-      ...(body.startIfOffline === true ? [{ startIfOffline: true }] : [])]));
+      ...(body.startIfOffline === true ? [{ startIfOffline: true }] : []), ...(body.transport ? [body.transport] : [])]));
     const old = this.records.find(r => r.sourceId === sourceId && r.requestKey === body.requestKey)
       || this.archiveRead(() => this.archive.byKey(sourceId, body.requestKey));
     if (old) {
@@ -343,15 +435,19 @@ export class SessionMessages {
     const liveContext = this.context(body.sessionId);
     const context = liveContext ? { ...liveContext } : liveContext;
     const needsStart = notify && !context?.entry && body.startIfOffline === true;
+    if (body.transport === 'native' && (target.aiToolId !== 'codex' || !context?.entry?.poolRouted)) throw fail('Native handoffs require an active routed Codex session.', 409);
     if (notify && (!['codex', 'claude'].includes(target.aiToolId) || !context?.entry && !needsStart || context?.entry?.ssh || target.sshHostId)) throw fail('자동 알림은 로컬 Codex·Claude에 지원합니다. 비활성 대상은 startIfOffline:true로 시작하거나 notify:false로 저장하세요.', 409);
     if (needsStart && !this.start) throw fail('비활성 세션 시작 기능을 사용할 수 없습니다.', 503);
     if (body.expectedConversationId && context?.conversationId !== body.expectedConversationId) throw fail('받는 대화가 변경되었습니다. 다시 조회하세요.', 409);
     const record = { messageId: randomUUID(), sequence: ++this.sequence, requestKey: body.requestKey, sourceId, sourceName: source.name || sourceId,
       targetId: body.sessionId, targetName: target.name || body.sessionId, message, sha256: sha(message), signature, notify,
       ...(body.startIfOffline === true ? { startIfOffline: true } : {}),
+      ...(body.transport ? { transport: body.transport } : {}),
       ...(needsStart ? { activation: { status: 'pending' } } : {}),
       ...(body.replyTo ? { replyTo: body.replyTo } : {}), createdAt: this.now(), readAt: null,
       ...(notify ? { pinConversationId: context?.conversationId ?? null, pinStartedAt: Number.isFinite(context?.entry?.startedAt) ? context.entry.startedAt : null, pinProvider: target.aiToolId } : {}),
+      // Fixed at creation: a retry must type the identical notification.
+      ...(notify && message.length <= ATTACHED_BODY_MAX_CHARS ? { bodyDelivery: 'attached' } : {}),
       delivery: { status: notify ? 'queued' : 'inbox' } };
     record.notificationKey = 'text_' + record.messageId.replace(/-/g, '');
     this.records.push(record);
@@ -362,7 +458,7 @@ export class SessionMessages {
     if (needsStart) await this.dispatch(record, waitMs, true);
     const earlier = this.records.some(r => r !== record && r.targetId === record.targetId && r.notify && pendingNotification(r.delivery?.status));
     if (!earlier) await this.dispatch(record, Math.max(0, Math.floor(deadline - performance.now())));
-    return this.view(record);
+    return { ...await this.view(record), hint: WAIT_HINT };
   }
   async receive(agentId, body) {
     if (Object.keys(body).some(k => !['messageId', 'direction', 'unreadOnly', 'after', 'limit', 'markRead', 'includeBase64'].includes(k))
@@ -390,6 +486,8 @@ export class SessionMessages {
       direction: outgoing ? 'outbox' : 'inbox',
       // Reading the durable inbox must finish even while a terminal receipt is pending.
       messages: await Promise.all(records.map(r => this.view(r, { content: true, includeBase64: body.includeBase64 === true, refreshReceipt: outgoing }))),
-      nextAfter: records.at(-1)?.sequence ?? body.after ?? 0, hasMore: candidates.length > records.length }));
+      nextAfter: records.at(-1)?.sequence ?? body.after ?? 0, hasMore: candidates.length > records.length,
+      // An empty scan is where a waiting session would otherwise start to loop.
+      ...(!outgoing && !body.messageId && !records.length ? { hint: EMPTY_INBOX_HINT } : {}) }));
   }
 }

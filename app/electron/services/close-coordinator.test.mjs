@@ -17,14 +17,13 @@ describe("CloseCoordinator", () => {
     expect(onComplete).toHaveBeenCalledWith("install-update", "renderer");
   });
 
-  it("supports a validated local installer close action", () => {
-    const onComplete = vi.fn();
-    const coordinator = new CloseCoordinator({ onRequest: vi.fn(), onComplete });
+  it("rejects close actions outside the supported set", () => {
+    const onRequest = vi.fn();
+    const coordinator = new CloseCoordinator({ onRequest, onComplete: vi.fn() });
 
-    coordinator.request("install-local-update");
-    coordinator.confirm();
-
-    expect(onComplete).toHaveBeenCalledWith("install-local-update", "renderer");
+    expect(() => coordinator.request("install-local-update")).toThrow("Unsupported close action");
+    expect(onRequest).not.toHaveBeenCalled();
+    expect(coordinator.isPending()).toBe(false);
   });
 
   it("upgrades a pending quit to the safer higher-priority action", () => {

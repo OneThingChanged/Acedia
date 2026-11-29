@@ -18,7 +18,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-clear-cli-'));
 const home = path.join(root, 'cli'); fs.mkdirSync(home);
 fs.writeFileSync(path.join(home, 'config.toml'), `[projects.${JSON.stringify(root)}]\ntrust_level="trusted"\n`);
 const calls = [];
-const pool = new AccountPool(path.join(root, 'pool'), { port: 0,
+const pool = new AccountPool(path.join(root, 'pool'), { legacyModelProxy: true, port: 0,
   safeStorage: { isEncryptionAvailable: () => true, encryptString: s => Buffer.from(s), decryptString: b => b.toString() },
   fetchImpl: async (url, options) => {
     if (url.includes('/models')) return new Response('{"models":[]}', { headers: { 'content-type': 'application/json' } });

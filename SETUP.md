@@ -1,6 +1,7 @@
-# MultiAgent — 개발 및 빌드 설정
+# Acedia — 개발 및 빌드 설정
 
-MultiAgent 데스크톱 앱은 Electron 단일 런타임을 사용합니다.
+Acedia(이전 이름 MultiAgent) 데스크톱 앱은 Electron 단일 런타임을 사용합니다.
+아래 명령의 경로는 저장소 루트 기준입니다.
 
 ## 1. 사전 설치
 
@@ -13,13 +14,16 @@ MultiAgent 데스크톱 앱은 Electron 단일 런타임을 사용합니다.
 실행할 AI CLI(`codex`, `claude` 등)는 각각 PATH에서 찾을 수 있어야 합니다.
 CLI가 없어도 앱은 실행되지만 해당 에이전트 세션은 시작할 수 없습니다.
 
-배포용 `MultiAgent-Setup-<version>-x64.exe`에는 Electron 런타임이 포함되므로,
+Git은 PATH에 없어도 됩니다. 앱과 테스트는 `ACEDIA_GIT_EXECUTABLE`, PATH,
+Windows 기본 설치 폴더, 저장소의 `.build-tools/mingit` 순서로 Git을 찾습니다.
+
+배포용 `Acedia-Setup-<version>-x64.exe`에는 Electron 런타임이 포함되므로,
 일반 사용자는 Node.js나 개발 도구를 설치할 필요가 없습니다.
 
 ## 2. 의존성 설치
 
 ```powershell
-cd "K:\AI\MultiAgent\app"
+cd app
 npm install
 ```
 
@@ -74,11 +78,13 @@ npm run electron:dist:all
 | 패키징 중 APK 검증 실패 | APK 경로, package name, 버전, 인증서 SHA-256 확인 |
 | 에이전트가 시작되지 않음 | PowerShell에서 `codex --version` 또는 `claude --version` 확인 |
 | 패키징 앱과 개발 앱 상태가 다름 | `npm run electron:packaged-smoke`와 lifecycle smoke 실행 |
+| 테스트가 `git failed (launch)`로 실패 | Git 설치 또는 `.build-tools/mingit` 존재 여부 확인 |
+| 테스트가 시간 초과로 실패 | 빌드 등 무거운 작업과 동시에 실행했는지 확인하고 해당 파일만 다시 실행 |
 
 ## 6. 주요 폴더
 
 ```text
-MultiAgent/
+Acedia/
 ├─ app/
 │  ├─ assets/           # Electron 패키징 자산
 │  ├─ electron/         # 메인 프로세스, preload, 서비스, IPC

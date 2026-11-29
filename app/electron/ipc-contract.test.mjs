@@ -208,8 +208,6 @@ describe("Electron IPC contract", () => {
     expect(contract.INVOKE_COMMANDS).toContain("complete_session_registry_change");
     expect(contract.DELIVERED_EVENTS).toContain("remote:session-registry-change");
     expect(contract.INVOKE_COMMANDS).toContain("open_store_product");
-    expect(contract.INVOKE_COMMANDS).toContain("check_for_developer_update");
-    expect(contract.INVOKE_COMMANDS).toContain("install_developer_update");
     expect(contract.INVOKE_COMMANDS).toContain("document_browser_list");
     expect(contract.INVOKE_COMMANDS).toContain("document_browser_attach");
     expect(contract.INVOKE_COMMANDS).toContain("document_browser_hub_close");
@@ -221,13 +219,15 @@ describe("Electron IPC contract", () => {
     expect(contract.DELIVERED_EVENTS).toContain("document-browser:show-tab");
   });
 
-  it("validates the developer update output directory", () => {
-    expect(contract.assertInvokeRequest("set_developer_update_directory", {
-      directory: "K:\\AI\\MultiAgent\\app\\electron-dist",
-    })).toMatchObject({ directory: "K:\\AI\\MultiAgent\\app\\electron-dist" });
-    expect(() => contract.assertInvokeRequest("set_developer_update_directory", {
-      directory: "",
-    })).toThrow("developer update directory");
+  it("does not expose the retired local installer commands", () => {
+    for (const command of [
+      "get_developer_update_settings",
+      "set_developer_update_directory",
+      "check_for_developer_update",
+      "install_developer_update",
+    ]) {
+      expect(contract.INVOKE_COMMANDS).not.toContain(command);
+    }
   });
 
   it("exposes a dedicated Store product command without broadening URL schemes", () => {

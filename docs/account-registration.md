@@ -109,9 +109,13 @@ Default 저장 실패 시 기존 선택 유지, 기존 세션 및 다른 실행 
 실계정 OAuth와 모델 요청, 설치본 배포는 이 검증에 포함하지 않는다.
 
 검증 명령은 `app/`에서 `npm test`, `npm run build`,
-`npm run electron:account-onboarding-smoke`와
-`node scripts/electron-codex-accounts-smoke.mjs`이다. 삭제 회귀 검사는
+`npm run electron:account-onboarding-smoke`이다. 새 세션의 계정 선택은
+`npm run electron:new-session-smoke`, 세션 속성의 계정 변경은
+`npm run electron:properties-smoke`가 확인한다. 에이전트 탭 구성, 도구별 계정 패널 분리,
+Qwen 리전 표시와 기본 계정의 저장·탭 전환 후 유지는
+`npm run electron:settings-search-smoke`의 `AGENT_TOOL_TABS_AND_DEFAULT_ACCOUNT_UI_OK` 단계가 확인한다. 삭제 회귀 검사는
 `npm run electron:workspace-layout-smoke`, `npm run electron:bridge-smoke`에도 포함한다.
+등록되지 않은 채 낡아 실패하던 `electron-codex-accounts-smoke.mjs`는 2026-11-28에 제거했다.
 
 계정별 실행·대화 복원 경계는 [Codex 계정](codex-accounts.md),
 [Claude 계정](claude-accounts.md)에 정리한다.

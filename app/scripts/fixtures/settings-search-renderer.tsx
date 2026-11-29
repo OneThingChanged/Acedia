@@ -65,7 +65,6 @@ window.multiAgentElectron = {
     ];
     if (command === "qwen_region_get") return { available: true, region: "international", regions: [{ id: "international", label: "International" }] };
     if (command === "conversation_storage_get") return { path: "C:/fixture/storage", custom: false, available: true, conversations: 0, blocks: 0, artifacts: 0, bytes: 0 };
-    if (command === "get_developer_update_settings") return { directory: null, source: "none" };
     if (command === "remote_config_get") return structuredClone(window.fixtureRemoteConfig);
     if (command === "remote_config_set") { window.fixtureRemoteConfig = structuredClone(args.config); return structuredClone(window.fixtureRemoteConfig); }
     if (command === "start_tunnel") return { running: true, publicUrl: "https://fixture.trycloudflare.com" };
@@ -94,7 +93,7 @@ function Harness() {
       desktopPetEnabled={false} desktopPetAvailable={true} onDesktopPetEnabledChange={() => {}} onResetDesktopPetPosition={() => {}}
       commandShortcuts={defaultCommandShortcuts()} onCommandShortcutsChange={() => { window.fixtureMutation = true; }}
       disabledTools={disabled} onToggleTool={() => { window.fixtureMutation = true; }}
-      showUsageBar onShowUsageBarChange={() => {}} buildVariant={variant} updateProvider="local-developer" onClose={() => setOpen(false)} />}
+      showUsageBar onShowUsageBarChange={() => {}} buildVariant={variant} updateProvider={variant === "store" ? "microsoft-store" : "github"} onClose={() => setOpen(false)} />}
   </AppLanguageProvider>;
 }
 createRoot(document.getElementById("root")!).render(<React.StrictMode><Harness /></React.StrictMode>);

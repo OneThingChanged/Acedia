@@ -7,7 +7,8 @@ tags:
   - signing
   - updater
 status: stable
-stale_after: 2026-10-31
+last_updated: 2026-11-28
+stale_after: 2027-02-28
 sources:
   - id: desktop-manifest
     resource: ../app/package.json
@@ -33,32 +34,36 @@ sources:
   - id: runtime-variant
     resource: ../app/electron/runtime-variant.cjs
     title: "Runtime update-provider separation"
-  - id: local-developer-updater
-    resource: ../app/electron/services/local-developer-update.mjs
-    title: "Standard local developer updater"
+  - id: exe-updater
+    resource: ../app/electron/services/github-exe-update.mjs
+    title: "Standard EXE manifest and download verification"
 ---
 
 # Release playbook
 
-> 2026-09-10 채널 변경: Standard는 GitHub에서 업데이트하는 공개 EXE 채널이다.
-> Store와 설치·업데이트를 분리하며 [사용자 데이터는 공유](shared-user-data.md)한다. 아래의 과거 개발자 전용/Store 단독 공개 정책보다
-> [EXE와 Store 배포 채널](exe-release-workflow.md)의 현재 절차를 우선한다.
+This playbook defines the invariants that every release must keep. Step-by-step
+procedures live with their channel:
 
+* Standard EXE on GitHub: [EXE and Store channels](exe-release-workflow.md).
+* Microsoft Store: [Store release workflow](store-release-workflow.md) and
+  [Store release automation](store-release-automation.md).
+* Build mechanics without publication: [Development and build](development-and-build.md).
 
-This playbook defines release invariants. Build mechanics that do not involve
-publication belong in [Development and build](development-and-build.md).
+The Standard channel changed on 2026-09-10 from an owner-only local build to the
+public GitHub EXE channel. Sections of older records that describe a local
+developer updater or a Store-only public channel are history, not procedure.
 
 ## Artifact model
 
-A complete versioned build contains:
+| Channel | Artifacts | Updates through |
+| --- | --- | --- |
+| Standard EXE | `Acedia-Setup-X.Y.Z.R-x64.exe`, its `.blockmap`, `latest-exe.json` | Public GitHub Release of `OneThingChanged/Acedia` |
+| Company | `AcediaCompany-Setup-X.Y.Z.R-x64.exe`, blockmap, `latest-company.yml` | Electron Updater on its private GitHub channel |
+| Microsoft Store | x64 MSIX signed by Microsoft after certification | Microsoft Store |
+| Android | Signed APK plus non-secret verification metadata | Bundled in the Standard installer and served by Remote |
 
-* Standard Windows x64 NSIS installer for the local developer output channel;
-* Company Windows x64 NSIS installer, blockmap, and its updater manifest;
-* signed Android APK plus non-secret verification metadata for Standard; and
-* after Partner Center enrollment, a separately certified Store x64 MSIX whose
-  acquisition and updates are managed by Microsoft Store.[^desktop-manifest][^standard-config][^company-config][^store-config]
-
-Portable executables are intentionally excluded.
+Portable executables are intentionally excluded. The Standard installer and its
+`latest-exe.json` must come from the same build.[^desktop-manifest][^standard-config][^company-config][^store-config]
 
 ## Secrets and signing
 
@@ -66,150 +71,130 @@ Android keystores and passwords live outside Git. Public certificate
 fingerprints and artifact hashes may be published; private keys and
 credential-bearing `.env` files may not.
 
-The current Windows pipeline does not configure a trusted Authenticode
-certificate. Electron Updater verifies each installer against the SHA-512 value
-in its YAML manifest, but Windows may still show an unknown-publisher warning.
-Do not describe a Windows artifact as code-signed unless
-`Get-AuthenticodeSignature` independently reports `Valid`.
+The Windows pipeline does not configure a trusted Authenticode certificate. The
+Standard updater verifies the installer's file name, version, size and SHA-256
+against `latest-exe.json`; Company's Electron Updater verifies the SHA-512 in its
+YAML manifest. Neither replaces code signing, and Windows may still show an
+unknown-publisher warning. Do not describe a Windows artifact as code-signed
+unless `Get-AuthenticodeSignature` independently reports `Valid`.[^exe-updater]
 
-That limitation applies to the direct NSIS channels. The Store upload MSIX is
-intentionally unsigned and receives Microsoft's signature after certification.
-Never publish or upload the locally signed development MSIX.
+The Store upload MSIX is intentionally unsigned and receives Microsoft's
+signature after certification. Never publish or upload the locally signed
+development MSIX.
 
-The Standard desktop build verifies the Android package name, version,
-architectures, APK hash, and certificate fingerprint before copying it into the
-release staging directory. Verification failure stops the build.[^standard-builder]
+The Standard desktop build verifies the Android package name, architectures,
+APK hash, and certificate fingerprint before copying the APK into the release
+staging directory. Verification failure stops the build. A `--desktop-only`
+build reuses an already verified APK and records its version as
+`bundledMobileVersion` in the manifest.[^standard-builder][^mobile-builder]
 
 ## Release request scope
 
-In this project, a request to **deploy live** means the Git repository and
+A request to **deploy live** ("라이브 배포") means the Git repository and the
 GitHub Release channel only. It does not authorize a Store MSIX build,
 verification, Partner Center upload, or certification submission. Microsoft
 Store delivery starts only after a separate, explicit Store deployment request.
+When both are requested, each channel is verified and executed independently.
 
-Product versions use four parts, `X.Y.Z.R`. Minor fixes and improvements increment
-only `R`, once per Git commit containing the change. Include the version update
-in that same commit; rebuilding or verifying it does not increment the version.
-The first such revision is `1.7.3.1`. npm compatibility versions retain `X.Y.Z`;
-desktop product metadata, installer names, and Android versionName retain all
-four parts. Increment Android versionCode when producing the revised APK.
+Product versions use four parts, `X.Y.Z.R`. Small fixes and improvements
+increment only `R`, once per Git commit containing the change, and the version
+update belongs in that same commit. Rebuilding or re-verifying a commit does not
+increment the version. npm compatibility versions keep `X.Y.Z`; desktop product
+metadata, installer names, and Android `versionName` keep all four parts.
+Increment Android `versionCode` whenever a new APK is produced.
 
-Standard's local updater compares all four parts. Company GitHub updater metadata
-still uses three-part semver, and the current Store validator requires revision
-zero. A local revision does not authorize publication to either channel; resolve
-their version constraints separately when that channel's deployment is requested.
+Channel constraints differ. The Standard EXE updater compares all four parts.
+Company's updater metadata uses three-part semver. Store versions must end in
+`.0` and be higher than the version already in Partner Center, so a Store
+release is promoted to the next `X.Y.Z.0`. A fourth-digit revision alone never
+authorizes a Company or Store publication.
 
-The source repository is private. Standard is an owner-only developer build
-updated from a configured local output directory. Company retains its private
-GitHub updater. Microsoft Store is the only public acquisition and update
-channel. The public product site and Q&A live in the separate public
-`MultiagentSite` repository.[^runtime-variant][^local-developer-updater]
+## Standard EXE release
 
-## Final Standard GitHub transition release (`1.7.2.0`)
+Follow [EXE and Store channels](exe-release-workflow.md). The invariants are:
 
-`1.7.2.0` is the last Standard build published to GitHub. Existing Standard
-installs use their former GitHub updater once to acquire this version. Starting
-with `1.7.2.0`, Settings uses the configured local `app/electron-dist/` folder
-for later Standard updates. Do not publish a newer Standard `latest.yml` after
-this transition unless the release policy is explicitly changed.
-
-For this final transition release:
-
-1. Choose one stable four-part `X.Y.Z.0` product version and synchronize the
-   desktop/mobile version fields and public release metadata. npm and Electron
-   Updater use the derived `X.Y.Z` compatibility value, while the app UI,
-   installer filename, GitHub tag, Android `versionName`, and MSIX use the exact
-   four-part value. The Standard builder rejects a signed APK whose
-   `versionName` differs from the product version.
-2. Run source checks:
+1. Update the version and run the source checks from `app/`:
 
    ```powershell
-   cd "K:\AI\MultiAgent\app"
    npm test
    npm run build
    npm run electron:smoke
    ```
 
-3. Build and verify the signed Android APK from `mobile/`; confirm its package,
-   version, architectures, hash, and certificate before desktop packaging. The
-   APK builder synchronizes the ignored native Gradle version fields from the
-   tracked `mobile/app.json` release metadata before compiling.[^mobile-builder]
-4. Build the GitHub release artifacts. This command builds the Standard channel;
-   Company remains available through its existing explicit build command:
-
-   ```powershell
-   cd "K:\AI\MultiAgent\app"
-   npm run release:build:github
-   npm run electron:dist:company
-   ```
-
-5. Run packaged verification:
+2. Build with `npm run release:build:github -- --desktop-only`, or without the
+   option when a new signed APK ships in the same release.
+3. Run the packaged checks and record the Windows signature status explicitly:
 
    ```powershell
    npm run electron:packaged-smoke
-   npm run electron:company-packaged-smoke
    npm run electron:packaged-lifecycle-smoke
-   npm run electron:company-packaged-lifecycle-smoke
+   Get-AuthenticodeSignature .\electron-dist\Acedia-Setup-X.Y.Z.R-x64.exe
    ```
 
-   Record Windows signature status explicitly:
+4. Commit and push the source, create the `vX.Y.Z.R` release as a draft, upload
+   the installer, blockmap and `latest-exe.json`, verify them, then publish it
+   as a stable release. Reject stale files from another version before upload.
+5. Download the published assets through their public URLs and verify hashes,
+   the manifest, the installer version, and update detection from an earlier
+   installed version.
 
-   ```powershell
-   Get-AuthenticodeSignature .\electron-dist\MultiAgent-Setup-X.Y.Z-x64.exe
-   Get-AuthenticodeSignature .\electron-dist\company\MultiAgentCompany-Setup-X.Y.Z-x64.exe
-   ```
+Publishing a release does not install it anywhere. Updating the user's own
+installation and confirming retained data are separate checks.
 
-6. Inspect `app/electron-dist/` and the Company/mobile subdirectories. Reject
-   stale files from another version before uploading.
-7. Commit the source/version change, create tag `v1.7.2.0`, push the branch and
-   tag, then publish the GitHub release as Latest with the complete artifact set.
-8. Download the published artifacts through their public URLs and verify hashes,
-   signatures, manifests, installer version, updater visibility, and APK download.
+## Company release
 
-## Microsoft Store release procedure
+Company keeps its explicit build and packaged checks:
+
+```powershell
+npm run electron:dist:company
+npm run electron:company-packaged-smoke
+npm run electron:company-packaged-lifecycle-smoke
+Get-AuthenticodeSignature .\electron-dist\company\AcediaCompany-Setup-X.Y.Z.R-x64.exe
+```
+
+It rejects external Remote and tunnel operations and never contains the APK.
+A Standard or Store request does not publish Company artifacts.
+
+## Microsoft Store release
 
 The Store channel is built and submitted separately from GitHub releases. A
-Store release never produces or consumes GitHub updater manifests. Detailed
-Partner Center fields, `runFullTrust` text, upload recovery, and certification
+Store release never produces or consumes GitHub updater manifests, APKs or
+GitHub releases. Partner Center fields, `runFullTrust` text and certification
 follow-up are in the [Microsoft Store release guide](microsoft-store-release-guide.md).
 
-The `1.7.0.0` baseline is higher than the already published `1.6.26.0` package.
-For subsequent Store updates, use the exact four-part product version chosen
-for the corresponding developer build even when no newer Standard GitHub
-release is created.
-
-1. Confirm that the corresponding product version is higher than the package
-   already in Partner Center, then retain that exact four-part version.
-2. Build and verify the production MSIX:
-
-   ```powershell
-   cd "K:\AI\MultiAgent\app"
-   npm run release:build:store
-   npm run release:verify:store
-   ```
-
-3. Run WACK against the generated production package and retain its report.
-4. Start a Partner Center update submission, upload only the verified MSIX, and
-   submit it for certification.
-5. After publication, install or update through Microsoft Store and verify the
-   version, retained data, terminal/browser/Remote behavior, and that the
-   GitHub updater was never invoked.
+1. Start with `node app/scripts/release-store.mjs doctor --online` to confirm
+   credentials, tools and the current submission. Do not cancel or overwrite a
+   submission that is in certification.
+2. Run `npm run release:store -- deploy --notes <JSON> --background` from `app/`
+   with Korean and English release notes. The runner preserves the working tree,
+   builds from its own isolated source commit, and promotes the version to
+   `X.Y.Z.0`.
+3. The runner builds and verifies the production MSIX, runs the packaged smokes
+   and WACK, uploads only the verified package, and submits it. A missing
+   credential, a failed check or an uncertain submission result stops the run
+   before submission.
+4. Report accepted, in certification, published and installation-verified as
+   different states. An API status of `Published` does not prove that a Store
+   installation or update works; verify the version, retained data, and
+   terminal, browser and Remote behavior from a Store install.
 
 ## Updater rules
 
-Standard, Company, and Store update providers must never cross. Standard uses
-`local-developer`: it scans only the user-selected output directory for an
-exact four-part x64 NSIS filename and never accepts an installer path supplied
-by the renderer. Company continues to use Electron Updater and its private
-GitHub YAML/blockmap channel. The final Standard transition manifest and future
-Company manifests use derived three-part semver (`1.7.2` for product
-`1.7.2.0`) because Electron Updater rejects four-part versions. User-facing
-product versions remain four-part.[^runtime-variant][^local-developer-updater]
+Standard, Company, and Store update providers must never cross.[^runtime-variant]
 
-The Store variant disables Electron Updater and delegates acquisition and
-updates to Microsoft Store. It uses a separate data identity and must be built
-from the exact Partner Center identity file. Its settings page opens the Store
-product page for manual checks while Windows continues to manage delivery.[^store-builder]
+* Standard reads `latest-exe.json` from stable releases of the official
+  repository only. Draft and prerelease entries, and releases without an EXE
+  manifest, are never selected. A file name, version, size, SHA-256 or tag URL
+  mismatch blocks installation.[^exe-updater]
+* Company continues to use Electron Updater with its private YAML and blockmap
+  channel and derived three-part semver.
+* Store disables Electron Updater and delegates acquisition and updates to
+  Microsoft Store. It must be built from the exact Partner Center identity file,
+  and its settings page only opens the Store product page.[^store-builder]
+
+EXE and Store installations keep separate install identities and update paths
+but share one user profile, so only one of them runs at a time. See
+[Shared user data](shared-user-data.md).
 
 Do not publish a manifest before its binary exists at the referenced URL. Do
 not mark a partial release Latest. A release is complete only after installation
@@ -223,4 +208,4 @@ and update paths have been checked from published assets, not just local output.
 [^standard-builder]: Standard build and APK verification
 [^mobile-builder]: Signed Android build
 [^runtime-variant]: Runtime update-provider separation
-[^local-developer-updater]: Standard local developer updater
+[^exe-updater]: Standard EXE manifest and download verification

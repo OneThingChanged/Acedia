@@ -1,5 +1,6 @@
 export type RuntimeCommand =
   | "open_project_board" | "project_board_snapshot" | "project_board_delegated_wait" | "project_board_transfer_detail" | "project_board_ack" | "project_board_ack_results" | "project_board_preferences" | "project_board_open_session" | "project_board_session_action" | "project_board_manage_session" | "project_board_manage_project"
+  | "project_board_question" | "project_board_retry_transfer"
   | "app_startup_get" | "app_startup_set"
   | "collector_status" | "collector_enroll" | "collector_accounts" | "collector_configure" | "collector_flush" | "collector_sources" | "collector_pause"
   | "accounts_removed" | "codex_accounts_rename" | "claude_accounts_rename" | "codex_accounts_remove" | "claude_accounts_remove"
@@ -49,6 +50,7 @@ export type RuntimeCommand =
   | "git_unstage" | "git_discard" | "git_commit"
   | "git_branches" | "git_checkout" | "git_diff_tool" | "git_file_history"
   | "git_log" | "git_commit_files" | "git_commit_diff"
+  | "git_create_session_worktree"
   | "resource_usage"
   | "set_titlebar_overlay"
   | "list_ports" | "kill_port_process"
@@ -81,9 +83,7 @@ export type RuntimeCommand =
   | "ssh_password_clear" | "ssh_password_has" | "ssh_test"
   | "get_ssh_public_key" | "generate_ssh_key" | "check_for_update"
   | "startup_update_check" | "startup_update_dismiss"
-  | "download_and_install_update" | "get_developer_update_settings"
-  | "set_developer_update_directory" | "check_for_developer_update"
-  | "install_developer_update" | "storage_snapshot_get"
+  | "download_and_install_update" | "storage_snapshot_get"
   | "persist_storage_snapshot"
   | "reopen_state_get" | "reopen_state_clear" | "relaunch";
 
@@ -397,32 +397,6 @@ export type GitChangesResult = {
 export type RuntimeCommandContract = {
   save_pasted_text: { args: { text: string }; result: string };
   open_store_product: { args: Record<string, never>; result: null };
-  get_developer_update_settings: {
-    args: Record<string, never>;
-    result: { directory: string | null; source: "configured" | "environment" | "none" };
-  };
-  set_developer_update_directory: {
-    args: { directory: string };
-    result: { directory: string | null; source: "configured" | "environment" | "none" };
-  };
-  check_for_developer_update: {
-    args: Record<string, never>;
-    result: {
-      directory: string | null;
-      source: "configured" | "environment" | "none";
-      currentVersion: string;
-      update: {
-        version: string;
-        path: string;
-        size: number;
-        modifiedAt: string;
-      } | null;
-    };
-  };
-  install_developer_update: {
-    args: Record<string, never>;
-    result: { version: string };
-  };
   spawn_pty: { args: SpawnTerminalArgs; result: SpawnTerminalResult };
   complete_remote_session_create: {
     args: {
@@ -698,6 +672,7 @@ export type RuntimeCommandContract = {
     args: { folder: string; hash: string };
     result: GitCommitDetail;
   };
+  git_create_session_worktree: { args: { projectId: string; sessionId: string }; result: { folder: string; branch: string } };
   git_commit_diff: {
     args: { folder: string; hash: string; relativePath: string };
     result: { diff: ChatDiffLine[] };

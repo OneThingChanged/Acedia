@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { saveTerminalInputReference } from './pasted-text.mjs';
 
 const supported = new Set(['codex', 'claude']);
 const validId = value => typeof value === 'string' && value.length > 0 && value.length <= 256 && !/[\x00-\x1f]/.test(value);
@@ -124,10 +125,12 @@ export class SessionRecovery {
     if (this.inflight || this.closing() || this.data?.decision !== 'accepted') return;
     this.inflight = true;
     try {
-      const waiting = this.data.sessions.filter(r => r.state === 'waiting-ready'), offset = (this.cursor || 0) % Math.max(1, waiting.length);
+      const checkpoint = this.data;
+      const waiting = checkpoint.sessions.filter(r => r.state === 'waiting-ready'), offset = (this.cursor || 0) % Math.max(1, waiting.length);
       const batch = Array.from({ length: Math.min(4, waiting.length) }, (_, i) => waiting[(offset + i) % waiting.length]);
       this.cursor = offset + batch.length;
       for (const row of batch) {
+        if (this.data !== checkpoint) return;
         const current = this.context(row.id), entry = this.generations.get(row.id);
         const valid = () => !this.closing() && this.context(row.id)?.entry === entry
           && (row.fresh ? !entry.resumeContext : this.context(row.id)?.conversationId === row.sessionId) && this.configurationMatches(row);
@@ -135,7 +138,12 @@ export class SessionRecovery {
         if (entry.firstMessageInput || entry.firstMessageSubmitted) { this.update(row, 'skipped', 'input-already-provided'); continue; }
         let ready;
         try { ready = await this.readiness(row.id); }
-        catch { if (this.now() >= row.deadline) this.update(row, 'needs-attention', 'startup-check-unavailable'); continue; }
+        catch {
+          if (this.data !== checkpoint) return;
+          if (this.now() >= row.deadline) this.update(row, 'needs-attention', 'startup-check-unavailable');
+          continue;
+        }
+        if (this.data !== checkpoint) return;
         if (!valid()) { this.update(row, 'needs-attention', 'runtime-or-conversation-changed'); continue; }
         if (ready.phase === 'question') { this.update(row, 'needs-attention', 'question-or-login-pending'); continue; }
         if (ready.phase === 'working') { this.update(row, 'already-working'); continue; }
@@ -145,14 +153,30 @@ export class SessionRecovery {
         }
         if (row.mode !== 'working') { this.update(row, 'restored'); continue; }
         const inputAt = entry.lastInputAt;
-        const canSubmit = () => valid() && !entry.firstMessageInput && !entry.firstMessageSubmitted && entry.lastInputAt === inputAt;
+        const canSubmit = () => this.data === checkpoint && valid() && !entry.firstMessageInput
+          && !entry.firstMessageSubmitted && entry.lastInputAt === inputAt;
+        let reference;
+        try {
+          const directory = path.join(path.dirname(this.file), 'session-input-files');
+          ({ reference } = await saveTerminalInputReference(directory, RECOVERY_CONTINUATION));
+        } catch {
+          if (this.data !== checkpoint) return;
+          this.update(row, 'needs-attention', 'continuation-file-unavailable');
+          continue;
+        }
+        if (this.data !== checkpoint) return;
+        if (!canSubmit()) { this.update(row, 'needs-attention', 'continuation-not-sent'); continue; }
         // Durable intent precedes the irreversible paste. No retry after an
         // uncertain write, process replacement, user draft or restart.
         this.update(row, 'uncertain', 'continuation-submission-started');
         try {
-          const sent = await this.submit(row.id, entry, RECOVERY_CONTINUATION, canSubmit);
+          const sent = await this.submit(row.id, entry, `Acedia recovery. ${reference}`, canSubmit);
+          if (this.data !== checkpoint) return;
           this.update(row, sent ? 'continued' : 'needs-attention', sent ? null : 'continuation-not-sent');
-        } catch { this.update(row, 'uncertain', 'continuation-outcome-unknown'); }
+        } catch {
+          if (this.data !== checkpoint) return;
+          this.update(row, 'uncertain', 'continuation-outcome-unknown');
+        }
       }
     } finally { this.inflight = false; }
   }

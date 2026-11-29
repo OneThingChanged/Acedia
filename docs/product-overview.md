@@ -1,14 +1,18 @@
 ---
 type: Product Overview
-title: MultiAgent product overview
+title: Acedia product overview
 description: "Product goals, production runtime, major capabilities, and supported variants."
 tags:
   - overview
   - electron
   - product
 status: stable
-stale_after: 2026-11-30
+last_updated: 2026-11-28
+stale_after: 2027-02-28
 sources:
+  - id: exe-updater
+    resource: ../app/electron/services/github-exe-update.mjs
+    title: "Standard EXE GitHub update manifest"
   - id: desktop-manifest
     resource: ../app/package.json
     title: "Desktop package manifest"
@@ -26,14 +30,9 @@ sources:
     title: "Android client manifest"
 ---
 
-# MultiAgent product overview
+# Acedia product overview
 
-> 2026-09-10 채널 변경: Standard는 GitHub에서 업데이트하는 공개 EXE 채널이다.
-> Store와 설치·업데이트를 분리하며 [사용자 데이터는 공유](shared-user-data.md)한다. 아래의 과거 개발자 전용/Store 단독 공개 정책보다
-> [EXE와 Store 배포 채널](exe-release-workflow.md)의 현재 절차를 우선한다.
-
-
-MultiAgent is an Electron desktop workspace for running several AI CLI sessions
+Acedia (formerly MultiAgent) is an Electron desktop workspace for running several AI CLI sessions
 as projects, Screens, tabs, and splits. The Electron main process owns PTYs and
 privileged OS services; the React renderer owns workspace interaction and uses
 an allowlisted preload bridge for privileged requests.[^electron-main][^renderer-entry]
@@ -71,27 +70,33 @@ constrained WebView; it does not embed the desktop runtime.[^mobile-manifest]
 
 * project folders, projects, sessions, Screens, tabs, and split layouts;
 * local and SSH terminal sessions with hook-derived activity state;
-* transcript-backed chat for Codex and Claude;
+* transcript-backed chat for Codex, Claude and Qwen;
 * project file tree, Git/submodule status, Markdown/image viewing, and isolated
   HTML preview;
 * always-on shared browser tabs controlled through a fixed MCP tool surface;
 * local token accounting plus provider account-limit snapshots;
 * loopback Dashboard, authenticated Remote access, and MiraControl integration;
-* a Standard developer installer updated from a chosen local output folder, a
-  Company installer on its private GitHub updater, and a separately signed
-  Android APK.
+* a public Standard EXE installer updated from GitHub Releases through a
+  four-part version manifest, a Company installer on its private GitHub updater,
+  a Microsoft Store MSIX, and a separately signed Android APK bundled with the
+  Standard installer.
 
 ## Product variants
 
 Standard enables the external Remote/tunnel path, packages a verified APK for
-download, and discovers newer x64 NSIS installers in a configured local output
-folder. Company uses a distinct application identity and private GitHub updater,
-retains the loopback Dashboard, rejects external Remote/tunnel operations, and
-excludes the APK. Store uses its own identity and Microsoft-managed updates.[^runtime-variant]
+download, and updates from the public `OneThingChanged/Acedia` GitHub Release
+channel by comparing all four version parts against `latest-exe.json`. Company
+uses a distinct application identity and private GitHub updater, retains the
+loopback Dashboard, rejects external Remote/tunnel operations, and excludes the
+APK. Store uses its own installation identity and Microsoft-managed updates.
+EXE and Store share one user profile and only one of them should run at a time;
+see [Shared user data](shared-user-data.md) and
+[EXE and Store channels](exe-release-workflow.md).[^runtime-variant][^exe-updater]
 
 Implementation boundaries are defined in [System architecture](system-architecture.md); exact
 interaction behavior belongs in [Workspace interactions](workspace-interactions.md).
 
+[^exe-updater]: Standard EXE GitHub update manifest
 [^desktop-manifest]: Desktop package manifest
 [^electron-main]: Electron main process
 [^renderer-entry]: React renderer entry

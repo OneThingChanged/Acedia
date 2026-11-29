@@ -65,6 +65,9 @@ npm 호환 버전은 세 자리로 유지한다. EXE 업데이트에는 별도 `
    유지하고 데스크톱과 APK 버전 일치만 요구하지 않는다. 실제 포함된 APK 버전은
    `latest-exe.json`의 `bundledMobileVersion`에 기록한다. 새 APK는 생성하지 않는다.
    데스크톱과 모바일을 함께 갱신할 때는 새 APK를 준비하고 옵션 없이 빌드한다.
+   `/acedia`와 같은 하위 경로에서 APK 다운로드를 제공하려면 서명된 Android APK
+   1.8.2.30 이상을 포함한다. `bundledMobileVersion`을 확인하고 해당 경로의
+   `/downloads/Acedia-Mobile.apk`가 로그인 후 200을 반환하는지 검사한다.
 3. packaged smoke와 lifecycle smoke, 설치 파일 버전 및 해시를 확인한다.
    Standard 빌드와 게시 스크립트는 NSIS 자체 CRC, 내부 압축 파일 전체, Windows의 실제
    설치 프로그램 시작을 추가로 검사한다. `/S /ACEDIA_VERIFY_INSTALLER`는 NSIS의

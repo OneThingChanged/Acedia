@@ -1,7 +1,9 @@
 import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { codexDeliveryDraftReady, deliveryComposerReady, deliveryEvidence, deliverySummary, SessionDeliveries } from './session-delivery.mjs';
 import { sessionMessageNotification } from './session-messages.mjs';
@@ -59,8 +61,14 @@ it('allows internal mailbox retry only after a definite not-sent result', async 
 });
 it('reports actual sent, received and identified new-turn stages; keeps the original Unicode/multiline message', async () => {
   const f = fixture();
-  expect(await f.send()).toMatchObject({ status: 'sent', sourceName: 'Main', targetName: 'UI', sentAt: 10000 });
-  expect(f.options.submit.mock.calls[0][2]).toContain(f.body.message);
+  const message = 'UI 초안 → 확인 🚀\r\n  다음 작업을 진행해 주세요.  \n';
+  const sent = await f.send({ message });
+  expect(sent).toMatchObject({ status: 'sent', sourceName: 'Main', targetName: 'UI', sentAt: 10000 });
+  const wire = f.options.submit.mock.calls[0][2];
+  expect(wire).toMatch(/^[\x20-\x7e]+$/);
+  expect(wire).toContain(`[Acedia handoff: ${sent.deliveryId}]`);
+  const file = fileURLToPath(wire.match(/file:\/\/\/\S+$/)[0]);
+  expect(fs.readFileSync(file)).toEqual(Buffer.from(`[Acedia handoff: ${sent.deliveryId}]\nFrom: Fixture / Main\n\n${message}`, 'utf8'));
   f.acknowledge(false);
   expect(f.service.list('caller')[0]).toMatchObject({ status: 'received', receivedAt: 10100 });
   f.acknowledge(true);
@@ -68,7 +76,27 @@ it('reports actual sent, received and identified new-turn stages; keeps the orig
   expect(f.updates.map(u => u.status)).toEqual(['sending', 'sent', 'received', 'started']);
   expect(f.service.list('target')[0].deliveryId).toBe(f.service.list('caller')[0].deliveryId);
   const stored = JSON.parse(fs.readFileSync(f.options.file, 'utf8'))[0];
-  expect(stored.summary).toBe('UI 초안 → 확인'); expect(stored.message).toBeUndefined();
+  expect(stored.summary).toBe('UI 초안 → 확인 🚀'); expect(stored.message).toBeUndefined();
+});
+it('does not submit or reserve a request when saving its UTF-8 file fails', async () => {
+  const f = fixture();
+  fs.writeFileSync(path.join(f.root, 'session-input-files'), 'file blocks the directory');
+  await expect(f.send()).rejects.toMatchObject({ message: 'Cannot save UTF-8 delivery file; nothing sent', statusCode: 503, nothingSent: true });
+  expect(f.options.submit).not.toHaveBeenCalled();
+  expect(f.service.list('caller')).toEqual([]);
+});
+it('does not send a saved reference if the user starts typing while the file is written', async () => {
+  const f = fixture();
+  const writeFile = fsPromises.writeFile;
+  const saving = vi.spyOn(fsPromises, 'writeFile').mockImplementationOnce(async (...args) => {
+    await writeFile(...args);
+    f.contexts.target.entry.lastInputAt++;
+  });
+  try {
+    await expect(f.send()).rejects.toMatchObject({ statusCode: 409, nothingSent: true });
+    expect(f.options.submit).not.toHaveBeenCalled();
+    expect(f.service.list('caller')).toEqual([]);
+  } finally { saving.mockRestore(); }
 });
 it('passes a verified cancelled turn to the native readiness check before sending a new instruction', async () => {
   const f = fixture();
@@ -85,14 +113,65 @@ it('uses the real project and sender in a one-line mailbox notification with a v
   const body = { ...f.body, message: sessionMessageNotification('22222222-2222-4222-8222-222222222222') };
   const result = await f.service.handle({ action: 'send', agentId: 'caller', body, mailboxNotification: true });
   const wire = f.options.submit.mock.calls[0][2];
-  expect(wire).toBe(`[Acedia handoff: ${result.deliveryId}] From: 한글 프로젝트 / 관리자 검증 | ${body.message}`);
+  expect(wire).toBe(`[Acedia handoff: ${result.deliveryId}] From: session caller | ${body.message}`);
   const evidence = deliveryEvidence(JSON.stringify({ type: 'response_item', timestamp: new Date(10100).toISOString(),
     payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: wire }] } }));
   f.service.observe('target', f.contexts.target.entry, { sessionId: 'conversation', deliveries: evidence.receipts });
   expect(f.service.list('target')[0]).toMatchObject({ status: 'received', notificationFrom: '한글 프로젝트 / 관리자 검증' });
 });
+it('confirms receipt from the prompt-submit hook of the exact live prompt, before the transcript proves the turn', async () => {
+  const f = fixture();
+  const body = { ...f.body, message: sessionMessageNotification('22222222-2222-4222-8222-222222222222', { attached: true }), waitMs: 5000 };
+  const pending = f.service.handle({ action: 'send', agentId: 'caller', body, mailboxNotification: true, until: 'received' });
+  await vi.waitFor(() => expect(f.options.submit).toHaveBeenCalled());
+  const wire = f.options.submit.mock.calls[0][2];
+  expect(wire).toMatch(/^[\x20-\x7e]+$/);
+  expect(f.service.watches('target')).toBe(true); expect(f.service.watches('caller')).toBe(false);
+  expect(f.service.hookReceipt('caller', wire)).toBeNull();
+  expect(f.service.hookReceipt('target', 'Please check ' + wire)).toBeNull();
+  expect(f.service.hookReceipt('target', wire, { conversationId: 'another-conversation' })).toBeNull();
+  expect(f.service.hookReceipt('target', wire.replace(/[0-9a-f]{12}\]/, '000000000000]'))).toBeNull();
+  expect(f.service.hookReceipt('target', wire, { at: 10200, conversationId: 'conversation' })).toMatchObject({ status: 'received', receivedAt: 10200, receivedVia: 'hook', requestKey: body.requestKey });
+  expect(await pending).toMatchObject({ status: 'received', receivedAt: 10200 });
+  f.acknowledge(true);
+  expect(f.service.list('caller')[0]).toMatchObject({ status: 'started', receivedAt: 10200, turnId: 'new-turn' });
+  expect(f.service.watches('target')).toBe(false);
+  expect(f.service.hookReceipt('target', wire)).toBeNull();
+  expect(f.updates.map(u => u.status)).toEqual(['sending', 'sent', 'received', 'started']);
+});
+it('keeps a hook receipt that arrives while the terminal submission is still settling', async () => {
+  const f = fixture(); let finish;
+  f.options.submit.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const body = { ...f.body, message: sessionMessageNotification('33333333-3333-4333-8333-333333333333'), waitMs: 5000 };
+  const pending = f.service.handle({ action: 'send', agentId: 'caller', body, mailboxNotification: true, until: 'received' });
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  expect(f.service.hookReceipt('target', f.options.submit.mock.calls[0][2], { at: 10300 }).status).toBe('received');
+  finish(true);
+  expect(await pending).toMatchObject({ status: 'received', receivedAt: 10300, sentAt: 10000 });
+  expect(f.updates.map(u => u.status)).toEqual(['sending', 'received', 'received']);
+});
 
-it('retains a bounded Unicode summary through restart without storing the full direct-handoff body', async () => {
+it('uses the native turn receipt independently of the terminal composer, and never pastes the handoff', async () => {
+  const f = fixture();
+  f.service.ready = vi.fn(() => false);
+  f.service.nativeReady = () => true;
+  f.service.nativeSubmit = vi.fn(async () => 'native-turn');
+  const body = { ...f.body, transport: 'native' };
+  const send = () => f.service.handle({ action: 'send', agentId: 'caller', body, mailboxNotification: true });
+  const receipt = await send();
+  expect(receipt).toMatchObject({ status: 'sent', nativeTurnId: 'native-turn' });
+  const message = f.service.nativeSubmit.mock.lastCall[1];
+  const evidence = { deliveryId: receipt.deliveryId, messageHash: createHash('sha256').update(message).digest('hex'), receivedAt: 10100, startedAt: 10100 };
+  f.service.observe('target', f.contexts.target.entry, { sessionId: 'conversation', deliveries: [{ ...evidence, turnId: 'unrelated' }] });
+  expect((await send()).status).toBe('received');
+  f.service.observe('target', f.contexts.target.entry, { sessionId: 'conversation', deliveries: [{ ...evidence, turnId: 'native-turn' }] });
+  expect(await send()).toMatchObject({ status: 'started', turnId: 'native-turn' });
+  expect(f.service.nativeSubmit).toHaveBeenCalledOnce();
+  expect(f.service.ready).not.toHaveBeenCalled();
+  expect(f.options.submit).not.toHaveBeenCalled();
+});
+
+it('retains a bounded Unicode summary through restart without copying the direct-handoff body into delivery history', async () => {
   const f = fixture(), message = '\n  수정 검증   결과입니다. 🚀\n상세 근거는 별도 문서를 확인하세요.';
   const first = await f.send({ message });
   expect(first.summary).toBe('수정 검증 결과입니다. 🚀');
@@ -209,7 +288,7 @@ it('identifies a missing transcript without reserving the request key or writing
 });
 it('rejects terminal controls, self-targets, oversized input and invalid delivery options', async () => {
   const f = fixture();
-  for (const body of [{ message: '\x1b[13u' }, { message: 'tab\tinput' }, { message: '가'.repeat(3000) }, { sessionId: 'caller' }, { requestKey: 123 }, { waitMs: 11000 }, { unexpected: true }, { expectedConversationId: '' }]) {
+  for (const body of [{ message: '\x1b[13u' }, { message: 'tab\tinput' }, { message: '\ud800' }, { message: '가'.repeat(3000) }, { sessionId: 'caller' }, { requestKey: 123 }, { waitMs: 11000 }, { unexpected: true }, { expectedConversationId: '' }]) {
     await expect(f.send(body)).rejects.toMatchObject({ statusCode: 400 });
   }
   expect(f.options.submit).not.toHaveBeenCalled();

@@ -7,7 +7,8 @@ tags:
   - monitoring
   - loopback
 status: stable
-stale_after: 2026-10-31
+last_updated: 2026-11-28
+stale_after: 2027-02-28
 sources:
   - id: web-services
     resource: ../app/electron/services/web-services.mjs
@@ -121,7 +122,7 @@ The Dashboard exposes bounded endpoints for:
 The shared document preview, Documents header and document actions menu offer
 **Download** for the original file, including Markdown, HTML, JSON, images and
 videos. Downloads preserve the filename and stream the bytes through the same
-project path checks. See [Remote downloads](remote-service.md#original-file-downloads)
+project path checks. See [Remote downloads](remote-documents-and-media.md#original-file-downloads)
 for supported paths, preparation feedback and verification scope.
 
 The browser does not own a second terminal. Mutations resolve an agent against
@@ -142,7 +143,7 @@ Questions and approvals show a persistent **답변 대기 중 / Answer needed** 
 above the composer, even without question details or while history loads. It
 shows available questions and choices and opens the session terminal for native
 answers. The card clears when work resumes, and scheduled messages wait until
-the question is answered. See [Remote question behavior](remote-service.md#session-and-content-surface).
+the question is answered. See [Remote question behavior](remote-chat.md#session-and-content-surface).
 
 Session activation and work completion use separate conditions for scheduled
 messages. Once the CLI is running, a long turn or blocking question does not
@@ -153,7 +154,7 @@ unsent local-Codex composer rejection now waits for the host's empty-composer
 check and resumes automatically with the same request ID. The host also waits
 for each accepted turn before releasing the next queue entry, even while the
 browser's Working/Done status is delayed. See
-[queue readiness](remote-service.md#session-and-content-surface) for the read-only
+[queue readiness](remote-chat.md#session-and-content-surface) for the read-only
 `/api/session/input-status` endpoint and validation scope. Remote and
 Dashboard share this client logic and its `electron:remote-queue-smoke` check.
 The correction is included in EXE 1.8.1.38; see [release verification](release-1-8-1-38.md).
@@ -175,7 +176,7 @@ The coordinator's resolved app language is included in the synchronized state.
 The browser applies it on the next state poll, including usage dates and number
 formatting; the visiting browser's language does not override this preference.
 The Dashboard shares Remote's larger typography, responsive usage cards and
-controls. See [Remote display behavior](remote-service.md#readability-and-display-language)
+controls. See [Remote display behavior](remote-session-navigation.md#readability-and-display-language)
 for sizing, translation fallback and user-content preservation rules.[^remote-client]
 
 ## Boundary

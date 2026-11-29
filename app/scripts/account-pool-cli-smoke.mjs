@@ -11,7 +11,7 @@ if (!binary || !path.isAbsolute(binary) || !fs.existsSync(binary)) throw new Err
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-pool-cli-'));
 const safeStorage = { isEncryptionAvailable: () => true, encryptString: s => Buffer.from(s).reverse(), decryptString: b => Buffer.from(b).reverse().toString() };
 const calls = [];
-const pool = new AccountPool(path.join(root, 'pool'), { safeStorage, port: 0, fetchImpl: async (url, options) => {
+const pool = new AccountPool(path.join(root, 'pool'), { safeStorage, legacyModelProxy: true, port: 0, fetchImpl: async (url, options) => {
   calls.push({ url, account: options.headers['chatgpt-account-id'] });
   if (url.includes('/models')) return new Response('{"models":[]}', { headers: { 'content-type': 'application/json' } });
   const request = JSON.parse(options.body); assert.equal(request.stream, true); assert.ok(Array.isArray(request.input));

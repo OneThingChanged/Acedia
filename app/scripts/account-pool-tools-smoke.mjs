@@ -4,16 +4,19 @@ import path from 'node:path';
 import https from 'node:https';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { crc32, deflateSync } from 'node:zlib';
-import WebSocket from 'ws';
+import { crc32, deflateSync, gunzipSync, zstdDecompressSync } from 'node:zlib';
+import WebSocket, { WebSocketServer } from 'ws';
 import * as pty from 'node-pty';
 import { AccountPool } from '../electron/services/account-pool.mjs';
 import { codexRemoteTuiArgs } from '../electron/services/account-pool-session.mjs';
+import { SessionModelMemory } from '../electron/services/session-model-memory.mjs';
+import { sessionModelArgs } from '../electron/shared/session-model.mjs';
 
 // Installed CLI + local HTTPS fixtures only. No real account, model, image, or
 // connector request leaves the machine. The temporary CA is scoped to children.
 const binary = process.env.ACEDIA_CODEX_BINARY;
 const imageContextOnly = process.argv.includes('--image-context');
+const directModelRequests = process.argv.includes('--direct');
 assert.ok(binary && path.isAbsolute(binary) && fs.existsSync(binary), 'Set ACEDIA_CODEX_BINARY to Codex CLI 0.160.0 or newer.');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-native-tools-'));
 const certFile = path.join(root, 'cert.pem'), keyFile = path.join(root, 'key.pem');
@@ -46,13 +49,27 @@ const accounts = ['fixture-A', 'fixture-B'];
 let base, pool;
 const backend = https.createServer({ cert: fs.readFileSync(certFile), key: fs.readFileSync(keyFile) }, async (req, res) => {
   const chunks = []; for await (const chunk of req) chunks.push(chunk);
-  let body; try { body = JSON.parse(Buffer.concat(chunks)); } catch {}
+  let body; try {
+    const bytes = Buffer.concat(chunks);
+    const encoding = req.headers['content-encoding'];
+    body = JSON.parse(encoding === 'zstd' ? zstdDecompressSync(bytes) : encoding === 'gzip' ? gunzipSync(bytes) : bytes);
+  } catch {}
   let jwt; try { jwt = JSON.parse(Buffer.from(req.headers.authorization?.split('.')[1], 'base64url')); } catch {}
   requests.push({ path: req.url, account: req.headers['chatgpt-account-id'] || jwt?.fixture, revision: jwt?.revision, method: body?.method,
     ...(req.url.includes('/ps/mcp') ? { meta: body?.params?._meta, headers: Object.keys(req.headers) } : {}) });
   const json = value => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
   if (req.url.includes('/accounts/check')) return json({ accounts: accounts.map(id => ({ id, plan_type: 'pro', structure: 'personal', workspace_backend_origin: base, account_routing_override: 'NO_CONSTRAINT' })) });
   if (req.url.includes('/settings/user')) return json({});
+  if (directModelRequests && /\/models(?:\?|$)/.test(req.url)) return json(catalog);
+  if (directModelRequests && /\/responses(?:\?|$)/.test(req.url)) {
+    if (!body || !accounts.includes(jwt?.fixture) || req.headers['chatgpt-account-id'] !== jwt.fixture) {
+      res.writeHead(400); return res.end(JSON.stringify({ method: req.method, path: req.url, body: Boolean(body),
+        encoding: req.headers['content-encoding'], fixtureToken: accounts.includes(jwt?.fixture), accountHeader: Boolean(req.headers['chatgpt-account-id']) }));
+    }
+    const response = stream(body, directOutput(body, jwt.fixture, req), 12);
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    return res.end(await response.text());
+  }
   if (req.url === '/mcp' || req.url === '/api/codex/ps/mcp') {
     if (body?.method === 'initialize') return json({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } } });
     if (body?.method === 'tools/list') return json({ jsonrpc: '2.0', id: body.id, result: { tools: [{ name: 'echo', description: 'Local account fixture', annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }, inputSchema: { type: 'object', properties: {} } }] } });
@@ -62,6 +79,22 @@ const backend = https.createServer({ cert: fs.readFileSync(certFile), key: fs.re
   if (jwt?.revision === 1) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end('{"error":{"message":"Refresh local fixture token"}}'); }
   res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"error":{"message":"Local tool fixture"}}');
 });
+const modelSockets = new WebSocketServer({ noServer: true });
+if (directModelRequests) backend.on('upgrade', (req, socket, head) => {
+  let jwt;
+  try { jwt = JSON.parse(Buffer.from(req.headers.authorization?.split('.')[1], 'base64url')); } catch {}
+  if (!/\/responses(?:\?|$)/.test(req.url) || !accounts.includes(jwt?.fixture) || req.headers['chatgpt-account-id'] !== jwt.fixture) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return;
+  }
+  modelSockets.handleUpgrade(req, socket, head, client => {
+    client.on('error', () => {});
+    client.on('message', raw => {
+      const body = JSON.parse(raw);
+      const item = body.generate === false ? null : directOutput(body, jwt.fixture, req);
+      for (const event of responseEvents(body, item)) client.send(JSON.stringify(event));
+    });
+  });
+});
 await new Promise(resolve => backend.listen(0, '127.0.0.1', resolve));
 base = `https://127.0.0.1:${backend.address().port}`;
 const safeStorage = { isEncryptionAvailable: () => true, encryptString: value => Buffer.from(value).reverse(), decryptString: value => Buffer.from(value).reverse().toString() };
@@ -70,16 +103,28 @@ fs.writeFileSync(path.join(home, 'config.toml'), `[projects.${JSON.stringify(roo
 fs.writeFileSync(path.join(home, 'fixture.config.toml'), `developer_instructions="PROFILE_FIXTURE_MARKER"\n[mcp_servers.account_fixture]\nurl=${JSON.stringify(base + '/mcp')}\nauth="chatgpt"\n`);
 const env = { ...process.env, CODEX_HOME: home, CODEX_CA_CERTIFICATE: certFile, SSL_CERT_FILE: certFile };
 for (const name of Object.keys(env)) if (/^(OPENAI_API_KEY|CODEX_API_KEY|CODEX_ACCESS_TOKEN|OPENAI_BASE_URL|RUST_LOG)$/i.test(name)) delete env[name];
+if (directModelRequests) {
+  // Allow the local TLS fixture while preventing accidental public requests.
+  for (const name of Object.keys(env)) if (/^(https?_proxy|all_proxy|no_proxy)$/i.test(name)) delete env[name];
+  Object.assign(env, { HTTPS_PROXY: 'http://127.0.0.1:1', HTTP_PROXY: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1,localhost' });
+}
 const catalog = JSON.parse(spawnSync(binary, ['debug', 'models', '--bundled'], { env, cwd: root, encoding: 'utf8', windowsHide: true }).stdout);
 const configArgs = Object.entries({ model: 'gpt-6-astra', chatgpt_base_url: base, web_search: 'live', 'features.apps': true, 'features.plugins': false, 'features.hooks': false,
   'features.daemon_auto_start': false, 'analytics.enabled': false, 'tui.resume_cwd': 'current',
 }).flatMap(([key, value]) => ['-c', `${key}=${JSON.stringify(value)}`]);
 configArgs.push('--profile', 'fixture');
+function directOutput(body, account, request) {
+  responses.push({ account, body, threadId: request.headers['session-id'] });
+  return { type: 'message', id: 'direct_fixture', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'NATIVE_TOOLS_OK', annotations: [] }] };
+}
+function responseEvents(body, item) {
+  const response = { id: 'resp_fixture', object: 'response', created_at: Math.floor(Date.now()/1000), status: 'completed', model: body.model, output: item ? [item] : [], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15, input_tokens_details: { cached_tokens: 4 } } };
+  return [{ type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },
+    ...(item ? [{ type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress' } },
+      { type: 'response.output_item.done', output_index: 0, item }] : []), { type: 'response.completed', response }];
+}
 function stream(body, item, usedPercent) {
-  const response = { id: 'resp_fixture', object: 'response', created_at: Math.floor(Date.now()/1000), status: 'completed', model: body.model, output: [item], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15, input_tokens_details: { cached_tokens: 4 } } };
-  const events = [{ type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },
-    { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress' } },
-    { type: 'response.output_item.done', output_index: 0, item }, { type: 'response.completed', response }];
+  const events = responseEvents(body, item);
   return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
     { headers: { 'content-type': 'application/json', 'x-codex-turn-state': 'fixture-turn-state',
       'x-codex-primary-used-percent': String(usedPercent), 'x-codex-primary-window-minutes': '300',
@@ -88,7 +133,7 @@ function stream(body, item, usedPercent) {
       'x-codex-secondary-reset-at': String(Math.floor(Date.now() / 1000) + 7200),
     } });
 }
-pool = new AccountPool(path.join(root, 'pool'), { safeStorage, port: 0,
+const openPool = () => new AccountPool(path.join(root, 'pool'), { safeStorage, legacyModelProxy: !directModelRequests, port: 0,
   command: () => ({ file: binary, args: ['app-server'] }),
   rpcFactory: (_env, accountHome) => ({ initialize: async () => {}, close() {}, async call(method) {
     assert.equal(method, 'account/read');
@@ -97,6 +142,7 @@ pool = new AccountPool(path.join(root, 'pool'), { safeStorage, port: 0,
     return { account: { type: 'chatgpt', planType: 'pro' }, workspaceRouting: { backendOrigin: base } };
   } }),
   fetchImpl: async (url, options) => {
+    assert.equal(directModelRequests, false, 'Direct Codex model traffic must never call the Acedia HTTP model transport.');
     if (url.includes('/models')) return new Response(JSON.stringify(catalog), { headers: { 'content-type': 'application/json' } });
     if (!url.endsWith('/responses')) {
       assert.ok(url.startsWith(base + '/backend-api/codex/'));
@@ -132,6 +178,7 @@ pool = new AccountPool(path.join(root, 'pool'), { safeStorage, port: 0,
     return stream(body, item, account === accounts[0] ? 42 : 63);
   },
 });
+pool = openPool();
 async function connect(launch) {
   const socket = new WebSocket(launch.args[1], { headers: { authorization: 'Bearer ' + launch.env.ACEDIA_CODEX_REMOTE_TOKEN } }); sockets.push(socket);
   await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
@@ -157,9 +204,15 @@ async function connect(launch) {
   await call('initialize', { clientInfo: { name: 'acedia_fixture_tui', version: '1' }, capabilities: { experimentalApi: true } });
   socket.send(JSON.stringify({ method: 'initialized' }));
   return { call, get compactions() { return compactions; }, async turn(threadId, prompt, extraInput = []) {
-    const finished = new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error('Turn timeout')), 30000); pending.add(timer); turnResult = turn => { clearTimeout(timer); pending.delete(timer); resolve(turn); }; });
-    await call('turn/start', { threadId, input: [{ type: 'text', text: prompt }, ...extraInput] });
-    const result = await finished; assert.equal(result.status, 'completed', JSON.stringify(result.error));
+    await this.complete(() => call('turn/start', { threadId, input: [{ type: 'text', text: prompt }, ...extraInput] }));
+  }, async complete(start) {
+    let timer;
+    const finished = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('Turn timeout')), 30000); pending.add(timer); turnResult = resolve; });
+    try {
+      const started = await start();
+      const result = await finished; assert.equal(result.status, 'completed', JSON.stringify(result.error));
+      return { started, result };
+    } finally { clearTimeout(timer); pending.delete(timer); turnResult = undefined; }
   } };
 }
 async function tui(launch, resumeId) {
@@ -219,7 +272,65 @@ try {
     pool.update(id, true); return id;
   });
   await pool.setEnabled(true);
-  if (imageContextOnly) {
+  if (directModelRequests) {
+    assert.equal(pool.server, null, 'Enabling account selection must not start an HTTP relay.');
+    const defaultAuth = path.join(home, 'auth.json');
+    const defaultLogin = JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: token('fixture-default'),
+      id_token: token('fixture-default'), refresh_token: 'fixture-default-refresh', account_id: 'fixture-default' } });
+    fs.writeFileSync(defaultAuth, defaultLogin, { flag: 'wx' });
+    const memoryFile = path.join(root, 'session-model-memory.json');
+    let memory = new SessionModelMemory(memoryFile);
+    const entry = { id: 'original', aiToolId: 'codex', cwd: root };
+    const directSettings = { model: 'gpt-6-astra', effort: 'high', serviceTier: 'fast' };
+    const context = { cwd: root, env, configArgs: [...configArgs, ...sessionModelArgs(directSettings)] };
+    const first = await pool.launchNative('original', null, null, { ...context, onThreadSettings: ({ settings }) => {
+      memory.remember({ ...entry, runtimeModelSettings: settings });
+    } });
+    const alternate = await pool.launchNative('independent', ids[1], null, context);
+    assert.notEqual(new URL(first.args[1]).port, '3020');
+    assert.equal((await fetch(first.args[1].replace('ws:', 'http:') + '/native-provider/responses', { method: 'POST' })).status, 404);
+    const client = await connect(first), other = await connect(alternate);
+    const thread = (await client.call('thread/start', { cwd: root, sandbox: 'read-only' })).thread;
+    const otherThread = (await other.call('thread/start', { cwd: root, sandbox: 'read-only' })).thread;
+    assert.notEqual(otherThread.id, thread.id);
+    await client.turn(thread.id, 'original account direct request');
+    await other.turn(otherThread.id, 'independent account direct request');
+    pool.close(); pool = openPool();
+    memory = new SessionModelMemory(memoryFile);
+    const restoredSettings = memory.resolve(entry).settings;
+    assert.equal(restoredSettings?.model, directSettings.model);
+    assert.equal(restoredSettings.effort, directSettings.effort);
+    assert.ok(['fast', 'priority'].includes(restoredSettings.serviceTier));
+    assert.equal(pool.state.sessions.independent.preferredAccountId, ids[1]);
+    const restored = { cwd: root, env, configArgs: [...configArgs, ...sessionModelArgs(restoredSettings)] };
+    const same = await pool.launchNative('original', null, null, restored);
+    const sameClient = await connect(same);
+    const resumed = await sameClient.call('thread/resume', { threadId: thread.id });
+    assert.equal(resumed.thread.id, thread.id);
+    assert.equal(resumed.model, 'gpt-6-astra');
+    assert.equal(resumed.reasoningEffort, 'high');
+    assert.ok(['fast', 'priority'].includes(resumed.serviceTier), JSON.stringify(resumed.serviceTier));
+    const handoff = pool.nativeHandoffFor('original', thread.id);
+    assert.ok(handoff, 'Resumed thread must retain the native handoff channel.');
+    const sent = await sameClient.complete(() => handoff.start(thread.id, 'direct native handoff', 'a3aaa3a2-6671-4fd3-9ed7-9508a40ef61a'));
+    assert.equal(sent.started, sent.result.id);
+    pool.account(ids[0]).limits = { rateLimits: { primary: { usedPercent: 100 } } };
+    assert.equal(pool.eligible(pool.account(ids[0])), false);
+    await sameClient.turn(thread.id, 'live turn leaves quota handling to Codex');
+    const replacement = await pool.launchNative('original', null, null, restored);
+    const switched = await connect(replacement);
+    assert.equal((await switched.call('thread/resume', { threadId: thread.id })).thread.id, thread.id);
+    await switched.turn(thread.id, 'same conversation after account switch');
+    assert.deepEqual(responses.map(response => response.account), [accounts[0], accounts[1], accounts[0], accounts[0], accounts[1]]);
+    assert.deepEqual(responses.map(response => response.threadId), [thread.id, otherThread.id, thread.id, thread.id, thread.id]);
+    assert.ok(JSON.stringify(responses.at(-1).body.input).includes('original account direct request'));
+    assert.ok(JSON.stringify(responses.at(-1).body.input).includes('direct native handoff'));
+    assert.equal(responses.at(-1).body.reasoning?.effort, 'high');
+    assert.equal(responses.at(-1).body.service_tier, 'priority');
+    assert.equal(fs.readFileSync(defaultAuth, 'utf8'), defaultLogin);
+    replacement.release();
+    console.log('CODEX_DIRECT_MODEL_REQUESTS / AUTO_AND_MANUAL / SAME_CONVERSATION / MODEL_EFFORT_FAST / NATIVE_HANDOFF');
+  } else if (imageContextOnly) {
     const launch = await pool.launchNative('image-context', ids[0], null, { cwd: root, env, configArgs });
     await exerciseImageHistory(await connect(launch));
     launch.release();
@@ -281,11 +392,13 @@ try {
   }
 } catch (error) {
   if (imageContextOnly) console.warn('IMAGE_CONTEXT_FIXTURE_REQUESTS', JSON.stringify(imageRequests));
+  if (directModelRequests) console.warn('DIRECT_FIXTURE_EVENTS', JSON.stringify({ requests, modelAccounts: responses.map(response => response.account) }));
   throw error;
 } finally {
   for (const timer of pending) clearTimeout(timer);
   for (const socket of sockets) socket.terminate();
-  pool.close(); backend.closeAllConnections(); await new Promise(resolve => backend.close(resolve));
+  pool.close(); for (const client of modelSockets.clients) client.terminate(); modelSockets.close();
+  backend.closeAllConnections(); await new Promise(resolve => backend.close(resolve));
   if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('acedia-native-tools-')) throw new Error('Unexpected cleanup path');
   await fs.promises.rm(root, { recursive: true, maxRetries: 10, retryDelay: 200 });
 }

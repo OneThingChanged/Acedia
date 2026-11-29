@@ -8,7 +8,8 @@ tags:
   - ipc
   - layout
 status: stable
-stale_after: 2026-11-30
+last_updated: 2026-11-28
+stale_after: 2027-02-28
 sources:
   - id: electron-main
     resource: ../app/electron/main.mjs
@@ -92,8 +93,9 @@ services and owns transcript-cache invalidation and hook publication.
 IPC validation and workspace-window ownership remain in the main process.
 [^chat-submission]
 
-`sendCodexJson` owns JSON serialization, UTF-8 byte limits, socket-buffer limits
-and text-message fragmentation. `AccountPoolSession` owns native authentication,
+`sendCodexJson` serializes one message and passes it to `sendCodexText`, which
+owns the UTF-8 byte limit, the socket-buffer limit and text-message
+fragmentation. `AccountPoolSession` owns native authentication,
 RPCs, account notifications and lifecycle. HTTP decoding and WebSocket transport
 share `codex-transport-limits.mjs`; tool-upload limits remain separately bounded.
 [^codex-websocket]
@@ -101,9 +103,9 @@ share `codex-transport-limits.mjs`; tool-upload limits remain separately bounded
 ## Workspace domain model
 
 A project identifies a working folder and optional SSH target. An agent is a
-configured session with a tool, alias, launch settings, provider resume ID, and
-optional content-worker configuration. Configured state and a live PTY are
-separate concerns.[^shared-types]
+configured session with a tool, alias, launch settings, and provider resume ID.
+Configured state and a live PTY are separate concerns. The content-worker
+configuration was removed in 1.8.1.79; saved worker settings are ignored.[^shared-types]
 
 A Screen is stored as a `Group`. Its `LayoutNode` tree contains:
 
@@ -129,7 +131,9 @@ serialized as workspace data.[^persistence]
 Workspace windows may close while the tray-owned process continues. The main
 process parks persistent browser views on an invisible host so their shared
 profile, tabs, and authenticated loopback broker remain available to agent MCP
-clients. AI PTYs start only after that browser integration is ready. A full exit
+clients. Codex, Claude and Qwen PTYs start only after that browser integration
+is ready, because a CLI reads its MCP configuration once at startup; other
+tools wait for the hook service only. A full exit
 uses coordinated teardown and provider resume metadata; see [Session lifecycle
 and resume](session-lifecycle-and-resume.md) and [Embedded browser
 MCP](embedded-browser-mcp.md).[^electron-main]

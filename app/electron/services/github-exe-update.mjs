@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { compareProductVersions } from './local-developer-update.mjs';
+import { compareProductVersions } from './product-version.mjs';
 
 const REPO = 'OneThingChanged/Acedia';
 // The same product's previous repository name remains valid for older metadata.

@@ -18,7 +18,7 @@ afterEach(() => { for (const { pool, root } of fixtures.splice(0)) {
 async function fixture(overrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-native-pool-'));
   const runtimes = [], requests = [];
-  const pool = new AccountPool(root, { safeStorage: storage, port: 0, sessionFactory: options => {
+  const pool = new AccountPool(root, { safeStorage: storage, legacyModelProxy: true, port: 0, sessionFactory: options => {
     const runtime = Object.assign(new EventEmitter(), options, { publicToken: randomUUID(), closed: false,
       async start() { this.auth = await options.getAuth(false); return this; },
       attach: vi.fn(client => { client.send('{"fixture":true}'); client.close(); }),
@@ -193,7 +193,8 @@ describe('routed native tool credentials', () => {
     expect((await request(runtime, { endpoint: '/images/generations', headers: { origin: 'https://unrelated.invalid' } })).status).toBe(403);
     expect((await request(runtime, { body: gzipSync(Buffer.alloc(129 * 1024 * 1024, 32)), headers: { 'content-encoding': 'gzip' } })).status).toBe(413);
     expect(f.requests).toHaveLength(0);
-  });
+  // Compressing and rejecting 129 MiB is CPU-bound; it exceeded the default limit on a busy machine.
+  }, 60000);
   it.each(['identity', 'gzip', 'zstd'])('relays 43 MiB of image history and native compaction unchanged over %s', async encoding => {
     const f = await fixture(); await f.pool.launchNative('image-history', null, null, f.context);
     const image = 'data:image/png;base64,' + 'A'.repeat(Math.ceil(43 * 1024 * 1024 / 18));

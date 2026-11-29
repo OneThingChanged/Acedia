@@ -34,7 +34,7 @@ if (!process.versions.electron) {
     const home = path.join(root, 'home'); fs.mkdirSync(home);
     fs.writeFileSync(path.join(home, 'config.toml'), `[projects.${JSON.stringify(root)}]\ntrust_level="trusted"\n`);
     const filter = new CodexScrollbackFilter(34, 140), writes = [];
-    const pool = new AccountPool(path.join(root, 'pool'), { port: 0,
+    const pool = new AccountPool(path.join(root, 'pool'), { legacyModelProxy: true, port: 0,
       safeStorage: { isEncryptionAvailable: () => true, encryptString: s => Buffer.from(s), decryptString: b => b.toString() },
       fetchImpl: async (url, options) => {
         if (url.includes('/models')) return new Response('{"models":[]}');

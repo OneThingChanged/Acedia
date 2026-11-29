@@ -35,9 +35,11 @@ export function NewAgentModal({
   useNativeViewOcclusion();
   const { text } = useAppLanguage();
   const id = useId();
-  const { dialogRef, nameRef } = useCreationDialog(onCancel);
   const submitting = useRef(false);
+  const { dialogRef, nameRef } = useCreationDialog(() => { if (!submitting.current) onCancel(); });
   const pickingFolder = useRef(false);
+  const worktreeSessionId = useRef<string | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
 
   // Only tools enabled in Settings → Agents ("none" always available).
   const visibleTools = AI_TOOLS.filter(
@@ -49,6 +51,7 @@ export function NewAgentModal({
   );
   const [inheritFolder, setInheritFolder] = useState(true);
   const [folderOverride, setFolderOverride] = useState<string>();
+  const [createWorktree, setCreateWorktree] = useState(false);
   const [editingRemoteFolder, setEditingRemoteFolder] = useState(false);
   const [folderError, setFolderError] = useState("");
   const instructionSupported = aiToolId === "codex" || (aiToolId === "claude" && !project?.sshHostId);
@@ -99,6 +102,7 @@ export function NewAgentModal({
   const submit = async () => {
     if (!canSubmit || submitting.current || pickingFolder.current) return;
     submitting.current = true;
+    setSaving(true);
     try {
       const created = await onCreate({
         name: name.trim(),
@@ -112,6 +116,7 @@ export function NewAgentModal({
           ...(customFolder ? { inheritFolder: false, folderOverride: customFolder } : {}),
         } : undefined,
         aiToolId,
+        ...(project && !project.sshHostId && createWorktree ? { worktreeSessionId: worktreeSessionId.current ??= crypto.randomUUID() } : {}),
         launchOptions: !project?.sshHostId && selectedTool.command ? launchOptions : undefined,
         codexAccountId: !project?.sshHostId && aiToolId === "codex" ? codexAccountId : undefined,
         codexPoolAccountId: !project?.sshHostId && aiToolId === "codex" ? codexPoolAccountId : undefined,
@@ -123,7 +128,7 @@ export function NewAgentModal({
         try { rememberNewSession(aiToolId, dangerous && supportsDangerous); }
         catch (error) { console.warn("Could not remember new-session preferences", error); }
       }
-    } finally { submitting.current = false; }
+    } finally { submitting.current = false; setSaving(false); }
   };
 
   const folderSummary = <>
@@ -157,6 +162,7 @@ export function NewAgentModal({
               onChange={event => { setFolderOverride(event.target.value); setInheritFolder(false); }} />
           </label>}
           {folderError && <p className="new-session-folder-error" role="alert">{folderError}</p>}
+          {project && !remote && <label className="field"><span><input type="checkbox" checked={createWorktree} onChange={event => setCreateWorktree(event.target.checked)} /> {text("프로젝트 Git 저장소에서 별도 worktree 만들기", "Create a separate Git worktree from this project")}</span></label>}
         </header>
         <div className="new-session-body">
           {parentAgent && <section className="new-session-parent"><strong>{text("부모 세션", "Parent session")} · {parentAgent.name}</strong><p>{text("대화는 독립적으로 시작하며 선택한 설정만 이어받습니다.", "The conversation starts independently with the selected inherited settings.")}</p><div>
@@ -216,8 +222,8 @@ export function NewAgentModal({
         <footer className="new-session-footer">
           <span className="new-session-cancel-hint"><kbd>Esc</kbd>{text("취소", "Cancel")}</span>
           <div className="modal-actions">
-            <button className="btn-secondary" onClick={onCancel}>{text("취소", "Cancel")}</button>
-            <button className="btn-primary" disabled={!canSubmit} onClick={submit}>{text("만들기", "Create")}</button>
+            <button className="btn-secondary" disabled={saving} onClick={onCancel}>{text("취소", "Cancel")}</button>
+            <button className="btn-primary" disabled={!canSubmit || saving} onClick={submit}>{saving ? text("만드는 중…", "Creating…") : text("만들기", "Create")}</button>
           </div>
         </footer>
       </div>
