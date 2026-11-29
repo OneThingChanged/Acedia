@@ -2198,14 +2198,18 @@ function App() {
     flushSync(clearTransientInteractionState);
   }, [clearTransientInteractionState]);
 
-  const restoreWorkspaceFocus = useCallback(() => {
+  const restoreWorkspaceFocus = useCallback((expectedAgentId?: string) => {
     scheduleActiveTerminalFocus({
       getState: () => ({
         groups: groupsRef.current,
         activeGroupId: activeGroupIdRef.current,
         activePath: activePathRef.current,
       }),
-      getTarget: (agentId) => termsRef.current.get(agentId)?.term,
+      expectedAgentId,
+      getTarget: (agentId) => {
+        const term = termsRef.current.get(agentId)?.term;
+        return term?.textarea?.checkVisibility({ visibilityProperty: true }) ? term : null;
+      },
       requestFrame: window.requestAnimationFrame.bind(window),
       cancelFrame: window.cancelAnimationFrame.bind(window),
       shouldFocus: () => canAutoFocusTerminal(),
@@ -2382,14 +2386,17 @@ function App() {
       activateDeferredAgent(agentId);
       acknowledgeAgentCompletion(agentId);
       const agent = activateAgentProject(agentId);
+      const openSessionTab = () => {
+        applyGroupOp((s) => groupOps.selectAgent(s, agentId, agent?.projectId));
+        restoreWorkspaceFocus(agentId);
+      };
       const current = agentsRef.current.find((a) => a.id === agentId);
       if (current?.status === "exited") {
-        void recoverExitedAgent(agentId).then(() => {
-          applyGroupOp((s) => groupOps.selectAgent(s, agentId, agent?.projectId));
-        }).catch((error) => console.error("Session recovery failed", error));
+        void recoverExitedAgent(agentId).then(openSessionTab)
+          .catch((error) => console.error("Session recovery failed", error));
         return;
       }
-      applyGroupOp((s) => groupOps.selectAgent(s, agentId, agent?.projectId));
+      openSessionTab();
     },
     [
       acknowledgeAgentCompletion,
@@ -2397,6 +2404,7 @@ function App() {
       activateAgentProject,
       applyGroupOp,
       recoverExitedAgent,
+      restoreWorkspaceFocus,
     ]
   );
 
@@ -2728,8 +2736,9 @@ function App() {
       acknowledgeAgentCompletion(agentId);
       activateAgentProject(agentId);
       applyGroupOp((s) => groupOps.setActiveTabInPane(s, path, agentId));
+      restoreWorkspaceFocus(agentId);
     },
-    [acknowledgeAgentCompletion, activateAgentProject, activateDeferredAgent, applyGroupOp, chooseSessionAccountBeforeLaunch]
+    [acknowledgeAgentCompletion, activateAgentProject, activateDeferredAgent, applyGroupOp, chooseSessionAccountBeforeLaunch, restoreWorkspaceFocus]
   );
 
   const performDrop = useCallback(

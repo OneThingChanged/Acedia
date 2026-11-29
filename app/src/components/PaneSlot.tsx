@@ -1099,6 +1099,8 @@ export function PaneSlot({
               // Focus this pane too — otherwise an inactive pane's chat view
               // never polls (it gates on `active`) and stays "loading".
               ctx.setActivePath(path);
+              // Releasing the toggle lets the visible terminal take keyboard focus.
+              if (chatMode && termsRef.current.get(activeAgentId)?.opened) e.currentTarget.blur();
               ctx.onToggleChat(activeAgentId);
             }}
             data-tooltip={chatMode ? text("터미널 뷰로 전환", "Switch to terminal view") : text("대화(채팅) 뷰로 전환", "Switch to conversation view")}

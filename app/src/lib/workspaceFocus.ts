@@ -25,6 +25,7 @@ export function scheduleActiveTerminalFocus({
   getTarget,
   requestFrame,
   cancelFrame,
+  expectedAgentId,
   maxAttempts = 4,
   shouldFocus = () => true,
 }: {
@@ -32,6 +33,7 @@ export function scheduleActiveTerminalFocus({
   getTarget: (agentId: string) => FocusTarget | null | undefined;
   requestFrame: (callback: FrameRequestCallback) => number;
   cancelFrame: (handle: number) => void;
+  expectedAgentId?: string;
   maxAttempts?: number;
   shouldFocus?: () => boolean;
 }) {
@@ -43,6 +45,7 @@ export function scheduleActiveTerminalFocus({
     if (cancelled || !shouldFocus()) return;
     attempts += 1;
     const agentId = activeAgentIdForGroupState(getState());
+    if (expectedAgentId && agentId !== expectedAgentId) return;
     const target = agentId ? getTarget(agentId) : null;
     if (target) {
       target.focus();

@@ -55,6 +55,31 @@ describe("workspace focus recovery", () => {
     expect(activeAgentIdForGroupState(state)).toBe("survivor");
   });
 
+  it("refocuses a reselected session only while it is still the active tab", () => {
+    const queued: FrameRequestCallback[] = [];
+    const focus = vi.fn();
+    const getTarget = vi.fn(() => ({ focus }));
+    let current = state;
+    const reselect = () => scheduleActiveTerminalFocus({
+      getState: () => current,
+      getTarget,
+      expectedAgentId: "survivor",
+      requestFrame: (callback) => queued.push(callback),
+      cancelFrame: vi.fn(),
+    });
+
+    reselect();
+    queued.shift()?.(0);
+    expect(getTarget).toHaveBeenCalledExactlyOnceWith("survivor");
+    expect(focus).toHaveBeenCalledOnce();
+
+    reselect();
+    current = { ...current, activePath: null };
+    queued.shift()?.(16);
+    expect(getTarget).toHaveBeenCalledOnce();
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
   it("retries until the surviving terminal has mounted, then restores focus", () => {
     const queued: FrameRequestCallback[] = [];
     const focus = vi.fn();
