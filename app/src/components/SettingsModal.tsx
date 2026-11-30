@@ -269,6 +269,7 @@ function formatBytes(n: number) {
 
 export function SettingsModal({
   projects = [], onRunSavedCommand,
+  initialAccountProvider,
   theme,
   onThemeChange,
   desktopPetEnabled,
@@ -287,6 +288,7 @@ export function SettingsModal({
 }: {
   projects?: Project[];
   onRunSavedCommand?: RunSavedCommand;
+  initialAccountProvider?: "codex" | "claude";
   theme: AppThemeId;
   onThemeChange: (theme: AppThemeId) => void;
   desktopPetEnabled: boolean;
@@ -331,10 +333,11 @@ export function SettingsModal({
 
   const [usageBarError, setUsageBarError] = useState("");
   const changeUsageBar = (show: boolean) => { try { onShowUsageBarChange(show); setUsageBarError(""); } catch { setUsageBarError(text("설정을 저장하지 못했습니다.", "Could not save settings.")); } };
-  const [tab, setTab] = useState<SettingsCategory>("general");
+  const [tab, setTab] = useState<SettingsCategory>(initialAccountProvider ? "agents" : "general");
   const [search, setSearch] = useState("");
-  const [navigation, setNavigation] = useState<SettingsNavigation | null>(null);
-  const navigationSequence = useRef(0);
+  const [navigation, setNavigation] = useState<SettingsNavigation | null>(() => initialAccountProvider
+    ? { id: `agents.${initialAccountProvider}.accounts`, agentTab: initialAccountProvider, sequence: 1 } : null);
+  const navigationSequence = useRef(initialAccountProvider ? 1 : 0);
   const contentRef = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const missingTarget = useSettingNavigation(contentRef, navigation);

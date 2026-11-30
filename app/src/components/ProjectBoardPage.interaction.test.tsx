@@ -298,23 +298,42 @@ it.each([false, true])('folds only the clicked card while retaining the viewport
   expect(session(tree, 'b')).toBeDefined(); expect(session(tree, 'c')).toBeDefined();
 });
 
-it.each(['project', 'parent session', 'leaf session'] as const)('zooms to the %s on double-click without folding or opening a conversation', target => {
+it('zooms to the project on double-click without folding or opening a conversation', () => {
   vi.useFakeTimers();
   const data = fixture();
-  data.preferences = { viewMode: 'board', zoom: target === 'project' ? .5 : .8, showSleeping: true, showStopped: true,
+  data.preferences = { viewMode: 'board', zoom: .5, showSleeping: true, showStopped: true,
     projectPositions: { p: { x: 100, y: 80 } } };
   let tree = render(data);
   elements(tree).find(e => e.props.className === 'wb-canvas')!.props.ref.current = { getBoundingClientRect: () => ({ width: 1000, height: 720 }) };
-  const control = (t: ReactNode) => target === 'project' ? header(t) : elements(elements(t).find(e => e.props['data-session-id'] === (target === 'parent session' ? 'a' : 'b'))).find(e => e.props.className === 'wb-node-open')!;
-  const expanded = control(tree).props['aria-expanded'];
-  control(tree).props.onClick({ detail: 1 }); control(tree).props.onClick({ detail: 2 }); control(tree).props.onDoubleClick();
+  const control = header(tree);
+  control.props.onClick({ detail: 1 }); control.props.onClick({ detail: 2 }); control.props.onDoubleClick();
   vi.runOnlyPendingTimers(); tree = render(data);
-  expect(control(tree).props['aria-expanded']).toBe(expanded);
+  expect(header(tree).props['aria-expanded']).toBe(true);
   expect(project(tree, 'p').props.style).toMatchObject({ left: 100, top: 80 });
   const world = elements(tree).find(e => e.props.className === 'wb-world')!.props.style.transform;
-  expect(world).toContain(target === 'project' ? 'scale(1.25)' : 'scale(1.5)');
-  expect(world).toContain(target === 'project' ? 'translate(175px, 83.75px)' : target === 'parent session' ? 'translate(111.5px, 39px)' : 'translate(101px, -99px)');
+  expect(world).toBe('translate(175px, 83.75px) scale(1.25)');
   expect(hooks.invoke).not.toHaveBeenCalled();
+});
+
+it.each(['a', 'b'])('opens session %s on double-click while keeping the board layout', async id => {
+  vi.useFakeTimers();
+  const data = fixture();
+  data.preferences = { viewMode: 'board', zoom: .8, showSleeping: true, showStopped: true,
+    projectPositions: { p: { x: 100, y: 80 } } };
+  const control = (tree: ReactNode) => elements(elements(tree).find(e => e.props['data-session-id'] === id))
+    .find(e => e.props.className === 'wb-node-open')!;
+  const before = render(data);
+  const trigger = control(before);
+  trigger.props.onClick({ detail: 1 }); trigger.props.onClick({ detail: 2 }); trigger.props.onDoubleClick();
+  vi.runOnlyPendingTimers(); await Promise.resolve();
+  const after = render(data);
+  const reviewResults = data.items!.filter(item => item.kind === 'result' && item.sessionId === id)
+    .map(({ id, fingerprint }) => ({ id, fingerprint }));
+  expect(hooks.invoke).toHaveBeenCalledExactlyOnceWith('project_board_open_session',
+    { id, compose: false, ...(reviewResults.length ? { reviewResults } : {}) });
+  expect(control(after).props['aria-expanded']).toBe(trigger.props['aria-expanded']);
+  expect(project(after, 'p').props.style).toEqual(project(before, 'p').props.style);
+  expect(elements(after).find(e => e.props.className === 'wb-world')!.props.style.transform).toBe('translate(24px, 24px) scale(0.8)');
 });
 
 it.each([['세션 속성', 'properties'], ['세션 계층 편집', 'hierarchy'], ['이름 변경', 'rename'], ['세션 삭제…', 'delete']])('routes %s to the workspace without opening the session or editing its catalog from the board', (label, action) => {

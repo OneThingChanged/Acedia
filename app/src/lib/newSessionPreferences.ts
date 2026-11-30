@@ -9,6 +9,10 @@ type NewSessionPreferences = {
   dangerousByTool: Record<string, boolean>;
 };
 
+function availableGoogleToolId(toolId?: string) {
+  return toolId === "gemini" ? "agy" : toolId;
+}
+
 function readPreferences(): NewSessionPreferences {
   try {
     const raw = JSON.parse(localStorage.getItem(NEW_SESSION_PREFERENCES_KEY) || "{}");
@@ -17,8 +21,9 @@ function readPreferences(): NewSessionPreferences {
       const dangerous = raw?.dangerousByTool?.[tool.id];
       if (tool.dangerousFlag && typeof dangerous === "boolean") dangerousByTool[tool.id] = dangerous;
     }
+    const aiToolId = availableGoogleToolId(raw?.aiToolId);
     return {
-      aiToolId: AI_TOOLS.some(tool => tool.id === raw?.aiToolId) ? raw.aiToolId : undefined,
+      aiToolId: AI_TOOLS.some(tool => tool.id === aiToolId) ? aiToolId : undefined,
       dangerousByTool,
     };
   } catch {
@@ -39,7 +44,8 @@ export function newSessionToolId(disabledTools: readonly string[], parentToolId?
   const enabled = (id: string | undefined): id is string =>
     typeof id === "string" && AI_TOOLS.some(tool => tool.id === id) && (id === "none" || !disabledTools.includes(id));
   const remembered = readPreferences().aiToolId;
-  return enabled(parentToolId) ? parentToolId : enabled(remembered) ? remembered : defaultAiToolId(disabledTools);
+  const inherited = availableGoogleToolId(parentToolId);
+  return enabled(inherited) ? inherited : enabled(remembered) ? remembered : defaultAiToolId(disabledTools);
 }
 
 export function rememberNewSession(toolId: string, dangerous: boolean): void {

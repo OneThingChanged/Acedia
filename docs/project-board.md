@@ -53,7 +53,9 @@ the office view is in [Pixel Office](pixel-office.md).
 ## Session overview tables (1.8.2.18)
 
 The desktop Project Board offers **Work board**, **Sessions**, **Handoffs**,
-**Pixel Office** and **Hierarchy** views. Until a view has been saved, the board
+**Pixel Office** and **Hierarchy** views. **Open in new window** in the workspace
+board header opens or focuses the dedicated board window. The system tray's
+**프로젝트 보드** menu opens the same window. Until a view has been saved, the board
 page inside the workspace opens on Work board and the separate board window
 opens on Sessions. **Handoffs** shows the retained incoming-request history, and
 **Work board** preserves the existing canvas, placement and navigation. The
@@ -70,7 +72,9 @@ internal agents are not registered Acedia child sessions and are not invented as
 table rows. The canvas layout and connection routing are computed only in Board
 view.
 
-Single-click selects details; double-click opens the existing conversation.
+Single-click a table row to select its details. Double-click a row or a session
+card on the Work board to open the existing conversation. A single click on a
+parent session card folds or unfolds its children.
 Request selection stays pinned to its exact ID while new records arrive. The
 request detail shows separately observed save, notification-send,
 notification-receipt, original-text-read and response-start timestamps. Missing

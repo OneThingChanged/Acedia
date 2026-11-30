@@ -12,9 +12,13 @@ import { invoke, listen } from "../platform/runtime";
 import { openUrl } from "../platform/plugins";
 import type { Agent, Project } from "../types";
 import { useAppLanguage } from "../lib/appLanguage";
+import { loadAgentDefaults, subscribeAgentDefaults } from "../lib/agentDefaults";
+import type { LaunchPoolChoices } from "../lib/sessionLaunchAccount";
 import { PortsMonitor } from "./PortsMonitor";
 import { ResourceMonitor } from "./ResourceMonitor";
 import { PropertiesDialog } from "./PropertiesDialog";
+import type { AccountProvider } from "./ProviderAccounts";
+import { launchDefaultId, quotaForLaunchAccount, UsageAccountPicker } from "./UsageAccountPicker";
 import { codexQuotaInfo } from '../../electron/shared/codex-quota.mjs';
 import {
   formatResetRemaining,
@@ -34,6 +38,21 @@ import {
 
 const REFRESH_INTERVAL_MS = 60_000;
 const CLOCK_INTERVAL_MS = 30_000;
+const LAUNCH_PROVIDERS = ["codex", "claude"] as const;
+
+function accountProvider(group: UsageProviderGroup): AccountProvider | undefined {
+  const provider = group.profile?.provider ?? group.key.split(":", 1)[0];
+  return provider === "codex" || provider === "claude" ? provider : undefined;
+}
+
+async function openRoutingAccountManagement() {
+  const status = await invoke<{ url?: string }>("start_monitor_server");
+  if (!status.url) throw new Error("Dashboard unavailable");
+  const url = new URL(status.url);
+  url.searchParams.set("usage", "1");
+  url.searchParams.set("accounts", "1");
+  await openUrl(url.href);
+}
 
 export function UsageCreditBadge({ limit, now = Date.now() }: { limit: UsageRateLimit; now?: number }) {
   const { text } = useAppLanguage();
@@ -183,12 +202,8 @@ function UsageProfilesDialog({ summary, settings, selectedKeys, onSelect, onChan
   ]} footer={<><span role="status">{error || (refreshError ? text("사용량을 갱신하지 못했습니다. 다시 시도하세요.", "Could not refresh usage. Please retry.") : text("새로고침하면 등록된 모든 계정의 사용 한도를 조회합니다.", "Refresh checks usage quotas for all registered accounts."))}</span>
     <button className="btn-secondary usage-manage-accounts" disabled={busy} onClick={async () => {
       setBusy(true); setError("");
-      try {
-        const status = await invoke<{ url?: string }>("start_monitor_server");
-        if (!status.url) throw new Error("Dashboard unavailable");
-        const url = new URL(status.url); url.searchParams.set("usage", "1"); url.searchParams.set("accounts", "1");
-        await openUrl(url.href);
-      } catch { setError(text("계정 관리 화면을 열지 못했습니다. 다시 시도하세요.", "Could not open account management. Please retry.")); }
+      try { await openRoutingAccountManagement(); }
+      catch { setError(text("계정 관리 화면을 열지 못했습니다. 다시 시도하세요.", "Could not open account management. Please retry.")); }
       finally { setBusy(false); }
     }}>{text("계정 관리·분산", "Accounts & routing")}</button>
     <button className="btn-secondary usage-refresh-all" disabled={busy || refreshing} onClick={onRefresh}>{refreshing ? text("갱신 중…", "Refreshing…") : text("모든 계정 새로고침", "Refresh all accounts")}</button></>}/>;
@@ -198,16 +213,38 @@ export function UsageStatusBar({
   agents,
   projects,
   onSelectProject,
+  onManageLoginAccounts,
 }: {
   agents: Agent[];
   projects: Project[];
   onSelectProject: (projectId: string) => void;
+  onManageLoginAccounts?: (provider: AccountProvider) => void;
 }) {
   const { text, language } = useAppLanguage();
   const [settings, setSettings] = useState(loadStatusBar);
   useEffect(() => subscribeStatusBar(setSettings), []);
   const [summary, setSummary] = useState<UsageRateLimitSummary | null>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [picker, setPicker] = useState<{ id: string; provider: AccountProvider; trigger: HTMLButtonElement; left: number } | null>(null);
+  const barRef = useRef<HTMLElement>(null);
+  const pickerTrigger = useRef<HTMLButtonElement | null>(null);
+  const [defaults, setDefaults] = useState(() => ({ codex: loadAgentDefaults("codex"), claude: loadAgentDefaults("claude") }));
+  const [codexRouting, setCodexRouting] = useState(false);
+  useEffect(() => subscribeAgentDefaults(() => setDefaults({ codex: loadAgentDefaults("codex"), claude: loadAgentDefaults("claude") })), []);
+  useEffect(() => {
+    let cancelled = false;
+    const refreshRouting = () => void invoke<LaunchPoolChoices>("account_pool_choices", {}).then(choices => {
+      if (!cancelled) setCodexRouting(choices.enabled);
+    }).catch(() => {});
+    refreshRouting();
+    window.addEventListener("focus", refreshRouting);
+    return () => { cancelled = true; window.removeEventListener("focus", refreshRouting); };
+  }, []);
+  const closePicker = useCallback((restoreFocus = false) => {
+    if (restoreFocus) pickerTrigger.current?.focus();
+    pickerTrigger.current = null;
+    setPicker(null);
+  }, []);
   const visibilitySaving = useRef(false);
   const requestSerial = useRef(0);
   const liveRefreshPending = useRef(false);
@@ -296,27 +333,59 @@ export function UsageStatusBar({
   }, [providers]);
   const quotaRefreshing = refreshing || summary?.refreshing === true;
   const selectedProviders = selectStatusAccounts(providers, settings);
+  const launchAccounts = LAUNCH_PROVIDERS.filter(provider => settings.selectedAccounts === null && settings[provider]).map(provider => {
+    const routing = provider === "codex" && codexRouting;
+    const id = launchDefaultId(provider, routing, defaults[provider]);
+    const quota = quotaForLaunchAccount(providers, provider, routing, id);
+    const group = quota?.profile?.visible === false ? undefined : quota;
+    const providerLabel = provider === "codex" ? "Codex" : "Claude";
+    const caption = group?.label ?? (routing && defaults.codex.codexSessionAccountMode === "manual"
+      ? `${providerLabel} · ${text("시작할 때 묻기", "Ask at launch")}`
+      : routing && !id ? `${providerLabel} · ${text("자동 배정", "Automatic")}` : providerLabel);
+    return { id: `launch:${provider}`, group, caption, provider };
+  });
+  const segments = [...launchAccounts, ...selectedProviders.filter(group => settings.selectedAccounts !== null || !accountProvider(group))
+    .map(group => ({ id: group.key, group, caption: group.label, provider: accountProvider(group) }))];
   const statusText = loading
     ? text("사용량 불러오는 중", "Loading usage")
     : error
       ? text("사용량 확인 실패", "Could not load usage")
-      : !selectedProviders.length
+      : !segments.length
         ? text("표시할 계정 한도 없음", "No visible account quotas")
         : null;
 
+  const showUsage = () => { closePicker(true); setProfilesOpen(true); void load(false); };
+  const manageAccounts = async (provider: AccountProvider, routing: boolean) => {
+    if (routing) { await openRoutingAccountManagement(); closePicker(true); }
+    else if (onManageLoginAccounts) { closePicker(true); onManageLoginAccounts(provider); }
+    else showUsage();
+  };
+
   return (
-    <DisplayContext.Provider value={settings.display}><footer className="usage-status-bar">
+    <DisplayContext.Provider value={settings.display}><footer ref={barRef} className="usage-status-bar">
       <div className="usage-status-accounts">
-        {(selectedProviders.length ? selectedProviders : [null]).map(provider => (
+        {segments.map(segment => {
+          const provider = segment.group;
+          const expanded = segment.provider ? picker?.id === segment.id : profilesOpen;
+          return (
             <button
               type="button"
-              key={provider?.key ?? "empty"}
-              className={`usage-status-provider${profilesOpen ? " usage-status-provider-open" : ""}`}
-              onClick={() => { setProfilesOpen(true); void load(false); }}
-              aria-label={text("에이전트 사용량", "Agent usage")}
-              aria-haspopup="dialog" aria-expanded={profilesOpen}
+              key={segment.id}
+              className={`usage-status-provider${expanded ? " usage-status-provider-open" : ""}`}
+              onClick={event => {
+                if (!segment.provider) { showUsage(); return; }
+                if (expanded) { closePicker(); return; }
+                const trigger = event.currentTarget;
+                pickerTrigger.current = trigger;
+                setPicker({ id: segment.id, provider: segment.provider, trigger,
+                  left: trigger.getBoundingClientRect().left - (barRef.current?.getBoundingClientRect().left ?? 0) });
+                void load(false);
+              }}
+              aria-label={segment.provider ? text(`${segment.caption} 계정 선택`, `Choose ${segment.caption} account`) : text(`${segment.caption} 사용량`, `${segment.caption} usage`)}
+              aria-haspopup="dialog" aria-expanded={expanded}
               data-profile-key={provider?.key}
-              title={statusText || text(`${provider?.label} · 모든 계정 사용량 보기`, `${provider?.label} · View all account quotas`)}
+              data-launch-account-provider={segment.provider}
+              title={segment.provider ? text(`${segment.caption} · 새 세션 계정 선택`, `${segment.caption} · Choose account for new sessions`) : text(`${segment.caption} · 모든 계정 사용량 보기`, `${segment.caption} · View all account quotas`)}
             >
               {provider ? <>
               <span
@@ -349,11 +418,12 @@ export function UsageStatusBar({
                     </>}
                   </span>
                 );
-              })}{provider.key === "agy" && provider.profile?.refresh?.status !== "success" && <span className="usage-status-pending">{text("마지막 수신", "Last received")}</span>}</> : <strong>{text("에이전트 사용량", "Agent usage")}</strong>}
-              {statusText && <span className="usage-status-pending">{statusText}</span>}
+              })}{provider.key === "agy" && provider.profile?.refresh?.status !== "success" && <span className="usage-status-pending">{text("마지막 수신", "Last received")}</span>}</> : <strong>{segment.caption}</strong>}
               <span className="usage-status-chevron" aria-hidden="true">⌃</span>
             </button>
-        ))}
+          );
+        })}
+        {!segments.length && statusText && <span className="usage-status-empty">{statusText}</span>}
       </div>
       {settings.resources && <ResourceMonitor
         agents={agents}
@@ -366,6 +436,8 @@ export function UsageStatusBar({
         onSelectProject={onSelectProject}
         onRefreshUsage={() => load(true)}
       />}
+      <button type="button" className="usage-account-overview" aria-label={text("에이전트 사용량", "Agent usage")}
+        onClick={showUsage} aria-haspopup="dialog" aria-expanded={profilesOpen}>{text("전체 사용량", "All usage")}</button>
       <button
         type="button"
         className="usage-status-refresh"
@@ -374,6 +446,9 @@ export function UsageStatusBar({
       >
         {quotaRefreshing ? text("갱신 중", "Refreshing") : text("새로고침", "Refresh")}
       </button>
+      {picker && <UsageAccountPicker key={picker.provider} {...picker} groups={providers} defaults={defaults[picker.provider]}
+        display={settings.display} refreshing={quotaRefreshing} onRouting={setCodexRouting} onClose={closePicker}
+        onRefresh={() => void load(true)} onUsage={showUsage} onManage={manageAccounts} />}
       {profilesOpen && <UsageProfilesDialog summary={summary} settings={settings} selectedKeys={selectedProviders.map(provider => provider.key)}
         refreshing={quotaRefreshing} refreshError={Boolean(error)} onRefresh={() => void load(true)}
         onSelect={key => setSettings(toggleStatusAccount(providers, key))}

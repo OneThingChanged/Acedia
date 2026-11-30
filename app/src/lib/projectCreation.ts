@@ -40,6 +40,7 @@ export function buildNewProjectWithFirstAgent(
     projectFolderId: payload.projectFolderId || undefined,
   };
   const tool = toolForId(payload.aiToolId);
+  const defaults = loadAgentDefaults(tool.id);
   const agent: Agent = {
     id: createId(),
     projectId,
@@ -49,13 +50,13 @@ export function buildNewProjectWithFirstAgent(
     aiLabel: tool.label,
     launchOptions: !sshHostId && tool.command ? normalizeLaunchOptions(
       Object.prototype.hasOwnProperty.call(payload, "launchOptions")
-        ? payload.launchOptions : loadAgentDefaults(tool.id).launchOptions
+        ? payload.launchOptions : defaults.launchOptions
     ) : undefined,
-    codexAccountId: !sshHostId && tool.id === "codex" ? payload.codexAccountId : undefined,
+    codexAccountId: !sshHostId && tool.id === "codex" ? payload.codexAccountId ?? defaults.codexAccountId : undefined,
     codexPoolAccountId: !sshHostId && tool.id === "codex" ? payload.codexPoolAccountId || undefined : undefined,
-    claudeAccountId: !sshHostId && tool.id === "claude" ? payload.claudeAccountId : undefined,
+    claudeAccountId: !sshHostId && tool.id === "claude" ? payload.claudeAccountId ?? defaults.claudeAccountId : undefined,
     dangerous: payload.dangerous && !!tool.dangerousFlag,
-    useAltScreen: tool.id === "codex" ? payload.useAltScreen ?? loadAgentDefaults(tool.id).useAltScreen : undefined,
+    useAltScreen: tool.id === "codex" ? payload.useAltScreen ?? defaults.useAltScreen : undefined,
     status: "starting",
     runtimeStatus: "starting",
     createdAt: now,

@@ -11,9 +11,8 @@ sources:
   - resource: ../app/electron/services/web-services.mjs
   - resource: ../app/electron/services/antigravity-usage.mjs
   - resource: https://www.antigravity.google/docs/cli/statusline/
-  - resource: https://geminicli.com/docs/get-started/installation/
-  - resource: https://geminicli.com/docs/cli/cli-reference/
-  - resource: https://antigravity.google/docs/cli/install/
+  - resource: https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/
+  - resource: https://antigravity.google/docs/getting-started?tab=cli
   - resource: https://docs.cloud.google.com/gemini/docs/codeassist/overview
 ---
 
@@ -24,8 +23,8 @@ sources:
 Google ended Gemini CLI service for individual, AI Pro and AI Ultra accounts on
 June 18, 2026. Successful browser OAuth followed by `UNSUPPORTED_CLIENT` is a
 service eligibility rejection; updating Gemini CLI does not restore that path.
-Select **Antigravity CLI** (`agy`) for these accounts. It is a separate tool in
-Acedia's settings, new-session picker and Remote catalog. The official Windows
+Select **Antigravity CLI** (`agy`) in Acedia's settings, new-session picker or
+Remote catalog. The official Windows
 installer places `agy.exe` under `%LOCALAPPDATA%/agy/bin` and updates user PATH.
 Restart Acedia after installation so it inherits the new PATH.
 
@@ -53,11 +52,11 @@ conversation recovery are supported as described below.
 
 ## Removed Gemini CLI integration
 
-Gemini CLI is no longer offered in new projects, sessions, settings or the
-Remote catalog. Saved Gemini sessions remain recognizable but cannot restart;
-the launch error directs users to create a new Antigravity CLI session. Sessions
-are not silently converted. Existing CLI installations, credentials and
-configuration on the computer are preserved.
+Antigravity CLI is the Google tool offered for new projects and sessions.
+Creating a session from a Gemini parent or with a saved Gemini tool preference
+selects Antigravity when enabled. Saved Gemini sessions retain their original
+record. Opening one for execution directs the user to create an Antigravity
+session. The new session starts an Antigravity conversation in that workspace.
 
 ## Verification
 

@@ -103,11 +103,12 @@ type Props = {
   projectReferences?: BoardProjectReference[];
   renderHierarchy?: (target: BoardHierarchyTarget, close: () => void) => ReactNode;
   renderRelations?: () => ReactNode;
+  onOpenWindow?: () => void;
   onDockOffice?: () => void;
   onOpenNote?: (id: string) => void;
 };
 
-export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffice, projectReferences, renderHierarchy, renderRelations, onDockOffice, onOpenNote }: Props = {}) {
+export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffice, projectReferences, renderHierarchy, renderRelations, onOpenWindow, onDockOffice, onOpenNote }: Props = {}) {
   const { text, language } = useAppLanguage();
   const [data, setData] = useState<BoardSnapshot | null>(initialSnapshot || null), [error, setError] = useState('');
   const [viewMode, setViewMode] = useState<BoardViewMode>(startInOffice ? 'office' : hierarchyTarget ? 'board' : initialSnapshot?.preferences.viewMode || (renderHierarchy ? 'board' : 'sessions'));
@@ -473,6 +474,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffi
           {renderRelations ? <button aria-pressed={showRelations} onClick={() => { setMenu(null); cancelProjectDrag(); setEditingHierarchy(null); setShowRelations(true); }}>{text('계층', 'Hierarchy')}</button>
             : <button onClick={() => manageProject({ action: 'hierarchy', ...(projectId ? { id: projectId } : {}) })}>{text('계층 편집', 'Edit hierarchy')}</button>}
         </nav>
+        {onOpenWindow && <button type="button" className="wb-open-window" onClick={onOpenWindow}>{text('새 창에서 열기', 'Open in new window')}</button>}
       </div>
       {!showRelations && <div className="wb-header-tools">
         <label className="wb-project-picker" hidden={viewMode === 'office'}><span className="wb-sr-only">{text('프로젝트 선택', 'Select project')}</span><select value={projectId} onChange={e => { setProject(e.target.value); setSelected(null); }}><option value="">{text('전체 프로젝트', 'All projects')}</option>{data?.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
@@ -556,7 +558,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffi
                   {rows.map(n => {
                     const session = n.session, results = itemsBySession.get(session.id)?.filter(i => i.kind === 'result').length || 0, displayState = boardDisplayState(session, results);
                     const sessionFolded = collapsed.has(session.id), key = `session:${session.id}`;
-                    const zoomToSession = () => zoomTo(key, { ...n, y: n.y - (projectBodies.current.get(g.id)?.scrollTop ?? groupScroll[g.id] ?? 0) }, 1.5);
+                    const openSession = () => { cancelFold(key); void open(session.id); };
                     return <div key={session.id} data-session-id={session.id} className={`wb-node ${session.runtime !== 'running' || ['idle', 'responded', 'paused', 'interrupted'].includes(displayState) ? 'inactive' : ''} ${displayState === 'background' ? 'has-background-work' : ''} ${selected?.sessionId === session.id ? 'selected' : ''} ${highlighted.has(session.id) ? '' : 'dimmed'} ${sessionDragging === session.id ? 'dragging-session' : ''}`} data-state={displayState} data-child-wait={session.state !== 'background' && !!session.delegatedWait?.count || undefined} data-drop={sessionDrop?.id === session.id ? sessionDrop.after ? 'after' : 'before' : undefined} style={{ left: n.x - g.x, top: n.y - g.y - BOARD_CARD.header, width: n.width, height: n.height }}
                       onContextMenu={e => { e.preventDefault(); showSessionMenu(session.id, e.clientX, e.clientY, e.currentTarget?.querySelector<HTMLButtonElement>('.wb-node-menu')); }}
                       onDragOver={e => { if (!sessionDrag.current || !canReorderBoardSession(data.sessions, sessionDrag.current, session.id)) return;
@@ -576,11 +578,11 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffi
                 onPointerDown={e => { if (e.button !== 1) e.stopPropagation(); }} onDragStart={e => { e.stopPropagation(); sessionDrag.current = session.id; setSessionDragging(session.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('application/x-acedia-board-session', session.id); }}
                 onDragEnd={() => { sessionDrag.current = null; setSessionDragging(null); setSessionDrop(null); }}>⠿</button>
               <button className="wb-node-open" aria-expanded={n.children ? !sessionFolded : undefined}
-                title={n.children ? text('클릭: 자식 세션 접기·펼치기 · 더블클릭: 확대', 'Click to fold child sessions · double-click to zoom') : text('더블클릭: 세션 확대', 'Double-click to zoom')}
+                title={n.children ? text('클릭으로 자식 세션 접기·펼치기 · 더블클릭으로 세션 열기', 'Click to fold or unfold child sessions · double-click to open session') : text('더블클릭으로 세션 열기', 'Double-click to open session')}
                 onClick={e => {
                   if (n.children) foldOnClick(key, e.detail, () => setCollapsed(current => { const next = new Set(current); if (!next.delete(session.id)) next.add(session.id); return next; }));
-                  else if (e.detail === 0) zoomToSession();
-                }} onDoubleClick={zoomToSession}>
+                  else if (e.detail === 0) openSession();
+                }} onDoubleClick={openSession}>
                 <StateIcon state={displayState}/><span className="wb-node-copy"><span className="wb-node-top"><span className="wb-node-title"><ProviderLogo toolId={session.provider}/><strong title={session.name}>{session.name}</strong></span><span className="wb-status-badge" data-state={displayState} title={text(...labels[displayState])}>{text(...labels[displayState])}</span></span><small title={step(session)}>{step(session)}{session.runtime === 'sleeping' && ' · Sleeping'}{session.state === 'working' && elapsed(session.startedAt, sampledAt) && ` · ${elapsed(session.startedAt, sampledAt)}`}</small>
                   {results > 0 && <span className="wb-node-extra"><span className="wb-result-badge">{text('미확인 결과', 'Results')} {results}</span></span>}</span>
                 {(transfersBySession.get(session.id) || []).slice(-1).map(t => <span key={t.id} className="wb-transfer-badge" data-status={t.status} title={`${t.from === session.id ? '→' : '←'} ${sessionsById.get(t.from === session.id ? t.to : t.from)?.name} · ${text(...boardTransferLabel(t))}${t.reason ? ` · ${t.reason}` : ''}`}>{t.from === session.id ? '→' : '←'} {text(...boardTransferLabel(t))}</span>)}

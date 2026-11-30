@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { invoke } from "../platform/runtime";
 import { toolForId } from "../types";
 import { useAppLanguage } from "../lib/appLanguage";
-import { AGENT_DEFAULTS_KEY, loadAgentDefaults, saveAgentDefaults, type AgentDefaults } from "../lib/agentDefaults";
+import { loadAgentDefaults, saveAgentDefaults, subscribeAgentDefaults, type AgentDefaults } from "../lib/agentDefaults";
 import { AdvancedLaunchOptions } from "./AdvancedLaunchOptions";
 import { AccountsPanel, AccountSelect } from "./ProviderAccounts";
 import { PoolAccountSelect } from "./PoolAccountSelect";
@@ -75,15 +75,7 @@ export function AgentsSettings({
   const tabPrefix = useId();
   const [defaults, setDefaults] = useState(() => loadAgentDefaults(navigation?.agentTab ?? "codex"));
   const [saveError, setSaveError] = useState("");
-  useEffect(() => {
-    const sync = (event: StorageEvent) => {
-      if (event.key === AGENT_DEFAULTS_KEY || event.key === null) setDefaults(loadAgentDefaults(tab));
-    };
-    window.addEventListener("storage", sync);
-    const accountsChanged = () => setDefaults(loadAgentDefaults(tab));
-    window.addEventListener("multiagent:accounts-changed", accountsChanged);
-    return () => { window.removeEventListener("storage", sync); window.removeEventListener("multiagent:accounts-changed", accountsChanged); };
-  }, [tab]);
+  useEffect(() => subscribeAgentDefaults(() => setDefaults(loadAgentDefaults(tab))), [tab]);
   const tabs = ["common", "codex", "claude", "agy", "qwen", "cline"];
   const selectTab = (id: string) => { setTab(id); setDefaults(loadAgentDefaults(id)); setSaveError(""); };
   useEffect(() => { if (navigation?.agentTab) selectTab(navigation.agentTab); }, [navigation]);
@@ -145,8 +137,8 @@ export function AgentsSettings({
         codexPoolAccountId={tab === "codex" ? defaults.codexPoolAccountId : undefined} />}
       {tab === "agy" && <div className="agent-settings-card"><div className="agent-settings-row"><div>
         <div className="agent-row-title">{text("Google 로그인", "Google sign-in")}</div>
-        <div className="agent-row-sub">{text("Antigravity CLI를 설치한 뒤 새 세션에서 선택하세요. agy를 실행하면 기존 로그인을 사용하거나 브라우저 로그인으로 안내합니다.", "Install Antigravity CLI and select it in a new session. Running agy uses an existing login or opens browser sign-in.")}</div>
-        <div className="agent-row-sub">{text("터미널 방식이며 앱 내 계정 관리·사용량·대화 기록·자동 복원은 아직 지원하지 않습니다.", "Terminal integration; in-app accounts, usage, chat history and automatic recovery are not yet supported.")}</div>
+        <div className="agent-row-sub">{text("Antigravity CLI를 설치한 뒤 새 세션에서 선택하세요. 기존 Google 로그인을 사용하거나 CLI에서 로그인할 수 있습니다.", "Install Antigravity CLI and select it in a new session. Use your existing Google sign-in or sign in from the CLI.")}</div>
+        <div className="agent-row-sub">{text("하단바의 전체 사용량에서 Antigravity 한도를 확인할 수 있습니다. 최신 한도는 CLI에서 /usage로 갱신하세요.", "View Antigravity quotas under All usage in the status bar. Run /usage in the CLI to refresh them.")}</div>
       </div></div></div>}
       {tab === "qwen" && <>
       <div className="agent-block" {...settingTarget("agents.qwen.region")}>

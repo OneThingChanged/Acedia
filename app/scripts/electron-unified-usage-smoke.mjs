@@ -101,7 +101,7 @@ if (process.versions.electron) {
       await desktop.loadFile(path.join(directory, 'index.html'));
       await until(desktop, "document.querySelector('.usage-status-provider')?.textContent.includes('Personal') && !document.querySelector('.usage-status-refresh')?.disabled");
       check(await desktop.webContents.executeJavaScript(`JSON.parse(localStorage.getItem('multiagent.statusBar.v1')).selectedAccounts[0] === 'codex:${personal.id}'`), 'Legacy selection was not persisted');
-      await desktop.webContents.executeJavaScript("document.querySelector('.usage-status-provider').click()");
+      await desktop.webContents.executeJavaScript("document.querySelector('.usage-account-overview').click()");
       await until(desktop, "document.querySelectorAll('.usage-account-card').length === 2");
       check(await desktop.webContents.executeJavaScript("document.querySelectorAll('.usage-account-routing[data-routing=excluded]').length === 1 && !document.querySelector('.properties-dialog')?.textContent.includes('Default')"), 'Excluded account missing or duplicate Default');
       await desktop.webContents.executeJavaScript(`document.querySelector('input[value="codex:${work.id}"]').click()`);

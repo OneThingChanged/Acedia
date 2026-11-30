@@ -105,6 +105,7 @@ Newest first. A record's own `status` says whether that version was published.
 
 ### Standard EXE
 
+* [Acedia 1.8.2.49](release-1-8-2-49.md) - 하단바 계정 선택과 한도 확인, 프로젝트 보드 새 창과 세션 더블클릭, Antigravity 전환.
 * [Acedia 1.8.2.48](release-1-8-2-48.md) - 세션 메시지의 완료 훅 전달과 본문 첨부, Codex 계정 분산 직접 연결, 변경 줄 검수 의견, 보드 질문 답변, 세션 worktree와 트레이 시작 옵션, 로컬 업데이터 제거.
 * [Acedia 1.8.2.47](release-1-8-2-47.md) - 세션 재선택과 채팅·터미널 전환 시 터미널 키보드 포커스 복원.
 * [Acedia 1.8.2.46](release-1-8-2-46.md) - 프로젝트 보드 상단 탭 고정, 입력기 조합 중 Esc·Tab 전달과 Codex 받은편지함 알림의 한 번 붙여넣기 전달.

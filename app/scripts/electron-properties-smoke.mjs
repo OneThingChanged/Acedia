@@ -187,7 +187,7 @@ if (process.versions.electron) {
           await win.webContents.executeJavaScript(`window.fixtureShow('${screen}')`); await new Promise(resolve=>setTimeout(resolve,250));
           if(screen==='usage') {
             await fs.writeFile(path.join(process.env.ACEDIA_PROPERTIES_SCREENSHOTS,`status-bar-${width}.png`),(await win.webContents.capturePage()).toPNG());
-            await win.webContents.executeJavaScript("document.querySelector('.usage-status-provider').click()"); await new Promise(resolve=>setTimeout(resolve,150));
+            await win.webContents.executeJavaScript("document.querySelector('.usage-account-overview').click()"); await new Promise(resolve=>setTimeout(resolve,150));
           }
           await fs.writeFile(path.join(process.env.ACEDIA_PROPERTIES_SCREENSHOTS,`${screen}-${width}.png`),(await win.webContents.capturePage()).toPNG());
         }

@@ -5,11 +5,13 @@ import { applyRemovedAccounts, type RemovedAccounts } from "../lib/removedAccoun
 import { useAppLanguage } from "../lib/appLanguage";
 import "./ProviderAccounts.css";
 
-type Account = {
+export type LoginAccount = {
   id: string; label: string; state: string; failureReason?: string;
   identity?: { email: string; source: "local" } | null;
 };
-type Provider = "codex" | "claude";
+export type AccountProvider = "codex" | "claude";
+type Provider = AccountProvider;
+type Account = LoginAccount;
 const commands = {
   codex: { list: "codex_accounts_list", create: "codex_accounts_create", login: "codex_accounts_login", cancel: "codex_accounts_cancel_login", rename: "codex_accounts_rename", remove: "codex_accounts_remove" },
   claude: { list: "claude_accounts_list", create: "claude_accounts_create", login: "claude_accounts_login", cancel: "claude_accounts_cancel_login", rename: "claude_accounts_rename", remove: "claude_accounts_remove" },
@@ -29,8 +31,12 @@ const failureLabels: Record<string, [string, string]> = {
   login_start_failed: ["로그인을 시작하지 못했습니다. CLI 설치 상태를 확인하고 다시 시도하세요.", "Could not start login. Check the CLI installation and try again."],
 };
 
-const canSelectAsDefault = (account: Account) =>
+export const canSelectAsDefault = (account: Account) =>
   account.id === "default" ? account.state === "default" : account.state === "saved";
+
+export function listLoginAccounts(provider: AccountProvider) {
+  return invoke<LoginAccount[]>(commands[provider].list);
+}
 
 function useAccounts(provider: Provider) {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -41,7 +47,7 @@ function useAccounts(provider: Provider) {
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     try {
-      const list = await invoke<Account[]>(commands[provider].list);
+      const list = await listLoginAccounts(provider);
       if (live.current && request === sequence.current) {
         setAccounts(list); setLoading(false); setLoadError(false);
       }

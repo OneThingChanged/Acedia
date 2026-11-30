@@ -677,6 +677,7 @@ function App() {
   const [sidebarNavWidth, setSidebarNavWidth] = useState(loadSidebarWidth);
   const [renameScreenId, setRenameScreenId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsAccountProvider, setSettingsAccountProvider] = useState<"codex" | "claude">();
   useNativeViewOcclusion(settingsOpen);
   const [appTheme, setAppTheme] = useState<AppThemeId>(loadAppTheme);
   const [alwaysOnTop, setAlwaysOnTop] = useState(loadAlwaysOnTop);
@@ -3006,6 +3007,7 @@ function App() {
       const id = options.agentId ?? payload.worktreeSessionId ?? crypto.randomUUID();
       const tool = toolForId(payload.aiToolId);
       const addAgent = () => {
+        const defaults = loadAgentDefaults(tool.id);
         const next: Agent[] = [
           ...agentsRef.current,
           {
@@ -3018,15 +3020,15 @@ function App() {
             aiToolId: tool.id,
             aiLabel: tool.label,
             shellCommand: tool.id === "none" ? payload.shellCommand : undefined,
-            codexAccountId: !project.sshHostId && tool.id === "codex" ? payload.codexAccountId : undefined,
+            codexAccountId: !project.sshHostId && tool.id === "codex" ? payload.codexAccountId ?? defaults.codexAccountId : undefined,
             codexPoolAccountId: !project.sshHostId && tool.id === "codex" ? payload.codexPoolAccountId || undefined : undefined,
-            claudeAccountId: !project.sshHostId && tool.id === "claude" ? payload.claudeAccountId : undefined,
+            claudeAccountId: !project.sshHostId && tool.id === "claude" ? payload.claudeAccountId ?? defaults.claudeAccountId : undefined,
             dangerous: payload.dangerous && !!tool.dangerousFlag,
             launchOptions: !project.sshHostId && tool.command ? normalizeLaunchOptions(
               Object.prototype.hasOwnProperty.call(payload, "launchOptions")
-                ? payload.launchOptions : loadAgentDefaults(tool.id).launchOptions
+                ? payload.launchOptions : defaults.launchOptions
             ) : undefined,
-            useAltScreen: tool.id === "codex" ? payload.useAltScreen ?? loadAgentDefaults(tool.id).useAltScreen : undefined,
+            useAltScreen: tool.id === "codex" ? payload.useAltScreen ?? defaults.useAltScreen : undefined,
             status: options.background ? "idle" : "starting",
             runtimeStatus: options.background ? "idle" : "starting",
             ...(options.background ? { deferredStart: true, resumeEligible: false } : {}),
@@ -3161,6 +3163,11 @@ function App() {
     setOrganizationOffice(false);
     setWorkspaceMode('organization');
   }, []);
+
+  const openWorkBoardWindow = useCallback(() => {
+    void invoke('open_project_board').catch(error => pushToast('', text('프로젝트 보드', 'Project board'),
+      text(`보드 창을 열 수 없습니다. ${String(error)}`, `Could not open the board window. ${String(error)}`)));
+  }, [pushToast, text]);
 
   useEffect(() => {
     let stopped = false;
@@ -4647,7 +4654,7 @@ function App() {
             handleDesktopPetEnabledChange(!desktopPetEnabled)
           }
           settingsOpen={settingsOpen}
-          onToggleSettings={() => setSettingsOpen((open) => !open)}
+          onToggleSettings={() => { setSettingsAccountProvider(undefined); setSettingsOpen(open => !open); }}
           alwaysOnTop={alwaysOnTop}
           onToggleAlwaysOnTop={toggleAlwaysOnTop}
           onOpenNewWindow={openNewAppWindow}
@@ -4716,6 +4723,7 @@ function App() {
         <ProjectBoardPage
           hierarchyTarget={hierarchyTarget}
           startInOffice={organizationOffice}
+          onOpenWindow={openWorkBoardWindow}
           projectReferences={boardProjectReferences}
           renderHierarchy={(target, close) => renderBoardOrganization(target, true, close)}
           renderRelations={() => renderBoardOrganization({}, false)}
@@ -4794,6 +4802,7 @@ function App() {
           agents={agents}
           projects={projects}
           onSelectProject={selectProject}
+          onManageLoginAccounts={provider => { setSettingsAccountProvider(provider); setSettingsOpen(true); }}
         />
       )}
       <StartupUpdatePrompt enabled={runtimeFlags?.startup_update_enabled ?? false} />
@@ -4803,6 +4812,7 @@ function App() {
       {settingsOpen && (
         <SettingsModal
           projects={projects} onRunSavedCommand={runSavedCommand}
+          initialAccountProvider={settingsAccountProvider}
           theme={appTheme}
           onThemeChange={handleThemeChange}
           desktopPetEnabled={desktopPetEnabled}
@@ -4817,7 +4827,7 @@ function App() {
           onShowUsageBarChange={handleShowUsageBarChange}
           buildVariant={runtimeFlags?.build_variant ?? "standard"}
           updateProvider={runtimeFlags?.update_provider ?? "github"}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => { setSettingsOpen(false); setSettingsAccountProvider(undefined); }}
         />
       )}
       {catalogConfirmation.pending && (

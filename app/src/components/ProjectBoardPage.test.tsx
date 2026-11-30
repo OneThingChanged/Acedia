@@ -4,6 +4,11 @@ import { ProjectBoardPage } from './ProjectBoardPage';
 import { AppLanguageProvider } from '../lib/appLanguage';
 import type { BoardSnapshot } from '../lib/workBoard';
 describe('Board-only renderer without GUI automation', () => {
+  it('offers the separate window action from the workspace board only', () => {
+    const workspace = renderToStaticMarkup(<ProjectBoardPage onOpenWindow={() => {}} />);
+    expect(workspace).toContain('<button type="button" class="wb-open-window">새 창에서 열기</button>');
+    expect(renderToStaticMarkup(<ProjectBoardPage />)).not.toContain('wb-open-window');
+  });
   it('shows the newest attention items first across types and displays their dates', () => {
     const day = Date.UTC(2026, 10, 25, 4, 15);
     const data: BoardSnapshot = { revision: 'r', preferences: { viewMode: 'sessions' }, storageError: null,

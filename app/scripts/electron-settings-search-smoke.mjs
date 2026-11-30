@@ -377,7 +377,7 @@ async function exerciseStatusBar() {
   document.querySelector('[aria-label="status.resources"]').click();
   document.querySelector('[aria-label="status.ports"]').click(); await wait();
   check(!document.querySelector('.resource-monitor') && !document.querySelector('.ports-monitor'), 'Hidden monitor still mounted');
-  document.querySelector('.usage-status-provider').click(); await wait();
+  document.querySelector('.usage-account-overview').click(); await wait();
   check(document.querySelector('.properties-dialog').textContent.includes('계정 사용 한도'), 'Quota scope missing');
   check(document.querySelector('.usage-detail-window-meta').textContent.includes('10%'), 'Detail percentage mismatch');
   return 'STATUS_BAR_PREFERENCES_UI_OK';

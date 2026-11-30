@@ -73,7 +73,7 @@ it("uses legacy fallback values in remember mode without overriding fixed settin
 });
 
 it("ignores corrupt preferences and rejects retired tools or nonboolean permission choices", () => {
-  for (const raw of ["bad JSON", "null", "[]", '{"aiToolId":"gemini","dangerousByTool":{"codex":"true"}}']) {
+  for (const raw of ["bad JSON", "null", "[]", '{"aiToolId":"retired-provider","dangerousByTool":{"codex":"true"}}']) {
     stored.set(NEW_SESSION_PREFERENCES_KEY, raw);
     expect(newSessionToolId([])).toBe("claude");
     expect(newSessionDangerous("codex")).toBe(true);
@@ -82,6 +82,17 @@ it("ignores corrupt preferences and rejects retired tools or nonboolean permissi
   const before = stored.get(NEW_SESSION_PREFERENCES_KEY);
   rememberNewSession("retired-provider", true);
   expect(stored.get(NEW_SESSION_PREFERENCES_KEY)).toBe(before);
+});
+
+it("replaces remembered and inherited Gemini selections with Antigravity for new sessions", () => {
+  stored.set(NEW_SESSION_PREFERENCES_KEY, JSON.stringify({ aiToolId: "gemini", dangerousByTool: { gemini: true, agy: false } }));
+  saveAgentDefaults("agy", { ...loadAgentDefaults("agy"), dangerousDefaultMode: "remember" });
+  expect(newSessionToolId([])).toBe("agy");
+  expect(newSessionDangerous("agy")).toBe(false);
+  expect(newSessionToolId(["agy"])).toBe("claude");
+  rememberNewSession("codex", true);
+  expect(newSessionToolId([], "gemini")).toBe("agy");
+  expect(newSessionToolId(["agy"], "gemini")).toBe("codex");
 });
 
 it.each(["codex", "claude", "qwen", "agy"])("starts unconfigured %s ON without mutating storage and honors a creation override", toolId => {

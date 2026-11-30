@@ -3,6 +3,7 @@ import { availableAccountId } from "./removedAccounts";
 import { normalizeLaunchOptions, launchOptionsProblem, type LaunchOptions } from "./launchOptions";
 
 export const AGENT_DEFAULTS_KEY = "multiagent.agentDefaults.v1";
+const DEFAULTS_CHANGED = "multiagent:agent-defaults-changed";
 export type DangerousDefaultMode = "remember" | "on" | "off";
 export type AgentDefaults = {
   launchOptions?: LaunchOptions;
@@ -51,5 +52,20 @@ export function saveAgentDefaults(toolId: string, value: AgentDefaults): AgentDe
   if (problem) throw new Error(problem);
   stored[toolId] = normalized;
   localStorage.setItem(AGENT_DEFAULTS_KEY, JSON.stringify(stored));
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(DEFAULTS_CHANGED));
   return normalized;
+}
+
+export function subscribeAgentDefaults(listener: () => void) {
+  const sync = (event: StorageEvent) => {
+    if (event.key === AGENT_DEFAULTS_KEY || event.key === null) listener();
+  };
+  window.addEventListener("storage", sync);
+  window.addEventListener(DEFAULTS_CHANGED, listener);
+  window.addEventListener("multiagent:accounts-changed", listener);
+  return () => {
+    window.removeEventListener("storage", sync);
+    window.removeEventListener(DEFAULTS_CHANGED, listener);
+    window.removeEventListener("multiagent:accounts-changed", listener);
+  };
 }
