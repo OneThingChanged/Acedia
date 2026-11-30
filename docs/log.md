@@ -1,5 +1,9 @@
 # OKF Update Log
 
+## 2026-12-01
+
+* **1.8.2.49 EXE release**. Published stable v1.8.2.49 from product commit `97e0892`. The release adds status-bar account selection and quotas, a separate Project Board window, Work board double-click navigation and the Antigravity default for former Gemini selections. Built locally with the signed 1.8.2.42 APK from the previous release after the GitHub runner could not find a standalone APK asset. All 2,443 tests, packaging checks and public update verification passed. [Release record](release-1-8-2-49.md)
+
 ## 2026-11-29
 
 * **1.8.2.48 EXE release**: Published stable v1.8.2.48 at 23:26:14 KST from product commit 1a17ce3. All 288 files/2,436 tests, the TypeScript/Vite build, the bridge, app-startup and settings-search smokes, and the packaged bridge/Dashboard and lifecycle smokes of the same commit passed. The production updater detects 1.8.2.48 from 1.8.2.47 and 1.8.2.46 and accepts the downloaded installer; the three public assets match the local build in size and SHA-256, and the public EXE passes the NSIS CRC, payload and startup checks. Authenticode is `NotSigned`. Reuses signed APK 1.8.2.42; installation on the PCs in use remains separate. See the [release record](release-1-8-2-48.md).

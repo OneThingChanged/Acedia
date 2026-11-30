@@ -1,7 +1,7 @@
 ---
 type: Release
 title: Acedia 1.8.2.49
-status: draft
+status: published
 last_updated: 2026-12-01
 ---
 
@@ -18,3 +18,10 @@ last_updated: 2026-12-01
 - Use **Open in new window** in the Project Board header to detach the board. Double-click a session card on the Work board to open its conversation. Single-click a parent card to fold or unfold its child sessions.
 - Google sessions use Antigravity CLI. A saved Gemini preference selects Antigravity for new sessions. Existing Gemini conversation records are preserved.
 - The Windows installer bundles the signature-verified Android APK 1.8.2.42.
+
+## 검증
+
+- 제품 커밋 `97e08924088dd0a5706883e87ab613c206cd7dcf`의 Windows Standard EXE를 2026-12-01 00:33:27 KST에 게시했습니다. [GitHub 릴리스](https://github.com/OneThingChanged/Acedia/releases/tag/v1.8.2.49)
+- GitHub 러너는 독립 Android APK 자산을 찾지 못했습니다. 1.8.2.48의 공개 EXE에 포함된 APK와 SHA-256이 일치하는 1.8.2.42 APK의 서명을 검증해 로컬에서 같은 제품 커밋을 빌드했습니다.
+- 전체 289개 파일·2,443개 테스트, 의존성 감사, TypeScript·Vite·NSIS 빌드, 패키지 브리지·Dashboard·수명주기 검사를 통과했습니다. 패키지의 렌더러와 제품 버전을 빌드 산출물에 대조했습니다.
+- 업데이터는 1.8.2.48과 1.8.2.47에서 1.8.2.49를 감지했습니다. 공개 자산 세 개의 크기와 SHA-256이 로컬 빌드와 일치했고, 내려받은 EXE의 NSIS CRC·내부 압축 파일·설치 프로그램 시작 검사도 통과했습니다. Authenticode는 `NotSigned`이며 검증은 설치 시작 단계까지 진행했습니다.
