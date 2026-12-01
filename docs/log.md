@@ -1,5 +1,9 @@
 # OKF Update Log
 
+## 2026-12-02
+
+* **1.8.2.51 EXE release**. Published from product commit `ee8a082`. MCP child sessions default to the actual parent's provider, current model, effort, and Codex Fast tier. All 2,467 tests, packaged checks, and public updater verification passed. The installer bundles the signed Android APK 1.8.2.42. [Release record](release-1-8-2-51.md)
+
 ## 2026-12-01
 
 * **1.8.2.50 EXE release**. Published from product commit `df65759`. The release adds authorized draft replacement for session handoffs, live Claude model and effort changes, Remote image annotations, and MCP tools for session search, restart and registration removal. All 2,465 tests, packaged checks and public updater verification passed. It reuses signed Android APK 1.8.2.42. [Release record](release-1-8-2-50.md)
