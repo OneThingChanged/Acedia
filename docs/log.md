@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+* **1.8.2.50 EXE release**. Published from product commit `df65759`. The release adds authorized draft replacement for session handoffs, live Claude model and effort changes, Remote image annotations, and MCP tools for session search, restart and registration removal. All 2,465 tests, packaged checks and public updater verification passed. It reuses signed Android APK 1.8.2.42. [Release record](release-1-8-2-50.md)
+
 * **1.8.2.49 EXE release**. Published stable v1.8.2.49 from product commit `97e0892`. The release adds status-bar account selection and quotas, a separate Project Board window, Work board double-click navigation and the Antigravity default for former Gemini selections. Built locally with the signed 1.8.2.42 APK from the previous release after the GitHub runner could not find a standalone APK asset. All 2,443 tests, packaging checks and public update verification passed. [Release record](release-1-8-2-49.md)
 
 ## 2026-11-29

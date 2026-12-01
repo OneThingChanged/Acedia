@@ -1,7 +1,7 @@
 ---
 type: Release
 title: Acedia 1.8.2.50
-status: draft
+status: published
 last_updated: 2026-12-01
 ---
 
@@ -20,3 +20,10 @@ last_updated: 2026-12-01
 - Draw in the Remote image viewer with adjustable pen color and width, undo strokes, and attach the result to the chat draft as a new PNG.
 - The session management MCP can search sessions, restart idle sessions in the same conversation, and remove the registration of an approved inactive session.
 - The Windows installer bundles the signature-verified Android APK 1.8.2.42.
+
+## 검증
+
+- 제품 커밋 `df6575930cc8fa58c20d17446adc8223268cb163`의 Windows Standard EXE를 2026-12-01 21:33:09 KST에 게시했습니다. [GitHub 릴리스](https://github.com/OneThingChanged/Acedia/releases/tag/v1.8.2.50)
+- 전체 291개 파일·2,465개 테스트, 프로덕션 의존성 감사, TypeScript·Vite·NSIS 빌드, 패키지 브리지·Dashboard·수명주기 검사를 통과했습니다. 패키지의 제품 버전과 변경 파일을 빌드 소스에 대조했습니다.
+- 업데이터는 1.8.2.49와 1.8.2.48에서 새 릴리스를 감지했습니다. 공개 자산 세 개의 크기와 SHA-256이 로컬 산출물과 일치했습니다. 공개 EXE의 NSIS CRC·내부 압축 파일·설치 프로그램 시작 검사를 통과했습니다.
+- Windows EXE의 Authenticode 상태는 `NotSigned`입니다. 설치 검증 범위는 설치 프로그램 시작까지입니다.
