@@ -5,8 +5,12 @@
    Use `acedia_sessions_list` to filter by project, parent, provider, session
    name or active state. Continue with `nextAfter` and the same filters.
 2. For a new child with a first task, prefer `acedia_session_run` with a stable
-   requestKey, explicit project/folder when needed, and the requested provider.
-   For registration only use `acedia_session_create` with `start:false`.
+   requestKey and the appropriate project/folder. For registration only use
+   `acedia_session_create` with `start:false`. In both tools, omit `aiToolId`
+   and `modelSettings` unless the user requests a specific provider or model
+   configuration. The child then inherits the actual parent's provider, current
+   model, effort and Codex Fast tier at creation. An explicitly different provider
+   uses its own defaults.
 3. Start an existing OFFLINE target with `acedia_session_start`. An active
    target is retained. The background API does not select a pane or focus a
    window. A successful start is not evidence that a prompt was accepted.

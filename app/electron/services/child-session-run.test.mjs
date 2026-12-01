@@ -6,6 +6,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ChildLaunchPolicy, childLaunchPreferences } from './child-launch-policy.mjs';
 import { WorkspaceManagement } from './workspace-management.mjs';
 import { SessionRuns } from './session-runs.mjs';
+import { SessionModelMemory } from './session-model-memory.mjs';
+import { lastCodexThreadModel } from './session-model-service.mjs';
 import { SessionMessages } from './session-messages.mjs';
 import { SessionDeliveries, deliveryComposerReady, deliveryEvidence, claudeDeliveryEvidence } from './session-delivery.mjs';
 import { SessionReadiness } from './session-readiness.mjs';
@@ -74,7 +76,7 @@ for (const [ownerTool, childTool, serviceTier, model] of [
   const options = { file: path.join(root, 'runs.json'), create: (ownerId, body, id) => workspace.createItem('create-session', body, ownerId, id),
     readiness: body => readiness.handle(body), messages, context, active: id => contexts.has(id) };
   const runs = new SessionRuns(options); cleanup.push(() => runs.close());
-  const body = { projectId: 'project', aiToolId: childTool, name: 'Child', requestKey: 'one', message: '한글 작업\n원문 보존', waitMs: 1000 };
+  const body = { projectId: 'project', ...(ownerTool !== childTool ? { aiToolId: childTool } : {}), name: 'Child', requestKey: 'one', message: '한글 작업\n원문 보존', waitMs: 1000 };
   const result = await runs.handle({ action: 'run', agentId: 'owner', body });
   expect(result.phase, JSON.stringify(result)).toBe('started'); expect(result.delivery).toMatchObject({ status: 'started', targetId: result.sessionId });
   expect(create).toHaveBeenCalledOnce(); expect(submit).toHaveBeenCalledOnce();
@@ -91,6 +93,29 @@ for (const [ownerTool, childTool, serviceTier, model] of [
   expect((await restored.handle({ action: 'run-status', agentId: 'owner', body: { requestKey: 'one' } })).phase).toBe('started');
   await expect(restored.handle({ action: 'run-status', agentId: 'other-parent', body: { requestKey: 'one' } })).rejects.toMatchObject({ statusCode: 404 });
   expect(create).toHaveBeenCalledOnce(); expect(submit).toHaveBeenCalledOnce();
+});
+
+it('inherits a live GPT-6.1 Sol xhigh Fast checkpoint before another Codex turn', async () => {
+  const f = policyFixture(), root = temp();
+  const modelSettings = { model: 'gpt-6.1-sol', effort: 'xhigh', serviceTier: 'priority' };
+  const transcript = path.join(root, 'session.jsonl');
+  const entry = { ...f.options.parent(), cwd: root, startedAt: Date.now() - 1000 };
+  const memory = new SessionModelMemory(path.join(root, 'models.json'));
+  memory.started(entry);
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'event_msg', timestamp: new Date().toISOString(), payload: {
+    type: 'thread_settings_applied', thread_settings: { model: modelSettings.model, reasoning_effort: modelSettings.effort, service_tier: modelSettings.serviceTier },
+  } }) + '\n');
+  f.options.models.mockResolvedValue({ models: [...modelList('codex'), { model: modelSettings.model, efforts: [{ effort: modelSettings.effort }] }] });
+  f.policy.refreshParent = vi.fn(async () => {
+    const checkpoint = await lastCodexThreadModel(transcript, entry.startedAt);
+    f.change({ modelSettings: memory.remember(entry, null, checkpoint) });
+  });
+
+  expect(await f.policy.resolve({ ownerId: 'owner', aiToolId: 'codex' })).toMatchObject({ modelSettings });
+  expect(f.policy.refreshParent).toHaveBeenCalledExactlyOnceWith('owner');
+  const override = { ...settings.codex, serviceTier: 'default' };
+  expect(await f.policy.resolve({ ownerId: 'owner', aiToolId: 'codex', modelSettings: override })).toMatchObject({ modelSettings: override });
+  expect(f.policy.refreshParent).toHaveBeenCalledTimes(1);
 });
 
 it.each(['priority', null])('preserves an explicit Codex native tier (%s) and rejects it for Claude', async serviceTier => {

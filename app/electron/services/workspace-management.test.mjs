@@ -128,6 +128,25 @@ it('rejects invalid start/parent/folder options without creating or launching a 
   expect(f.create).toHaveBeenCalledTimes(1);
 });
 
+it('defaults to the designated parent provider and resolves launch settings against that parent', async () => {
+  const f = fixture();
+  const modelSettings = { model: 'sonnet', effort: 'high' };
+  const parent = { id: 'manager', projectId: 'own', aiToolId: 'claude' };
+  f.catalog.projects.push({ id: 'own', folder: f.root });
+  f.catalog.agents.push({ id: 'caller', projectId: 'own', aiToolId: 'codex' }, parent);
+  f.catalog.availableTools.push({ id: 'claude', label: 'Claude' });
+  f.service.resolveLaunch = vi.fn(async () => ({ modelSettings, claudeAccountId: 'parent-account' }));
+  const body = { projectId: 'own', parentSessionId: 'manager', requestKey: 'inherit' };
+
+  const child = await f.call('create-session', body);
+  expect(f.service.resolveLaunch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ownerId: 'manager', aiToolId: 'claude' }));
+  expect(f.create.mock.lastCall[0]).toMatchObject({ aiToolId: 'claude', modelSettings, claudeAccountId: 'parent-account',
+    sessionHierarchy: { parentId: 'manager', createdById: 'caller', inheritModel: false } });
+  parent.aiToolId = 'codex';
+  expect(await f.call('create-session', body)).toMatchObject({ created: false, sessionId: child.sessionId });
+  expect(f.create).toHaveBeenCalledOnce();
+});
+
 it('retains a timeout result so a retry cannot create another session, and reports registered sessions whose launch failed', async () => {
   const f = fixture(); const first = await f.call('create-project', { folder: f.root });
   f.create.mockRejectedValueOnce(Object.assign(new Error('acknowledgement timeout'), { statusCode: 504 }));

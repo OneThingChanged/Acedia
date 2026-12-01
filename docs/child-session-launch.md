@@ -1,6 +1,6 @@
 # Codex·Claude 하위 세션 자동 준비
 
-적용 버전: Standard EXE 1.8.2.11. 기존 실행 중인 이전 EXE에는 업데이트·재시작 후 적용한다.
+자동 준비는 Standard EXE 1.8.2.11부터 제공한다. 부모 제공자 자동 선택과 현재 모델 설정 확인은 Standard EXE 1.8.2.51부터 적용한다.
 
 부모가 하위 세션을 생성하고 첫 작업을 전달할 때 탭 열기, 창 show/focus,
 전역 키보드·마우스 입력을 사용하지 않는다. Codex → Codex, Codex → Claude,
@@ -16,7 +16,6 @@ Claude → Codex, Claude → Claude를 지원한다.
 {
   "projectId": "<parent-project-id>",
   "name": "독립 검증",
-  "aiToolId": "claude",
   "requestKey": "validation_001",
   "message": "지정한 파일을 검토하고 검증 결과를 보고하세요.",
   "waitMs": 10000
@@ -38,8 +37,11 @@ HTTP 계약은 `POST /integration/v1/workspace/run`과 `.../run-status`다.
 
 ## 실행 전 확정하는 값
 
-- 같은 제공자: 부모의 실제 계정, 알려진 현재 모델·effort·Fast를 복사한다.
-  이후 부모 설정이 바뀌어도 생성된 자식은 동적으로 모델을 상속하지 않는다.
+- `aiToolId`를 생략하면 부모의 제공자를 사용한다. 같은 제공자인 자식은 부모의 실제
+  계정과 생성 시점에 확인한 모델·effort·Codex Fast를 이어받는다. 예를 들어 Codex
+  부모가 GPT-6.1 Sol, xhigh, `/fast` 상태라면 자식도 이 설정으로 시작한다.
+  실행 중인 Codex는 새 턴 전이라도 현재 대화의 설정 기록을 확인한다. 부모가 이후
+  설정을 바꾸면 이미 생성된 자식은 생성 당시의 설정을 유지한다.
 - 다른 제공자: 해당 제공자의 계정·모델 기본값을 사용한다. Codex 모델이나 Fast를
   Claude로 복사하지 않는다.
 - `accountId`, `modelSettings`, `dangerous`는 이번 새 자식에만 적용하는 명시적 선택이다.

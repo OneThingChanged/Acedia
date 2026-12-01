@@ -10,12 +10,19 @@ export function childLaunchPreferences(values, provider) {
   return { ...prefs, ...(remember && typeof remembered === 'boolean' ? { dangerous: remembered } : {}) };
 }
 export class ChildLaunchPolicy {
-  constructor({ parent, preferences, defaults, accounts, models }) {
-    Object.assign(this, { parent, preferences, defaults, accounts, models });
+  constructor({ parent, refreshParent, preferences, defaults, accounts, models }) {
+    Object.assign(this, { parent, refreshParent, preferences, defaults, accounts, models });
   }
   async resolve({ ownerId, aiToolId, modelSettings, accountId, dangerous }) {
     if (!['codex', 'claude'].includes(aiToolId)) throw fail('자동 하위 실행은 Codex·Claude만 지원합니다.');
-    const parent = this.parent(ownerId), same = parent?.aiToolId === aiToolId;
+    let parent = this.parent(ownerId);
+    const same = parent?.aiToolId === aiToolId;
+    if (same && !modelSettings && this.refreshParent) {
+      await this.refreshParent(ownerId);
+      const refreshed = this.parent(ownerId);
+      if (refreshed?.aiToolId !== aiToolId || refreshed.generation !== parent.generation) throw fail('모델 확인 중 부모 세션이 변경되었습니다. 다시 조회하세요.');
+      parent = refreshed;
+    }
     const identity = value => JSON.stringify([value?.id, value?.aiToolId, value?.generation, value && selectedAccountId(value), value?.codexPoolAccountId, value?.modelSettings]);
     const expected = identity(parent);
     const prefs = await this.preferences(aiToolId);

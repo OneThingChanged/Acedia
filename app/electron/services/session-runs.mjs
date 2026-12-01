@@ -57,12 +57,14 @@ export class SessionRuns {
       if (!r) {
         if (this.records.length >= 100) throw fail('하위 실행 기록 한도입니다.', 507);
         if (this.records.filter(r => r.phase === 'creating' || preparing.has(r.phase) || r.phase === 'sending').length >= 4) throw fail('동시에 준비하는 하위 세션은 최대 4개입니다. 기존 실행을 확인하세요.', 409);
-        if (!['codex', 'claude'].includes(body.aiToolId || 'codex')) throw fail('Codex 또는 Claude를 지정하세요.');
+        const parent = this.context(agentId)?.entry;
+        const aiToolId = body.aiToolId || parent?.aiToolId || 'codex';
+        if (!['codex', 'claude'].includes(aiToolId)) throw fail('Codex 또는 Claude를 지정하세요.');
         const { message: _, ...creation } = options;
-        r = { ownerId: agentId, requestKey: body.requestKey, sessionId: randomUUID(), signature, creation: { ...creation, aiToolId: body.aiToolId || 'codex' },
+        r = { ownerId: agentId, requestKey: body.requestKey, sessionId: randomUUID(), signature, creation: { ...creation, aiToolId },
           message, phase: 'creating', createdAt: this.now(), updatedAt: this.now() };
         this.records.push(r); this.save();
-        this.parents.set(r.sessionId, this.context(agentId)?.entry);
+        this.parents.set(r.sessionId, parent);
         this.launch(r);
       }
     }

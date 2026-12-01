@@ -21,6 +21,8 @@ after all required tasks passed review. A requestKey or WORK indicator is not
 completion evidence. Questions and approvals must be answered by the user.
 
 For one new child with an initial instruction, `acedia_session_run` provides
-a durable create-and-deliver workflow. Reconcile the same requestKey through
+a durable create-and-deliver workflow. Omit `aiToolId` and `modelSettings`
+by default so the child starts with this parent's current provider, model,
+effort and Codex Fast tier. Reconcile the same requestKey through
 `acedia_session_run_status`; do not switch to create/send with a new key after
 a timeout. Existing sessions use the session message workflow instead.

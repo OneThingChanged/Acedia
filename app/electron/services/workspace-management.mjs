@@ -139,7 +139,6 @@ export class WorkspaceManagement {
     const allowed = action === 'create-project' ? ['folder', 'name', 'aiToolId', 'start'] : ['projectId', 'name', 'aiToolId', 'requestKey', 'parentSessionId', 'folder', 'start', 'modelSettings', 'accountId', 'dangerous'];
     if (Object.keys(body).some(key => !allowed.includes(key))) throw fail('지원하지 않는 생성 옵션입니다.');
     if (Object.entries(body).some(([key, value]) => ['start', 'dangerous'].includes(key) ? typeof value !== 'boolean' : key === 'modelSettings' ? !value || typeof value !== 'object' || Array.isArray(value) : key === 'parentSessionId' ? value !== null && typeof value !== 'string' : typeof value !== 'string')) throw fail('생성 옵션의 자료형을 확인하세요.');
-    const aiToolId = string(body.aiToolId) || 'codex';
     const name = string(body.name);
     if (name.length > 120 || /[\x00-\x1f]/.test(name)) throw fail('이름은 제어 문자 없이 120자 이내로 입력하세요.');
     let projectId, project, key;
@@ -178,7 +177,9 @@ export class WorkspaceManagement {
     const parentId = action === 'create-session' ? explicitParent ? body.parentSessionId : caller?.projectId === projectId ? agentId : undefined : undefined;
     const parent = parentId ? (this.catalog().agents || []).find(a => a.id === parentId) : null;
     if (parentId && (!parent || parent.projectId !== projectId || parent.sshHostId)) throw fail('부모는 같은 로컬 프로젝트에 등록된 세션이어야 합니다.', 409);
-    const signature = JSON.stringify({ action, projectId: action === 'create-session' ? projectId : null, name, aiToolId, parentId: parentId || null, folder: folder || null, start: body.start !== false, modelSettings: body.modelSettings, accountId: body.accountId, dangerous: body.dangerous });
+    const requestedTool = string(body.aiToolId);
+    const aiToolId = requestedTool || parent?.aiToolId || 'codex';
+    const signature = JSON.stringify({ action, projectId: action === 'create-session' ? projectId : null, name, aiToolId: requestedTool, parentId: parentId || null, folder: folder || null, start: body.start !== false, modelSettings: body.modelSettings, accountId: body.accountId, dangerous: body.dangerous });
     const previous = this.results.get(key);
     if (previous) {
       if (action === 'create-session' && signature !== previous.signature) throw fail('같은 requestKey에 다른 생성 옵션을 사용할 수 없습니다.', 409);
@@ -191,7 +192,7 @@ export class WorkspaceManagement {
     const promise = Promise.resolve().then(async () => {
       let launch;
       if (this.resolveLaunch && ['codex', 'claude'].includes(aiToolId)) {
-        try { launch = await this.resolveLaunch({ ownerId: agentId, aiToolId, modelSettings: body.modelSettings, accountId: body.accountId, dangerous: body.dangerous }); }
+        try { launch = await this.resolveLaunch({ ownerId: parentId || agentId, aiToolId, modelSettings: body.modelSettings, accountId: body.accountId, dangerous: body.dangerous }); }
         catch (error) { throw Object.assign(fail(String(error?.message || error), error?.statusCode || 500), { nothingCreated: true }); }
       }
       return this.create({ ...(reservedId ? { id: reservedId } : {}), projectId, ...(project ? { project } : {}), name: project ? 'Session 1' : name || 'New session', aiToolId, workspaceManaged: true, start: body.start !== false,

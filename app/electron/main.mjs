@@ -1469,7 +1469,12 @@ const childLaunchPolicy = new ChildLaunchPolicy({
     const agent = sessionModelAgent(id), entry = ptys.get(id);
     return agent ? { ...agent, ...(entry ? { generation: entry.startedAt, codexAccountId: entry.codexAccountId, claudeAccountId: entry.claudeAccountId,
       codexPoolAccountId: entry.poolRouted ? accountPool.state.sessions[id]?.accountId || agent.codexPoolAccountId : agent.codexPoolAccountId,
-      modelSettings: sessionModelMemory.remember(entry) || entry.runtimeModelSettings || entry.modelSettings || agent.modelSettings } : {}) } : null;
+      modelSettings: sessionModelMemory.remember(entry) || entry.runtimeModelSettings || entry.modelSettings || agent.modelSettings }
+      : { modelSettings: sessionModelMemory.lastSettings(agent) || agent.modelSettings }) } : null;
+  },
+  refreshParent: async id => {
+    const agent = sessionModelAgent(id), live = ptys.get(id);
+    if (agent && live && !live.ssh) await observeSessionModel(agent, live, selectedAccountId(live));
   },
   preferences: async provider => {
     const snapshot = await readStorageSnapshot();
@@ -1584,6 +1589,28 @@ function sessionModelTranscript(id, provider, accountId, sessionId) {
   const resolved = resolveChatTranscriptBySession(provider, sessionId, { toolId: provider, accountId })?.path;
   return matches(resolved) ? resolved : null;
 }
+async function observeSessionModel(agent, live, accountId) {
+  const provider = agent.aiToolId;
+  const currentSessionId = () => agentSessionIds.get(agent.id) || live?.resumeContext?.sessionId || agent.lastSessionId;
+  const sessionId = currentSessionId();
+  const transcript = sessionModelTranscript(agent.id, provider, accountId, sessionId);
+  // Read current-process settings even if no new turn has followed /fast.
+  // Older turns must not override the settings applied by the replacement CLI.
+  const checkpoint = provider === "codex" && live && sessionId ? await lastCodexThreadModel(transcript, live.startedAt) : null;
+  const turnModel = checkpoint ? null : await lastTurnModel(transcript, provider,
+    live?.claudeLiveModelAt ?? (normalizeSessionModel(live?.modelSettings) ? live.startedAt : undefined));
+  if (ptys.get(agent.id) !== live || currentSessionId() !== sessionId) {
+    throw Object.assign(new Error("모델 확인 중 세션 상태가 바뀌었습니다. 다시 확인하세요."), { statusCode: 409 });
+  }
+  if (live?.claudeLiveModelAt && turnModel) {
+    live.runtimeModelSettings = { ...live.runtimeModelSettings, ...turnModel };
+  }
+  const current = live ? sessionModelMemory.remember(live, turnModel, checkpoint)
+    : sessionModelMemory.lastSettings(agent) || turnModel;
+  return { current: current || normalizeSessionModel(live?.modelSettings) || null,
+    currentSource: live?.runtimeModelSettings || nativeCodexModel(live) ? "native" : turnModel ? "last-turn"
+      : live?.modelSettings ? "launch" : current ? "remembered" : "unknown" };
+}
 async function sessionModelCatalog(agent) {
   const live = ptys.get(agent.id);
   const provider = agent.aiToolId;
@@ -1594,31 +1621,15 @@ async function sessionModelCatalog(agent) {
   if (ptys.get(agent.id) !== live || currentAgent?.aiToolId !== provider || selectedAccountId(currentAgent) !== selectedAccountId(agent)) {
     throw new Error("세션 또는 계정이 바뀌었습니다. 모델 목록을 다시 확인하세요.");
   }
-  const currentSessionId = () => agentSessionIds.get(agent.id) || live?.resumeContext?.sessionId || agent.lastSessionId;
-  const sessionId = currentSessionId();
-  const transcript = sessionModelTranscript(agent.id, provider, accountId, sessionId);
-  // Read current-process settings even if no new turn has followed /fast.
-  // Older turns must not override the settings applied by the replacement CLI.
-  const checkpoint = provider === "codex" && live && sessionId ? await lastCodexThreadModel(transcript, live.startedAt) : null;
-  const turnModel = checkpoint ? null : await lastTurnModel(transcript, provider,
-    live?.claudeLiveModelAt ?? (normalizeSessionModel(live?.modelSettings) ? live.startedAt : undefined));
-  if (ptys.get(agent.id) !== live || currentSessionId() !== sessionId) throw new Error("세션 상태가 바뀌었습니다. 모델 목록을 다시 확인하세요.");
-  if (live?.claudeLiveModelAt && turnModel) {
-    live.runtimeModelSettings = { ...live.runtimeModelSettings, ...turnModel };
-  }
-  const current = live ? sessionModelMemory.remember(live, turnModel, checkpoint)
-    : sessionModelMemory.lastSettings(agent) || turnModel;
+  const observed = await observeSessionModel(agent, live, accountId);
   // Include a model actually used by this Claude session (full IDs, 3P models)
   // in addition to the installed CLI's documented aliases.
   const models = provider === "claude" ? [...result.models] : result.models;
-  if (provider === "claude") for (const setting of [current, agent.modelSettings]) {
+  if (provider === "claude") for (const setting of [observed.current, agent.modelSettings]) {
     const known = normalizeSessionModel(setting);
     if (known && !models.some(item => item.model === known.model)) models.push({ ...result.models[0], model: known.model, label: known.model });
   }
-  return { models, accountLabel: result.accountLabel, capabilitiesSource: result.capabilitiesSource || "account",
-    current: current || normalizeSessionModel(live?.modelSettings) || null,
-    currentSource: live?.runtimeModelSettings || nativeCodexModel(live) ? "native" : turnModel ? "last-turn"
-      : live?.modelSettings ? "launch" : current ? "remembered" : "unknown" };
+  return { models, accountLabel: result.accountLabel, capabilitiesSource: result.capabilitiesSource || "account", ...observed };
 }
 async function rememberSessionModel(id) {
   const entry = ptys.get(id);
