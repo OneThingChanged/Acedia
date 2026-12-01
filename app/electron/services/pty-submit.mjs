@@ -22,6 +22,7 @@ export async function submitPtyMessage({
   writeInput = value => ptyProcess.write(value),
   waitForOutputQuiet = true,
   forceBracketedPaste = false,
+  prepareInput = null,
   draftReady = null,
   confirm = null,
   confirmTimeoutMs = 8000,
@@ -35,6 +36,7 @@ export async function submitPtyMessage({
   pending.add(ptyProcess);
   let subscription;
   try {
+    if (prepareInput && (!await prepareInput() || !isCurrent())) return false;
     let lastOutput = now();
     let sawOutput = false;
     const observesOutput = typeof ptyProcess.onData === "function";

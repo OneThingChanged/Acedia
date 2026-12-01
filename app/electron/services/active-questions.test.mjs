@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { ActiveQuestions, AsyncQuestionNotifier, QUESTION_TAIL_BYTES } from './active-questions.mjs';
 import { hasQueuedCodexQuestion, codexQuestionFrame } from './question-responder.mjs';
 import { CommandApprovalResponder } from './command-approval.mjs';
-import { SessionDeliveries, deliveryComposerReady } from './session-delivery.mjs';
+import { SessionDeliveries, deliveryComposerHasDraft, deliveryComposerReady } from './session-delivery.mjs';
 import { SessionMessages } from './session-messages.mjs';
 import { SessionReadiness } from './session-readiness.mjs';
 import { TrackedTerminalFilter } from './terminal-stream.mjs';
@@ -102,13 +102,13 @@ describe('active question tail monitor', () => {
       const source = await fs.readFile(new URL('../main.mjs', import.meta.url), 'utf8');
       const stopSource = source.match(/function claudeDeliveryStopAt\([^\n]+\n[\s\S]*?\r?\n\}/)?.[0];
       const readSource = source.match(/async function currentQuestion\(id\) \{[\s\S]*?\r?\n\}/)?.[0];
-      const readySource = source.match(/ready: (\(target, \{ freshSession = false, resumedSession = false, cancelledAt \} = \{\}\) => \{[\s\S]*?\r?\n  \}),/)?.[1];
+      const readySource = source.match(/ready: (\(target, \{ freshSession[^}\n]*\} = \{\}\) => \{[\s\S]*?\r?\n  \}),/)?.[1];
       expect(stopSource && readSource && readySource).toBeTruthy();
       const { read, ready } = vm.runInNewContext(`(() => { ${stopSource}\n${readSource}\nreturn { read: currentQuestion, ready: ${readySource} }; })()`, {
         ptys, monitorHooks, agentSessionIds: new Map([[receiver.id, sessionId]]), commandApprovals: { read: () => null },
         accountTranscriptRoot: () => root, selectedAccountId: () => 'default',
         agentTranscripts: new Map([[receiver.id, transcriptPath]]), activeQuestions: new ActiveQuestions(),
-        deliveryComposerReady, questionResponder: { isBusy: () => false }, capacityRetry: { isActive: () => false },
+        deliveryComposerReady, deliveryComposerHasDraft, questionResponder: { isBusy: () => false }, capacityRetry: { isActive: () => false },
         forceClosing: false, deliveryAccountBlock: () => null,
       });
       const submit = vi.fn(async (_id, _entry, text) => {

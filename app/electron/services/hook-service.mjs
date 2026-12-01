@@ -651,6 +651,7 @@ export class HookService {
 
     if (url.pathname.startsWith('/integration/v1/workspace/')) {
       const action = request.method === 'GET' && url.pathname === '/integration/v1/workspace/projects' ? 'list'
+        : request.method === 'POST' && url.pathname === '/integration/v1/workspace/list-sessions' ? 'list-sessions'
         : request.method === 'GET' && url.pathname === '/integration/v1/workspace/capabilities' ? 'capabilities'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/board' ? 'board'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/dashboard' ? 'dashboard'
@@ -659,10 +660,12 @@ export class HookService {
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/session-settings' ? 'session-settings'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/session-routing' ? 'session-routing'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/start' ? 'start'
+        : request.method === 'POST' && url.pathname === '/integration/v1/workspace/restart-session' ? 'restart-session'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/session-status' ? 'session-status'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/run' ? 'run'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/run-status' ? 'run-status'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/stop' ? 'stop'
+        : request.method === 'POST' && url.pathname === '/integration/v1/workspace/delete-session' ? 'delete-session'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/organize-sessions' ? 'organize-sessions'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/relocate-sessions' ? 'relocate-sessions'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/send' ? 'send'

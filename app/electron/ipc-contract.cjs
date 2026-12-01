@@ -407,7 +407,9 @@ function assertInvokeRequest(command, rawArgs) {
       break;
     case "set_session_model":
       assertId(args);
-      if (args.restart !== true) throw new TypeError("Chat model changes must apply to the session");
+      if (args.live === true ? args.restart != null : args.live != null || args.restart !== true) {
+        throw new TypeError("Chat model changes must apply to the session");
+      }
       if (!args.settings || typeof args.settings.model !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(args.settings.model)
         || (args.settings.effort != null && (typeof args.settings.effort !== "string" || !/^(none|minimal|low|medium|high|xhigh|max|ultra)$/.test(args.settings.effort)))) {
         throw new TypeError("Invalid session model settings");
@@ -554,6 +556,7 @@ function assertInvokeRequest(command, rawArgs) {
       break;
     case "restart_session_model":
       assertId(args);
+      if (args.activationRequestId !== undefined && (typeof args.activationRequestId !== 'string' || !SESSION_STORAGE_ID_RE.test(args.activationRequestId))) throw new TypeError("Invalid activation request id");
       if (args.codexPoolAccountId != null && (typeof args.codexPoolAccountId !== "string" || !SESSION_STORAGE_ID_RE.test(args.codexPoolAccountId))) throw new TypeError("Invalid routed account id");
       break;
     case "complete_remote_session_create":

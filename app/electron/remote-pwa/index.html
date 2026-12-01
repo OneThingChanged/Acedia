@@ -471,9 +471,22 @@
           <button class="icon-button" id="filePreviewClose" type="button" title="미리보기 닫기" aria-label="미리보기 닫기">×</button>
         </header>
         <div class="file-preview-image-tools" id="filePreviewImageTools" hidden>
-          <button class="small-button" type="button" data-image-zoom="out" title="축소" aria-label="축소" disabled>−</button>
-          <button class="small-button" type="button" data-image-zoom="fit" title="화면에 맞추기" aria-label="화면에 맞추기" disabled>100%</button>
-          <button class="small-button" type="button" data-image-zoom="in" title="확대" aria-label="확대" disabled>+</button>
+          <div class="file-preview-tool-group">
+            <button class="small-button" type="button" data-image-zoom="out" title="축소" aria-label="축소" disabled>−</button>
+            <button class="small-button" type="button" data-image-zoom="fit" title="화면에 맞추기" aria-label="화면에 맞추기" disabled>100%</button>
+            <button class="small-button" type="button" data-image-zoom="in" title="확대" aria-label="확대" disabled>+</button>
+            <button class="small-button" id="imageDrawToggle" type="button" aria-pressed="false">그리기</button>
+          </div>
+          <div class="file-preview-tool-group" id="imageDrawTools" hidden>
+            <input type="color" id="imageDrawColor" value="#ff4747" aria-label="펜 색상" title="펜 색상">
+            <select id="imageDrawWidth" aria-label="펜 굵기" title="펜 굵기">
+              <option value="4">4 px</option>
+              <option value="8" selected>8 px</option>
+              <option value="16">16 px</option>
+            </select>
+            <button class="small-button" id="imageDrawUndo" type="button" disabled>되돌리기</button>
+            <button class="small-button image-draw-attach" id="imageDrawAttach" type="button" disabled>채팅에 첨부</button>
+          </div>
         </div>
         <div class="file-preview-body">
           <div class="file-preview-message" id="filePreviewMessage" role="status" aria-live="polite" aria-busy="false">파일을 불러오는 중…</div>
@@ -481,7 +494,10 @@
           <article class="document-markdown file-preview-markdown" id="filePreviewMarkdown" hidden></article>
           <video id="filePreviewVideo" class="remote-video" controls playsinline preload="metadata" hidden></video>
           <div class="file-preview-image-wrap" id="filePreviewImageWrap" hidden>
-            <img id="filePreviewImage" alt="" draggable="false">
+            <div class="file-preview-image-surface" id="filePreviewImageSurface">
+              <img id="filePreviewImage" alt="" draggable="false">
+              <canvas class="file-preview-image-ink" id="filePreviewImageInk" aria-hidden="true" hidden></canvas>
+            </div>
           </div>
         </div>
       </section>
@@ -541,6 +557,8 @@
         <label class="session-editor-field"><span>모델</span><select id="sessionModelSelect" disabled></select></label>
         <label class="session-editor-field"><span>Reasoning effort</span><select id="sessionEffortSelect" disabled></select><small id="sessionEffortHint"></small></label>
         <label class="session-editor-field" id="sessionFastField" hidden><span>Fast</span><select id="sessionFastSelect"><option value="keep">현재 유지</option><option value="default">꺼짐</option><option value="fast">켜짐</option></select></label><p class="session-model-note" id="sessionModelDefaultNote" hidden>기본 모델은 설정이 없는 세션에 적용합니다. 세션별 선택은 그대로 유지합니다.</p><p class="session-model-note" id="sessionModelSessionNote">설정은 이 세션에만 저장합니다. 재시작하면 같은 대화를 이어갑니다. 작업 중에는 다음 시작에 적용할 설정을 저장하세요.</p>
+        <p class="session-model-note" id="sessionModelLiveNote" hidden>지금 적용은 현재 Claude 세션에만 반영됩니다.</p>
+        <p class="session-model-note" id="sessionModelLiveWaiting" hidden>작업이 끝나고 터미널 입력창이 비면 적용할 수 있습니다.</p>
         <p class="session-editor-message" id="sessionModelMessage" role="status" hidden></p>
         <button class="small-button" id="sessionModelRetry" type="button" hidden>다시 불러오기</button>
         <footer>

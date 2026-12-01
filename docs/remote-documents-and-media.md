@@ -46,6 +46,7 @@ described here runs after that document's authentication and approval checks.
 * [Large HTML previews (1.8.1.50 EXE)](#large-html-previews-18150-exe)
 * [Result folder links (1.8.1.62)](#result-folder-links-18162)
 * [Image zoom (1.8.1.62)](#image-zoom-18162)
+* [Draw on a chat image](#draw-on-a-chat-image)
 * [Original file downloads](#original-file-downloads)
 * [Hosting (1.8.1.20 source, published in 1.8.1.22)](#hosting-18120-source-published-in-18122)
 * [Remote video playback (1.8.1.21 source, published in 1.8.1.22)](#remote-video-playback-18121-source-published-in-18122)
@@ -144,6 +145,18 @@ worker cache v92 includes it. Source validation covers wheel/pinch anchor math a
 scale bounds, existing document layout and service endpoints, and real Electron
 375px/844px/1280px image buttons, mouse wheel, drag, CDP-generated touch pinch,
 fit reset and transition to HTML previews. This does not claim an installed APK test.
+
+## Draw on a chat image
+
+Open an image in a Remote chat and select **Draw** in the preview toolbar. Draw
+with a mouse, stylus, or finger. The toolbar lets you pick a pen color and width,
+and undo the last stroke. Toggle **Draw** off to pan the image while keeping the
+strokes visible.
+
+**Attach to chat** creates a separate PNG in the same chat's message draft. Send
+the draft when it is ready. The original file is preserved. The PNG keeps its
+aspect ratio and is scaled down as needed to fit the 4096-pixel longest side and
+the chat attachment size limit.
 
 ## Original file downloads
 

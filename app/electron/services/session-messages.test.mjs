@@ -19,7 +19,12 @@ function fixture() {
   cleanups.push(() => { if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('acedia-session-text-')) throw Error('Unexpected cleanup path'); fs.rmSync(root, { recursive: true }); });
   const agents = [{ id: 'sender', name: '한글 관리자', projectId: 'p', aiToolId: 'codex' }, { id: 'receiver', name: '수신자', projectId: 'p', aiToolId: 'codex' }, { id: 'other', name: 'Other', projectId: 'p', aiToolId: 'claude' }];
   const active = new Set(['sender', 'receiver', 'other']);
-  const context = id => active.has(id) ? { entry: { aiToolId: 'codex' }, conversationId: 'conversation' } : null;
+  const entries = new Map();
+  const context = id => {
+    if (!active.has(id)) return null;
+    if (!entries.has(id)) entries.set(id, { aiToolId: 'codex' });
+    return { entry: entries.get(id), conversationId: 'conversation' };
+  };
   let notified = false;
   const notify = vi.fn(async () => { notified = true; return { deliveryId: 'notification', status: 'started', turnId: 'turn' }; });
   const receipt = vi.fn(async () => notified ? { deliveryId: 'notification', status: 'started', turnId: 'turn' } : null);
@@ -27,6 +32,35 @@ function fixture() {
   const service = new SessionMessages(options), call = (action, body, agentId = 'sender') => service.handle({ action, body, agentId });
   return { root, options, service, call, active, agents, notify, receipt };
 }
+it('retries one saved handoff with an explicitly authorized draft replacement and the original notification key', async () => {
+  const f = fixture();
+  f.service.prepare = async () => ({ ready: false, reason: 'composer-draft' });
+  const body = { sessionId: 'receiver', message: text, requestKey: 'replace-draft', waitMs: 0 };
+  const queued = await f.call('message-send', body);
+  expect(queued.delivery).toMatchObject({ status: 'queued', reason: 'composer-draft' });
+  expect(f.notify).not.toHaveBeenCalled();
+
+  const retried = await f.call('message-send', { ...body, replaceDraft: true });
+  expect(retried.messageId).toBe(queued.messageId);
+  expect(f.notify).toHaveBeenCalledExactlyOnceWith('sender', expect.objectContaining({
+    replaceDraft: true, requestKey: 'text_' + queued.messageId.replace(/-/g, ''),
+  }));
+  await f.call('message-send', { ...body, replaceDraft: true });
+  expect(f.notify).toHaveBeenCalledOnce();
+});
+
+it('does not carry draft replacement authorization from a question into a later automatic attempt', async () => {
+  const f = fixture();
+  let now = 1000, reason = 'question-pending';
+  f.service.now = () => now;
+  f.service.prepare = async () => ({ ready: false, reason });
+  const queued = await f.call('message-send', { sessionId: 'receiver', message: text, requestKey: 'question', waitMs: 0, replaceDraft: true });
+  expect(queued.delivery).toMatchObject({ status: 'queued', reason: 'question-pending' });
+  reason = 'composer-draft'; now += 2000;
+  await f.service.poll();
+  expect(f.notify).not.toHaveBeenCalled();
+  expect(f.service.records[0].delivery.reason).toBe('composer-draft');
+});
 it('reports only inbox source IDs while reading and never treats outbox delivery polling as a reference', async () => {
   const f = fixture(), reads = [];
   f.service.readActivity = async (id, targets, task) => { reads.push({ id, targets }); return task(); };

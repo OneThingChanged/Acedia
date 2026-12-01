@@ -10,6 +10,7 @@ export type SessionModelCatalog = {
   currentSource: "native" | "remembered" | "last-turn" | "launch" | "unknown";
   saved: SessionModel | null;
   canRestart: boolean;
+  liveApply?: "ready" | "waiting";
   canEdit: boolean;
 };
 export function normalizeSessionModel(value: unknown): SessionModel | undefined;

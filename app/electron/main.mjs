@@ -79,7 +79,7 @@ import { ConversationStoreManager } from "./services/conversation-store.mjs";
 import { SessionNotes } from './services/session-notes.mjs';
 import { submitPtyMessage } from "./services/pty-submit.mjs";
 import { createChatMessageSubmitter } from './services/chat-message-submission.mjs';
-import { SessionDeliveries, codexDeliveryDraftReady, deliveryComposerReady } from './services/session-delivery.mjs';
+import { SessionDeliveries, codexDeliveryDraftReady, deliveryComposerHasDraft, deliveryComposerReady } from './services/session-delivery.mjs';
 import { firstMessageSession, noteFirstMessageInput } from './services/session-first-message.mjs';
 import { SessionReadiness, startupBlocker } from './services/session-readiness.mjs';
 import { StartupAutomation, startupPrompt, registeredClaudeTrustRoot } from './services/startup-automation.mjs';
@@ -100,6 +100,7 @@ import { taskFileSnapshot } from './services/task-file-audit.mjs';
 import { RemoteSessionActivationBroker } from "./services/remote-session-activation-broker.mjs";
 import { RemoteSessionModelBroker } from "./services/remote-session-model-broker.mjs";
 import { SessionModelService, lastTurnModel, lastCodexThreadModel, codexModelInputReady, verifyModelSessionStart } from "./services/session-model-service.mjs";
+import { applyClaudeLiveModel, claudeCommandConfirmed } from "./services/claude-live-model.mjs";
 import { SessionModelMemory, nativeCodexModel } from "./services/session-model-memory.mjs";
 import { CommandApprovalResponder } from "./services/command-approval.mjs";
 import { SessionModelDefaults } from "./services/session-model-defaults.mjs";
@@ -1153,22 +1154,23 @@ const sessionDeliveries = new SessionDeliveries({
   file: path.join(app.getPath('userData'), 'session-deliveries.json'), context: deliveryContext, read: currentQuestion,
   nativeReady: target => !!nativeDeliveryChannel(target),
   nativeSubmit: (target, message, deliveryId) => nativeDeliveryChannel(target)?.start(target.conversationId, message, deliveryId) ?? null,
-  ready: (target, { freshSession = false, resumedSession = false, cancelledAt } = {}) => {
+  ready: (target, { freshSession = false, resumedSession = false, cancelledAt, allowDraft = false } = {}) => {
     const { entry } = target;
     const hook = monitorHooks.get(entry.id);
     const cancelled = entry.aiToolId === 'codex' && Number.isFinite(cancelledAt)
       && cancelledAt >= Math.max(entry.startedAt || 0, entry.lastInputAt || 0, hook?.received_at || hook?.lastTs || 0);
     const ready = ['DONE', 'WAIT'].includes(target.state) && ['completed', 'ready'].includes(target.reason);
     const claudeStopped = claudeDeliveryStopAt(entry, target.conversationId, hook) !== null;
-    return !forceClosing && !questionResponder.isBusy(entry.id) && !capacityRetry.isActive(entry.id)
-      && (freshSession || resumedSession || cancelled || ready || claudeStopped) && deliveryComposerReady(entry)
-      && !deliveryAccountBlock(entry);
+    if (forceClosing || questionResponder.isBusy(entry.id) || capacityRetry.isActive(entry.id) || deliveryAccountBlock(entry)) return false;
+    const idle = cancelled || ready || claudeStopped;
+    return (idle || freshSession || resumedSession) && deliveryComposerReady(entry)
+      || idle && allowDraft && deliveryComposerHasDraft(entry);
   },
-  submit: async (id, entry, message, isCurrent, draftReady) => {
+  submit: async (id, entry, message, isCurrent, draftReady, prepareInput) => {
     capacityRetry.cancel(id);
     const previous = entry.firstMessageSubmitted;
     entry.firstMessageSubmitted = true;
-    const submitted = await submitPtyMessage({ ptyProcess: entry.process, message, isCurrent, draftReady, forceBracketedPaste: !!draftReady });
+    const submitted = await submitPtyMessage({ ptyProcess: entry.process, message, isCurrent, draftReady, prepareInput, forceBracketedPaste: !!draftReady });
     if (!submitted && ptys.get(id) === entry) entry.firstMessageSubmitted = previous;
     return submitted;
   },
@@ -1206,7 +1208,7 @@ const sessionMessages = new SessionMessages({
     if (transport !== 'native') return sessionReadiness.waitForReady(id, waitMs, context);
     const status = await sessionReadiness.inspect(id);
     return { ...status, ready: status.nativeReady === true,
-      reason: ['ready', 'composer-or-runtime-not-ready'].includes(status.reason) ? 'native-turn-not-ready' : status.reason };
+      reason: ['ready', 'composer-draft', 'composer-or-runtime-not-ready'].includes(status.reason) ? 'native-turn-not-ready' : status.reason };
   },
   notify: (agentId, body) => sessionDeliveries.handle({ action: 'send', agentId, body, mailboxNotification: true, freshSession: true, retryNotSent: true, until: 'received' }),
   receipt: async (agentId, requestKey) => { await sessionDeliveries.reconcile(agentId, requestKey); return sessionDeliveries.handle({ action: 'delivery', agentId, body: { requestKey, waitMs: 0 } }); },
@@ -1371,7 +1373,10 @@ const sessionRegistry = new SessionRegistry({
         !['completed', 'failed', 'cancelled'].includes(run.state)
         && (run.ownerId === id || run.tasks.some(task => task.attempts.some(attempt => attempt.sessionId === id))));
   },
-  lock: ids => { for (const id of ids) accountSwitches.add(id); },
+  lock: ids => {
+    for (const id of ids) accountSwitches.add(id);
+    if (sessionRegistry.pending?.operation === 'delete') terminalSessions.beginSpawn(sessionRegistry.pending.id);
+  },
   unlock: ids => { for (const id of ids) accountSwitches.delete(id); },
   dispatch: payload => {
     const runtime = runtimeByWebContents.get(coordinatorWebContentsId), coordinator = workspaceWindows.get(coordinatorWebContentsId);
@@ -1379,8 +1384,27 @@ const sessionRegistry = new SessionRegistry({
     sendEvent(coordinator, 'remote:session-registry-change', payload); return true;
   },
   verifySaved: async (operation, body) => {
+    const request = sessionRegistry.pending;
     const snapshot = await readStorageSnapshot();
-    const agents = JSON.parse(snapshot?.values?.['multiagent.agents.v1'] || '[]');
+    const storedAgents = snapshot?.values?.['multiagent.agents.v1'];
+    const agents = JSON.parse(storedAgents || '[]');
+    if (operation === 'delete') {
+      const children = request.ids.slice(1);
+      if (sessionRegistry.pending !== request || typeof storedAgents !== 'string' || ptys.has(body.sessionId)
+        || agents.some(agent => agent.id === body.sessionId || agent.sessionHierarchy?.parentId === body.sessionId)
+        || children.some(id => !agents.some(agent => agent.id === id))) {
+        throw Object.assign(new Error('저장된 세션 삭제 결과를 확인하지 못했습니다. 목록을 다시 조회하세요.'), { statusCode: 409 });
+      }
+      monitorService.state.agents = (monitorService.state.agents || []).filter(agent => agent.id !== body.sessionId).map(agent => {
+        if (!children.includes(agent.id)) return agent;
+        const saved = agents.find(item => item.id === agent.id);
+        return { ...agent, sessionHierarchy: saved.sessionHierarchy ? {
+          parentId: saved.sessionHierarchy.parentId, createdById: saved.sessionHierarchy.createdById,
+        } : undefined };
+      });
+      releaseAgentFromWindow(body.sessionId, coordinatorWebContentsId);
+      return { sessionId: body.sessionId, deleted: true, active: false };
+    }
     const changes = operation === 'stop' ? [{ sessionId: body.sessionId }] : body.changes;
     const sessions = changes.map(change => {
       const saved = agents.find(a => a.id === change.sessionId);
@@ -1423,6 +1447,14 @@ const workspaceManagement = new WorkspaceManagement({
   sessionSettings: sessionLaunchSettings,
   sessionRouting,
   sessionStart,
+  sessionRestart: async ({ sessionId, expectedConversationId }) => {
+    assertWorkspaceRestart(sessionId, expectedConversationId, ptys.get(sessionId));
+    await remoteSessionActivationBroker.activate(sessionId, { restart: true, expectedConversationId });
+    if (ptys.get(sessionId)?.resumeContext?.sessionId !== expectedConversationId) {
+      throw Object.assign(new Error('같은 대화로 재시작했는지 확인하지 못했습니다. 세션 상태를 다시 조회하세요.'), { statusCode: 409 });
+    }
+    return { sessionId, conversationId: expectedConversationId, active: true, restarted: true, background: true };
+  },
   readiness: body => sessionReadiness.handle(body),
   relocation: sessionRelocation,
   registry: sessionRegistry,
@@ -1463,6 +1495,22 @@ function dispatchRemoteSessionActivation(payload) {
   }
   sendEvent(coordinator, "remote:restart-session", payload);
   return true;
+}
+
+function assertWorkspaceRestart(id, expectedConversationId, previousRuntime) {
+  const conflict = message => Object.assign(new Error(message), { statusCode: 409 });
+  if (!previousRuntime || ptys.get(id) !== previousRuntime || previousRuntime.ssh || accountSwitches.has(id)
+    || !sessionRegistry.writable(id) || !['codex', 'claude'].includes(previousRuntime.aiToolId)) {
+    throw conflict('기본 작업창의 실행 중인 로컬 Codex 또는 Claude 세션을 다시 확인하세요.');
+  }
+  if (previousRuntime.aiToolId === 'codex' && Boolean(previousRuntime.poolRouted) !== accountPool.state.enabled) {
+    throw conflict('현재 실행과 계정 분산 설정이 다릅니다. 계정 상태를 확인하세요.');
+  }
+  const agent = sessionModels.agent(id);
+  if ((agentSessionIds.get(id) || agent.lastSessionId || null) !== expectedConversationId) {
+    throw conflict('현재 대화가 바뀌었습니다. 세션 목록을 다시 조회하세요.');
+  }
+  if (!sessionModels.canRestart(id)) throw conflict('현재 입력 준비 상태에서 재시작할 수 없습니다. 세션 상태를 확인하세요.');
 }
 
 const remoteSessionActivationBroker = new RemoteSessionActivationBroker({
@@ -1553,8 +1601,11 @@ async function sessionModelCatalog(agent) {
   // Older turns must not override the settings applied by the replacement CLI.
   const checkpoint = provider === "codex" && live && sessionId ? await lastCodexThreadModel(transcript, live.startedAt) : null;
   const turnModel = checkpoint ? null : await lastTurnModel(transcript, provider,
-    normalizeSessionModel(live?.modelSettings) ? live.startedAt : undefined);
+    live?.claudeLiveModelAt ?? (normalizeSessionModel(live?.modelSettings) ? live.startedAt : undefined));
   if (ptys.get(agent.id) !== live || currentSessionId() !== sessionId) throw new Error("세션 상태가 바뀌었습니다. 모델 목록을 다시 확인하세요.");
+  if (live?.claudeLiveModelAt && turnModel) {
+    live.runtimeModelSettings = { ...live.runtimeModelSettings, ...turnModel };
+  }
   const current = live ? sessionModelMemory.remember(live, turnModel, checkpoint)
     : sessionModelMemory.lastSettings(agent) || turnModel;
   // Include a model actually used by this Claude session (full IDs, 3P models)
@@ -1584,10 +1635,40 @@ async function rememberSessionModel(id) {
     }
   } catch (error) { console.warn("[electron] session model capture failed", error.message); }
 }
+
+function claudeLiveModelReady(id) {
+  const target = deliveryContext(id), entry = target?.entry;
+  if (entry?.aiToolId !== "claude" || entry.ssh || !target.conversationId || !sessionRegistry.writable(id)
+    || accountSwitches.has(id) || questionResponder.isBusy(id) || capacityRetry.isActive(id)
+    || [...remoteSessionModelBroker.pending.values()].some(request => request.id === id)) return false;
+  const ready = ["DONE", "WAIT"].includes(target.state) && ["completed", "ready"].includes(target.reason);
+  return ready && deliveryComposerReady(entry);
+}
+
 const sessionModels = new SessionModelService({
   agentFor: sessionModelAgent, active: id => ptys.has(id), catalog: sessionModelCatalog,
   defaultSettings: agent => sessionModelDefaults.get(agent.aiToolId).settings,
   inputReady: id => modelInputReady(ptys.get(id)),
+  liveReady: claudeLiveModelReady,
+  applyLive: async (id, current, settings) => {
+    const entry = ptys.get(id), conversationId = deliveryContext(id)?.conversationId;
+    const isCurrent = () => ptys.get(id) === entry && !forceClosing && !accountSwitches.has(id)
+      && deliveryContext(id)?.conversationId === conversationId;
+    const activeQuestion = await currentQuestion(id);
+    if (activeQuestion?.question || activeQuestion?.lifecycle === "working") {
+      throw Object.assign(new Error("Claude 작업 또는 질문이 끝난 뒤 모델 설정을 변경하세요."), { statusCode: 409 });
+    }
+    return applyClaudeLiveModel({ entry, current, settings, isCurrent, ready: () => claudeLiveModelReady(id),
+      resize: (cols, rows) => terminalSessions.resize(id, cols, rows),
+      confirmed: (command, since, matches) => claudeCommandConfirmed(
+        sessionModelTranscript(id, "claude", selectedAccountId(entry), conversationId), conversationId, command, since, matches),
+      remember: confirmed => {
+        entry.claudeLiveModelAt = Date.now();
+        entry.runtimeModelSettings = confirmed;
+        sessionModelMemory.remember(entry);
+      },
+    });
+  },
   update: async payload => {
     if ([...remoteSessionModelBroker.pending.values()].some(item => item.id === payload.id)) return remoteSessionModelBroker.update(payload);
     const agent = sessionModelAgent(payload.id);
@@ -6687,14 +6768,26 @@ async function invokeCommand(event, command, rawArgs) {
     case "restart_session_model": {
       const id = asString(args.id);
       if (args.interrupt != null && typeof args.interrupt !== "boolean") throw new Error("Invalid restart option.");
-      const restartAllowed = () => args.interrupt === true || sessionModels.canRestart(id);
-      if ((args.interrupt !== true && event.sender.id !== coordinatorWebContentsId)
+      const pending = args.activationRequestId && remoteSessionActivationBroker.pending.get(args.activationRequestId);
+      if (args.activationRequestId && (event.sender.id !== coordinatorWebContentsId || pending?.id !== id || !pending.restart)) {
+        throw new Error("재시작 요청이 만료되었습니다. 세션 상태를 다시 조회하세요.");
+      }
+      const manualRestart = args.interrupt === true && !pending?.expectedConversationId;
+      const restartAllowed = () => {
+        if (pending && remoteSessionActivationBroker.pending.get(args.activationRequestId) !== pending) return false;
+        if (pending?.expectedConversationId) {
+          assertWorkspaceRestart(id, pending.expectedConversationId, pending.previousRuntime);
+          return true;
+        }
+        return manualRestart || sessionModels.canRestart(id);
+      };
+      if ((!manualRestart && event.sender.id !== coordinatorWebContentsId)
         || !claimAgentForWindow(id, event.sender.id)) throw new Error("다른 작업창에서 사용 중인 세션입니다.");
       const agent = sessionModels.agent(id), live = ptys.get(id);
       if (!restartAllowed()) throw new Error("작업이 끝난 뒤 재시작하세요.");
       const sessionId = agentSessionIds.get(id) || agent.lastSessionId || null;
       if (args.expectedSessionId && args.expectedSessionId !== sessionId) throw new Error("고정된 대화와 현재 세션이 다릅니다. 세션 고정을 확인하세요.");
-      if (live && !sessionId && args.interrupt !== true) throw new Error("대화 ID를 아직 확인하지 못했습니다. 첫 대화 완료 후 재시작하세요.");
+      if (live && !sessionId && !manualRestart) throw new Error("대화 ID를 아직 확인하지 못했습니다. 첫 대화 완료 후 재시작하세요.");
       if (sessionId) {
         const resolved = await sessionService.resolveExact({ aiToolId: agent.aiToolId, folder: agent.folder,
           agentId: id, preferredSessionId: sessionId,
@@ -6707,7 +6800,6 @@ async function invokeCommand(event, command, rawArgs) {
       if ((agentSessionIds.get(id) || current.lastSessionId || null) !== sessionId) throw new Error("현재 대화가 바뀌었습니다. 다시 확인하세요.");
       if (selectedAccountId(current) !== selectedAccountId(agent)
         || (live && selectedAccountId(live) !== selectedAccountId(current))) throw new Error("세션 계정이 바뀌었습니다. 다시 확인하세요.");
-      const manualRestart = args.interrupt === true;
       const checkLaunchAccount = () => {
         if (agent.aiToolId === "codex" && !agent.sshHostId) accountPool.launchAccount(id, args.codexPoolAccountId ?? null);
       };

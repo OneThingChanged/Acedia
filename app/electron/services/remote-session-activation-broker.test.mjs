@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from "vitest";
 import { RemoteSessionActivationBroker } from "./remote-session-activation-broker.mjs";
 
@@ -76,6 +78,17 @@ describe("RemoteSessionActivationBroker", () => {
     await expect(result).rejects.toMatchObject({ statusCode: 409 });
   });
 
+  it('keeps the expected conversation on the pending request and in the coordinator event', async () => {
+    const dispatch = vi.fn(() => true), runtime = {};
+    const broker = new RemoteSessionActivationBroker({ dispatch, isActive: () => true,
+      runtimeIdentity: () => runtime, idFactory: () => 'managed' });
+    const result = broker.activate('target', { restart: true, expectedConversationId: 'conversation' });
+    expect(dispatch).toHaveBeenCalledWith({ requestId: 'managed', id: 'target', restart: true, expectedConversationId: 'conversation' });
+    expect(broker.pending.get('managed')).toMatchObject({ expectedConversationId: 'conversation', previousRuntime: runtime });
+    broker.complete({ requestId: 'managed', id: 'target', ok: true });
+    await expect(result).rejects.toMatchObject({ statusCode: 409 });
+  });
+
   it("rejects false acknowledgements and missing PTYs", async () => {
     const broker = new RemoteSessionActivationBroker({
       dispatch: () => true,
@@ -116,4 +129,40 @@ describe("RemoteSessionActivationBroker", () => {
 
     await expect(broker.activate("agent-1")).rejects.toMatchObject({ statusCode: 503 });
   });
+});
+
+it('rechecks the managed restart in the host right before replacing the PTY', async () => {
+  const source = readFileSync(new URL('../main.mjs', import.meta.url), 'utf8');
+  const helper = source.slice(source.indexOf('function assertWorkspaceRestart('), source.indexOf('const remoteSessionActivationBroker ='));
+  const handler = source.slice(source.indexOf('    case "restart_session_model":'), source.indexOf('    case "repair_active_hooks":'));
+  const id = 'target', expectedConversationId = 'conversation';
+  const runtime = { aiToolId: 'codex', poolRouted: false };
+  const ptys = new Map([[id, runtime]]), agentSessionIds = new Map([[id, expectedConversationId]]);
+  const pending = new Map([['request', { id, previousRuntime: runtime, expectedConversationId, restart: true }]]);
+  const canRestart = vi.fn(() => true), rememberSessionModel = vi.fn(async () => {}), action = vi.fn();
+  const accountPool = { state: { enabled: false } };
+  const command = runInNewContext(`${helper}\n(async (args, event) => { switch ('restart_session_model') { ${handler} } })`, {
+    ptys, accountSwitches: new Set(), sessionRegistry: { writable: () => true },
+    sessionModels: { agent: () => ({ aiToolId: 'codex' }), canRestart }, agentSessionIds,
+    asString: value => value, remoteSessionActivationBroker: { pending }, coordinatorWebContentsId: 2,
+    claimAgentForWindow: () => true, sessionService: { resolveExact: async () => expectedConversationId },
+    accountTranscriptRoot: () => null, selectedAccountId: () => 'default',
+    accountPool, rememberSessionModel, terminalSessions: { action },
+  });
+  const restart = () => command({ id, interrupt: true, activationRequestId: 'request' }, { sender: { id: 2 } });
+  accountPool.state.enabled = true;
+  await expect(restart()).rejects.toThrow('계정 분산 설정');
+  accountPool.state.enabled = false;
+  canRestart.mockReturnValueOnce(false);
+  await expect(restart()).rejects.toThrow('입력 준비');
+  rememberSessionModel.mockImplementationOnce(async () => { agentSessionIds.set(id, 'different'); });
+  await expect(restart()).rejects.toThrow('대화');
+  agentSessionIds.set(id, expectedConversationId);
+  rememberSessionModel.mockImplementationOnce(async () => { pending.delete('request'); });
+  const request = pending.get('request');
+  await expect(restart()).rejects.toThrow();
+  expect(action).not.toHaveBeenCalled();
+  pending.set('request', request);
+  await expect(restart()).resolves.toMatchObject({ sessionId: expectedConversationId });
+  expect(action).toHaveBeenCalledExactlyOnceWith(id, 'restart');
 });

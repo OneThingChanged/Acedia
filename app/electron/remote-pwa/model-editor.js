@@ -15,15 +15,21 @@ export function createSessionModelEditor({ getAgent, selectedId, projectName, sh
   function controls() {
     const ready = !!catalog && !busy;
     model.disabled = !ready; effort.disabled = !ready || !model.value; fast.disabled = !ready || !model.value;
-    save.disabled = !ready; restart.disabled = !ready || catalog.canRestart !== true;
+    const live = !defaults && catalog?.liveApply;
+    save.disabled = !ready;
+    restart.disabled = !ready || (live ? live !== 'ready' || !model.value : catalog.canRestart !== true);
     restart.hidden = defaults; $('sessionFastField').hidden = provider() !== 'codex';
     $('sessionModelDefaultField').hidden = !defaults;
-    $('sessionModelDefaultNote').hidden = !defaults; $('sessionModelSessionNote').hidden = defaults;
+    $('sessionModelDefaultNote').hidden = !defaults; $('sessionModelSessionNote').hidden = defaults || Boolean(live);
+    $('sessionModelLiveNote').hidden = !live;
+    $('sessionModelLiveWaiting').hidden = live !== 'waiting';
+    restart.textContent = t(live ? '지금 적용' : '저장 후 재시작');
     save.textContent = t(defaults ? '기본 모델 저장' : '저장 (다음 시작)');
     for (const id of ['sessionModelClose', 'sessionModelCancel', 'sessionModelRetry', 'sessionModelDefaultProvider']) $(id).disabled = busy;
   }
   function efforts(value = '') {
-    const empty = new Option(t('모델 기본값'), ''); effort.replaceChildren(empty);
+    const empty = new Option(t(!defaults && catalog?.liveApply ? 'Effort 선택 안 함' : '모델 기본값'), '');
+    effort.replaceChildren(empty);
     const selected = catalog?.models.find(item => item.model === model.value);
     for (const item of selected?.efforts || []) effort.append(new Option(item.effort, item.effort));
     effort.value = [...effort.options].some(item => item.value === value) ? value : '';
@@ -79,11 +85,13 @@ export function createSessionModelEditor({ getAgent, selectedId, projectName, sh
       ...(provider() === 'codex' && (defaults || speedChanged) ? { serviceTier: fast.value === 'fast' ? 'fast' : 'default' } : {}) } : null;
     busy = true; controls(); error('');
     try {
-      const body = defaults ? { provider: provider(), settings, revision: catalog.revision } : { id: target, settings, restart: applyNow };
+      const body = defaults ? { provider: provider(), settings, revision: catalog.revision }
+        : { id: target, settings, ...(applyNow && catalog.liveApply ? { live: true } : { restart: applyNow }) };
       const response = await fetch(remotePath(defaults ? '/api/session/defaults' : '/api/session/model'), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const result = await response.json(); if (!response.ok) throw Error(result.error || t('설정을 변경하지 못했습니다.'));
       busy = false; close(); lastRead = 0;
-      showToast(t(defaults ? '기본 모델을 저장했습니다.' : result.restarted ? '같은 대화를 새 모델 설정으로 재시작했습니다.' : '저장했습니다. 다음 세션 시작에 적용됩니다.')); await refresh();
+      showToast(t(defaults ? '기본 모델을 저장했습니다.' : result.applied ? '실행 중인 Claude에 적용했습니다.'
+        : result.restarted ? '같은 대화를 새 모델 설정으로 재시작했습니다.' : '저장했습니다. 다음 세션 시작에 적용됩니다.')); await refresh();
     } catch (problem) { error(problem.message); } finally { busy = false; controls(); }
   }
   let menuTarget;
@@ -140,7 +148,11 @@ export function createSessionModelEditor({ getAgent, selectedId, projectName, sh
     else if (overlay.hidden && supported(agent) && Date.now() - lastRead > 10000 && !pending) {
       const ticket = generation; pending = true; lastRead = Date.now();
       void fetch(remotePath(`/api/session/model?id=${encodeURIComponent(id)}`), { cache: 'no-store', credentials: 'same-origin' }).then(response => response.ok ? response.json() : null).then(data => {
-        if (ticket === generation && id === selectedId() && data) { triggerButton.textContent = data.models?.find(item => item.model === data.current?.model)?.label || data.current?.model || data.saved?.model || t('확인되지 않음'); triggerButton.title = label(data.current); }
+        if (ticket === generation && id === selectedId() && data) {
+          const name = data.models?.find(item => item.model === data.current?.model)?.label || data.current?.model || data.saved?.model || t('확인되지 않음');
+          triggerButton.textContent = agent.aiToolId === 'claude' && data.current?.effort ? `${name} · ${data.current.effort}` : name;
+          triggerButton.title = label(data.current);
+        }
       }).catch(() => {}).finally(() => { if (ticket === generation) pending = false; });
     }
   } };

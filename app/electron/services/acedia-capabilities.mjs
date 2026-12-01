@@ -5,11 +5,14 @@ export const ACEDIA_CAPABILITIES_VERSION = 1;
 const groups = {
   connection: { tools: ['acedia_connection'], services: [] },
   workspace: { tools: ['acedia_projects', 'acedia_project_create', 'acedia_session_create'], services: ['create'] },
+  sessionSearch: { tools: ['acedia_sessions_list'], services: ['catalog'] },
   board: { tools: ['acedia_board'], services: ['board'] },
   dashboard: { tools: ['acedia_dashboard'], services: ['dashboard'] },
   sessions: { tools: ['acedia_session_start'], services: ['sessionStart'] },
+  restart: { tools: ['acedia_session_restart'], services: ['sessionRestart'] },
   readiness: { tools: ['acedia_session_status'], services: ['readiness'] },
   organization: { tools: ['acedia_session_stop', 'acedia_sessions_organize'], services: ['registry'] },
+  deletion: { tools: ['acedia_session_delete'], services: ['registry'] },
   relocation: { tools: ['acedia_sessions_relocate'], services: ['relocation'] },
   permissions: { tools: ['acedia_session_settings'], services: ['sessionSettings'] },
   routing: { tools: ['acedia_session_routing'], services: ['sessionRouting'] },
@@ -27,7 +30,7 @@ const groups = {
 export function acediaCapabilities({ services, host, caller, skills = null }) {
   const features = Object.fromEntries(Object.entries(groups).map(([name, group]) => {
     const supported = group.services.every(service => Boolean(services[service]));
-    const availability = name === 'dashboard' && caller.active && !caller.local
+    const availability = ['dashboard', 'deletion', 'restart'].includes(name) && caller.active && !caller.local
       ? caller.registered ? 'caller-not-local' : 'caller-unregistered' : null;
     const available = supported && (name === 'connection' || caller.active && !availability);
     return [name, { supported, available, tools: [...group.tools],

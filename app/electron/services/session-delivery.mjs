@@ -39,37 +39,74 @@ export function deliverySummary(message) {
   return line.trim().replace(/\s+/g, ' ').slice(0, 200).replace(/[\uD800-\uDBFF]$/, '');
 }
 
-export function deliveryComposerReady(entry, { allowWorking = false } = {}) {
+function deliveryComposerState(entry, { allowWorking = false, detectDraft = false } = {}) {
   const screen = entry.filter.viewportText?.() || '';
   const claude = entry.aiToolId === 'claude';
   if (parseTerminalStartupPrompt(screen, claude ? 'claude' : 'codex')) return false;
   if (!allowWorking && /esc to interrupt|Queued follow-up inputs|shift\+.*answer/i.test(screen)) return false;
   if (claude && /waiting for .*background|Enter to (?:select|confirm)|Esc to cancel/i.test(screen)) return false;
   const buffer = entry.filter.shadow?.buffer.active;
-  let row = buffer?.cursorY;
+  let row = buffer?.cursorY, end = row;
   if (claude && buffer) {
     // Ink parks the hardware cursor on the status row. Its empty framed input
     // is authoritative; do not confuse that parked cursor with a user draft.
     const rows = entry.filter.shadow.rows;
     row = -1;
-    for (let i = 1; i < rows - 1; i++) if (/^\s*❯\s/.test(buffer.getLine(buffer.baseY + i)?.translateToString(true) || '')) row = i;
-    if (row < 0 || !/^─+\s*$/.test(buffer.getLine(buffer.baseY + row - 1)?.translateToString(true) || '')
-      || !/^─+\s*$/.test(buffer.getLine(buffer.baseY + row + 1)?.translateToString(true) || '')) return false;
-    const footer = Array.from({ length: Math.min(4, rows - row - 2) }, (_, i) => buffer.getLine(buffer.baseY + row + 2 + i)?.translateToString(true) || '').join('\n');
+    const lineText = i => buffer.getLine(buffer.baseY + i)?.translateToString(true) || '';
+    const separator = i => /^─+\s*$/.test(lineText(i));
+    for (let i = 1; i < rows - 1; i++) if (/^\s*❯\s/.test(lineText(i)) && separator(i - 1)) row = i;
+    if (row < 0 || (!detectDraft && !separator(row + 1))) return false;
+    end = row;
+    while (end + 1 < rows && !separator(end + 1)) end++;
+    if (end + 1 >= rows) return false;
+    const footer = Array.from({ length: Math.min(4, rows - end - 2) }, (_, i) => lineText(end + 2 + i)).join('\n');
     if (!/shift\+tab to cycle|^\s*\? for shortcuts/m.test(footer)) return false;
+  }
+  if (!claude && detectDraft && buffer) {
+    const line = i => buffer.getLine(buffer.baseY + i);
+    while (row > 0 && line(row)?.isWrapped) row--;
   }
   const line = buffer?.getLine(buffer.baseY + row);
   const text = line?.translateToString(true) || '';
   const prefix = text.match(claude ? /^\s*❯\s/ : /^\s*›\s/);
-  if (!prefix || (!claude || row === buffer.cursorY) && buffer.cursorX !== prefix[0].length) return false;
+  if (!prefix || !detectDraft && (!claude || row === buffer.cursorY) && buffer.cursorX !== prefix[0].length) return false;
+  if (detectDraft && /Enter to (?:select|confirm|accept)|Esc to cancel|reverse[- ]search|search (?:command )?history/i.test(screen)) return false;
   // An empty Codex composer displays a dim/gray placeholder. Reject an
   // existing draft even when the user has moved its caret back to the start.
-  for (let i = prefix[0].length; i < text.length; i++) {
-    const cell = line.getCell(i);
-    if (cell?.getChars().trim() && !cell.isDim() && (!cell.isFgPalette() || cell.getFgColor() !== 8)
-      && !(claude && cell.isFgRGB?.() && cell.getFgColor() === 0x999999)) return false;
+  for (let y = row; y <= end; y++) {
+    const inputLine = buffer.getLine(buffer.baseY + y);
+    const start = y === row ? prefix[0].length : 0;
+    for (let i = start; i < inputLine.translateToString(true).length; i++) {
+      const cell = inputLine.getCell(i);
+      if (cell?.getChars().trim() && !cell.isDim() && (!cell.isFgPalette() || cell.getFgColor() !== 8)
+        && !(claude && cell.isFgRGB?.() && cell.getFgColor() === 0x999999)) return 'draft';
+    }
   }
-  return true;
+  return 'ready';
+}
+
+export function deliveryComposerReady(entry, options) {
+  return deliveryComposerState(entry, options) === 'ready';
+}
+
+export function deliveryComposerHasDraft(entry) {
+  return deliveryComposerState(entry, { detectDraft: true }) === 'draft';
+}
+
+export async function clearDeliveryDraft(entry, { isCurrent, ready, onClear = () => {},
+  wait = ms => new Promise(resolve => setTimeout(resolve, ms)), now = () => performance.now() }) {
+  if (!isCurrent()) return false;
+  if (ready()) return true;
+  if (!ready(true) || !deliveryComposerHasDraft(entry) || !isCurrent()) return false;
+  // Both CLIs clear a nonempty idle composer on the first Ctrl+C. Never repeat
+  // this key or use it on a question, empty input or running turn.
+  entry.process.write('\x03');
+  const deadline = now() + 2000;
+  while (isCurrent() && now() < deadline) {
+    if (ready()) { onClear(); return true; }
+    await wait(50);
+  }
+  return false;
 }
 
 export function codexDeliveryDraftReady(entry, message) {
@@ -237,9 +274,12 @@ export class SessionDeliveries {
    * accepted the prompt; the new turn is reported later through `publish`. */
   async handle({ action, agentId, body, freshSession = false, mailboxNotification = false, retryNotSent = false, until = 'started' }) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail('JSON object required', 400);
-    const allowed = action === 'send' ? ['sessionId', 'expectedConversationId', 'message', 'requestKey', 'waitMs'] : ['requestKey', 'waitMs'];
+    const allowed = action === 'send' ? ['sessionId', 'expectedConversationId', 'message', 'requestKey', 'waitMs', 'replaceDraft'] : ['requestKey', 'waitMs'];
     if (action === 'send' && mailboxNotification && body.transport === 'native') allowed.push('transport');
     if (Object.keys(body).some(k => !allowed.includes(k)) || typeof body.requestKey !== 'string' || !keyPattern.test(body.requestKey)) throw fail('Invalid delivery options or requestKey', 400);
+    if ((body.replaceDraft !== undefined && typeof body.replaceDraft !== 'boolean') || (body.replaceDraft && body.transport === 'native')) {
+      throw fail('replaceDraft requires terminal delivery', 400);
+    }
     const waitMs = body.waitMs ?? (action === 'send' ? 8000 : 0);
     if (!Number.isInteger(waitMs) || waitMs < 0 || waitMs > 10000) throw fail('waitMs must be between 0 and 10000', 400);
     if (action === 'send') await this.#send(agentId, body, freshSession, mailboxNotification, retryNotSent);
@@ -301,13 +341,20 @@ export class SessionDeliveries {
       const resumedSession = !!current?.sessionId && entry.resumeContext?.sessionId === current.sessionId && current.sessionId === target.conversationId;
       const cancellation = current?.turn?.status === 'cancelled' ? { cancelledAt: current.turn.at } : {};
       const native = body.transport === 'native';
+      const ready = (allowDraft = false) => {
+        const live = this.context(body.sessionId);
+        return live?.entry === entry && this.ready(live, {
+          freshSession: firstTurn, resumedSession, ...cancellation, ...(allowDraft ? { allowDraft: true } : {}),
+        });
+      };
+      const replaceDraft = body.replaceDraft === true;
       const blocked = !current ? 'transcript-unavailable'
         : current.sessionId !== target.conversationId ? 'conversation-changed'
         : unbound && !firstTurn ? 'first-message-not-ready'
         : current.question ? 'question-pending'
         : current.lifecycle === 'working' && !firstTurn ? 'turn-working'
         : native && !this.nativeReady(target) ? 'native-turn-not-ready'
-        : !native && !this.ready(target, { freshSession: firstTurn, resumedSession, ...cancellation }) ? 'composer-or-runtime-not-ready'
+        : !native && !ready(replaceDraft) ? 'composer-or-runtime-not-ready'
         : this.context(body.sessionId)?.entry !== entry ? 'session-changed'
         : entry.lastInputAt !== inputAt ? 'input-changed' : null;
       if (blocked) throw fail(`Receiving session is not ready (${blocked}); nothing sent`);
@@ -334,7 +381,7 @@ export class SessionDeliveries {
         let saved;
         try { saved = await saveTerminalInputReference(directory, message); }
         catch { throw fail('Cannot save UTF-8 delivery file; nothing sent', 503); }
-        if (!isCurrent() || !this.ready(this.context(body.sessionId), { freshSession: firstTurn, resumedSession, ...cancellation })) {
+        if (!isCurrent() || !ready(replaceDraft)) {
           throw fail('Receiving session changed while preparing the delivery file; nothing sent');
         }
         inputFile = path.basename(saved.file);
@@ -356,7 +403,9 @@ export class SessionDeliveries {
         inputAttempted = true;
         const draftReady = !native && entry.aiToolId === 'codex' ? () => codexDeliveryDraftReady(entry, message) : null;
         const nativeTurnId = native && isCurrent() ? await this.nativeSubmit(target, message, deliveryId) : null;
-        const submitted = native ? !!nativeTurnId : await this.submit(body.sessionId, entry, message, isCurrent, draftReady);
+        const prepare = () => clearDeliveryDraft(entry, { isCurrent, ready, onClear: () => { record.draftCleared = true; } });
+        const submitted = native ? !!nativeTurnId : await this.submit(body.sessionId, entry, message, isCurrent, draftReady,
+          ...(replaceDraft ? [prepare] : []));
         if (nativeTurnId) record.nativeTurnId = nativeTurnId;
         if (!submitted) this.#update(record, 'failed', { reason: 'not-sent' });
         else if (record.status === 'sending') this.#update(record, 'sent', { sentAt: this.now() });

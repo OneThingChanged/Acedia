@@ -3,6 +3,7 @@ import { renderMarkdownBlocks } from './markdown-blocks.js';
 import { createWorkspaceReview, reviewEntries } from './workspace-shell.js';
 import { createHostingView } from './hosting.js';
 import { createImageZoom } from './image-zoom.js';
+import { createImageAnnotation } from './image-annotation.js';
 import { createSessionModelEditor } from './session-model.js';
 import { createSessionNotes } from './session-notes.js';
 import { createAccountPoolView } from './account-pool.js';
@@ -420,6 +421,7 @@ let filePreviewRequest = 0;
 let filePreviewObjectUrl = "";
 let filePreviewPreviousFocus = null;
 let filePreviewContext = null;
+let filePreviewImageAgentId = "";
 let htmlPreviewLaunch = null;
 let sessionEditorMode = null;
 let sessionEditorAgentId = null;
@@ -2138,7 +2140,36 @@ async function downloadRemoteFile(file) {
   }
 }
 
-const remoteImageZoom = createImageZoom(ui.filePreviewImageWrap, ui.filePreviewImage, $("#filePreviewImageTools"));
+const remoteImageZoom = createImageZoom(ui.filePreviewImageWrap, ui.filePreviewImage, $("#filePreviewImageSurface"), $("#filePreviewImageTools"));
+const remoteImageAnnotation = createImageAnnotation({
+  image: ui.filePreviewImage,
+  canvas: $("#filePreviewImageInk"),
+  toggle: $("#imageDrawToggle"),
+  tools: $("#imageDrawTools"),
+  color: $("#imageDrawColor"),
+  width: $("#imageDrawWidth"),
+  undo: $("#imageDrawUndo"),
+  attach: $("#imageDrawAttach"),
+  maxBytes: remoteAttachmentMaxBytes("image/png"),
+  onAttach(blob) {
+    const agent = selectedAgent();
+    if (!filePreviewImageAgentId) {
+      showToast(t("세션을 먼저 선택하세요."));
+      return;
+    }
+    if (agent?.id !== filePreviewImageAgentId) {
+      showToast(t("이미지를 열었던 채팅에서 다시 시도하세요."));
+      return;
+    }
+    const stem = ui.filePreviewTitle.textContent.replace(/\.[^./\\]+$/, "").trim() || "image";
+    const file = new File([blob], `${stem}-annotated.png`, { type: "image/png" });
+    if (!addAttachments([file], { source: "annotation" })) return;
+    closeFilePreview();
+    if (sessionViewMode !== "chat") setSessionViewMode("chat");
+    if (!isMobile()) ui.messageInput.focus();
+  },
+  onError: () => showToast(t("편집한 이미지를 만들지 못했습니다.")),
+});
 
 async function openRemoteHtmlPreview(projectId, relativePath, agentId = "", hostedUrl = "", hostedName = "") {
   if ((!projectId && !hostedUrl) || !relativePath) return;
@@ -2244,7 +2275,9 @@ async function openRemoteHtmlPreview(projectId, relativePath, agentId = "", host
 }
 
 function resetFilePreviewContent() {
+  remoteImageAnnotation.clear();
   remoteImageZoom.clear();
+  filePreviewImageAgentId = "";
   htmlPreviewLaunch?.controller.abort();
   htmlPreviewLaunch?.popup?.close();
   htmlPreviewLaunch = null;
@@ -2269,15 +2302,24 @@ function resetFilePreviewContent() {
   ui.filePreviewMessage.hidden = false;
 }
 
+function displayFilePreviewImage(src, name) {
+  ui.filePreviewMessage.hidden = true;
+  ui.filePreviewImageWrap.hidden = false;
+  ui.filePreviewImage.alt = name;
+  ui.filePreviewImage.src = src;
+  document.getElementById('filePreviewCopy').hidden = false;
+}
+
 document.addEventListener('chat:image', event => {
   if (ui.filePreviewOverlay.hidden) filePreviewPreviousFocus = document.activeElement;
   resetFilePreviewContent(); ++filePreviewRequest;
   filePreviewContext = null; syncFileDownloadButtons();
+  filePreviewImageAgentId = event.detail.agentId || selectedAgent()?.id || "";
   ui.filePreviewTitle.textContent = event.detail.name || t('이미지'); ui.filePreviewPath.textContent = '';
-  ui.filePreviewKind.textContent = t('이미지'); ui.filePreviewMessage.hidden = true;
-  ui.filePreviewImage.src = event.detail.src; ui.filePreviewImage.alt = event.detail.name || t('이미지');
-  ui.filePreviewImageWrap.hidden = false; ui.filePreviewOverlay.hidden = false;
-  document.documentElement.classList.add('file-preview-open'); document.getElementById('filePreviewCopy').hidden = false;
+  ui.filePreviewKind.textContent = t('이미지');
+  ui.filePreviewOverlay.hidden = false;
+  document.documentElement.classList.add('file-preview-open');
+  displayFilePreviewImage(event.detail.src, ui.filePreviewTitle.textContent);
   ui.filePreviewClose.focus();
 });
 document.getElementById('filePreviewCopy').addEventListener('click', async () => {
@@ -2383,6 +2425,7 @@ async function openChatFilePreview(agentId, projectId, rawPath, kind) {
   if (ui.filePreviewOverlay.hidden) filePreviewPreviousFocus = document.activeElement;
   resetFilePreviewContent();
   filePreviewContext = { agentId, projectId, path, displayPath: path, kind };
+  if (kind === "image") filePreviewImageAgentId = agentId || selectedAgent()?.id || "";
   syncFileDownloadButtons();
   ui.filePreviewOverlay.hidden = false;
   document.documentElement.classList.add("file-preview-open");
@@ -2444,11 +2487,7 @@ async function openChatFilePreview(agentId, projectId, rawPath, kind) {
     if (requestId !== filePreviewRequest) return;
     filePreviewContext = { agentId, projectId, path, displayPath: path, kind };
     filePreviewObjectUrl = URL.createObjectURL(blob);
-    ui.filePreviewImage.src = filePreviewObjectUrl;
-    ui.filePreviewImage.alt = ui.filePreviewTitle.textContent;
-    ui.filePreviewMessage.hidden = true;
-    ui.filePreviewImageWrap.hidden = false;
-    document.getElementById('filePreviewCopy').hidden = false;
+    displayFilePreviewImage(filePreviewObjectUrl, ui.filePreviewTitle.textContent);
   } catch (error) {
     if (requestId !== filePreviewRequest) return;
     ui.filePreviewMessage.hidden = false;
@@ -3874,7 +3913,7 @@ function addAttachments(files, { source = "picker" } = {}) {
       path: "",
       uploading: true,
       error: "",
-      retryFile: type === "text/plain" ? file : null,
+      retryFile: type === "text/plain" || source === "annotation" ? file : null,
     };
     draft.push(attachment);
     added += 1;

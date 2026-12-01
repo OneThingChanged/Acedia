@@ -5,9 +5,9 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
-import { codexDeliveryDraftReady, deliveryComposerReady, deliveryEvidence, deliverySummary, SessionDeliveries } from './session-delivery.mjs';
+import { clearDeliveryDraft, codexDeliveryDraftReady, deliveryComposerHasDraft, deliveryComposerReady, deliveryEvidence, deliverySummary, SessionDeliveries } from './session-delivery.mjs';
 import { sessionMessageNotification } from './session-messages.mjs';
-import { CodexScrollbackFilter } from './terminal-stream.mjs';
+import { CodexScrollbackFilter, TrackedTerminalFilter } from './terminal-stream.mjs';
 import { PTY_DRAFT_TIMEOUT_MS, submitPtyMessage } from './pty-submit.mjs';
 
 const cleanups = [];
@@ -348,6 +348,44 @@ it('accepts an empty composer/gray placeholder and rejects existing drafts, queu
   await screen('› \x1b[2;1HQueued follow-up inputs\x1b[1;3H'); expect(deliveryComposerReady(entry)).toBe(false);
   await screen('› \x1b[2;1Hesc to interrupt\x1b[1;3H'); expect(deliveryComposerReady(entry)).toBe(false);
   expect(deliveryComposerReady(entry, { allowWorking: true })).toBe(true);
+});
+
+it.each(['codex', 'claude'])('clears a verified %s terminal draft once before writing the new handoff', async aiToolId => {
+  const claude = aiToolId === 'claude';
+  const filter = claude ? new TrackedTerminalFilter(12, 90) : new CodexScrollbackFilter(12, 90);
+  cleanups.push(() => filter.dispose());
+  const separator = '────────────────────';
+  const screen = text => '\x1b[2J\x1b[H' + (claude
+    ? `${separator}\r\n❯ ${text}\r\n${separator}\r\n  ? for shortcuts`
+    : `› ${text}`);
+  const render = text => new Promise(resolve => filter.shadow.write(screen(text), resolve));
+  let paint = null;
+  const process = { write: vi.fn(value => { if (value === '\x03') paint = render(''); }) };
+  const entry = { aiToolId, filter, process };
+  const ready = allowDraft => deliveryComposerReady(entry) || !!allowDraft && deliveryComposerHasDraft(entry);
+  await render(claude ? 'first line\r\n  second line' : 'unauthorized old draft');
+  expect(deliveryComposerHasDraft(entry)).toBe(true);
+  expect(deliveryComposerReady(entry)).toBe(false);
+  const cleared = vi.fn();
+  let time = 0;
+  await expect(submitPtyMessage({ ptyProcess: process, message: 'Handoff',
+    prepareInput: () => clearDeliveryDraft(entry, { isCurrent: () => true, ready,
+      onClear: cleared, wait: ms => { time += ms; return paint; }, now: () => time }),
+    wait: async () => {},
+  })).resolves.toBe(true);
+  expect(process.write.mock.calls).toEqual([['\x03'], ['Handoff'], ['\r']]);
+  expect(cleared).toHaveBeenCalledOnce();
+});
+
+it('keeps terminal input untouched if the verified draft becomes an approval or changes before clearing', async () => {
+  const filter = new CodexScrollbackFilter(10, 90);
+  cleanups.push(() => filter.dispose());
+  await new Promise(resolve => filter.shadow.write('› existing draft\r\nEnter to confirm · Esc to cancel\x1b[1;7H', resolve));
+  const process = { write: vi.fn() }, entry = { aiToolId: 'codex', filter, process };
+  expect(deliveryComposerHasDraft(entry)).toBe(false);
+  await expect(clearDeliveryDraft(entry, { isCurrent: () => true, ready: allowDraft => !!allowDraft })).resolves.toBe(false);
+  await expect(clearDeliveryDraft(entry, { isCurrent: () => false, ready: () => true })).resolves.toBe(false);
+  expect(process.write).not.toHaveBeenCalled();
 });
 
 it.each([false, true])('submits a wrapped handoff once only if the entire draft matches (appended input: %s)', async appended => {

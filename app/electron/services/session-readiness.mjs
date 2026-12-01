@@ -64,6 +64,9 @@ export class SessionReadiness {
     }
     if (!native.nativeReady && this.canWait(sessionId)) return result('starting', 'first-message-initializing');
     if (!current) return result('blocked', 'transcript-unavailable');
+    if (this.ready(target, { resumedSession, ...cancellation, allowDraft: true })) {
+      return result('blocked', 'composer-draft', native);
+    }
     return result('blocked', current.sessionId !== target.conversationId ? 'conversation-changed' : 'composer-or-runtime-not-ready', native);
   }
   async waitForReady(sessionId, waitMs, pinned = this.context(sessionId)) {

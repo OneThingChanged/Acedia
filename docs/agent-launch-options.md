@@ -105,6 +105,15 @@ Codex의 비어 있는 실제 입력창을 확인해야 재시작 성공을 표�
 대화 파일·계정·새 CLI 준비 확인에 실패하면 오류를 표시하며 저장된 설정은
 유지한다. SSH와 다른 도구는 현재 지원하지 않는다. 기본 CLI 설정 파일은 변경하지 않는다.
 
+실행 중인 로컬 Claude는 **지금 적용**으로 모델과 effort를 바꿀 수 있다. 작업이나 질문이
+끝나고 터미널 입력창이 비면 Acedia가 같은 CLI의 `/model` 또는 `/effort` 선택기를 열고,
+선택값과 세션 전용 키 안내를 확인한 뒤 `s`로 적용한다. Claude Code v2.1.257 이상에서
+effort의 세션 전용 동작을 지원한다. 계정의 기본 모델과 기본 effort는 보존된다.
+현재 대화 로그에 해당 명령과 연결된 세션 전용 확인 응답이 기록되면 적용 결과를 표시한다.
+모델만 바뀐 뒤 effort가 실패한 경우에는 확인된 모델을 표시한다.
+지금 적용에서 effort를 생략하면 해당 CLI가 선택한 강도를 사용한다.
+계정이나 CLI의 선택기에 원하는 항목이 없으면 다음 시작 설정으로 저장할 수 있다.
+
 Codex는 해당 세션의 실제 로그인 또는 분산 계정에서 `model/list`를 조회하고, 모델별로
 지원하는 effort만 제공한다. Claude는 설치된 `claude --help`에서 모델 별칭과 effort 옵션을
 읽는다. 이 목록은 계정 권한 목록이 아니며 실제 접근 권한과 모델별 effort 지원은 Claude가
@@ -117,6 +126,9 @@ Codex는 해당 세션의 실제 로그인 또는 분산 계정에서 `model/lis
 Local Dashboard의 실제 loopback 주소에서 `GET /api/session/model?id=<Acedia 세션 ID>`로
 계정의 지원 모델·effort, `saved`(다음 실행 설정), `current`와 `currentSource`(현재 실행 근거)를 조회한다.
 같은 서버의 `POST /api/session/model`에 `{ "id": "<세션 ID>", "settings": { "model": "gpt-6-astra", "effort": "xhigh", "serviceTier": "fast" }, "restart": false }`를 JSON으로 보내면 다음 실행 설정만 저장한다.
+실행 중인 Claude에서 조회 결과가 `liveApply: "ready"`이면 같은 요청에 `"live": true`를
+사용해 즉시 적용할 수 있다. 이 요청에는 `restart`를 생략한다. Claude 확인 응답을 받은 뒤
+`applied: true`와 확인된 `current`를 반환한다.
 Codex Fast는 현재 실행 응답에서 `priority`로 표시될 수 있다. 실제 Dashboard 포트는 실행 중인 호스트에서 확인하며 이전 실행의 주소를 고정하지 않는다.
 
 2026-11-12 실행 중인 Standard 1.8.2.08에서 새 Codex 두 세션의 모델 목록 조회·설정 저장을 확인했다.

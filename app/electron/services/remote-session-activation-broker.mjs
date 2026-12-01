@@ -27,12 +27,15 @@ export class RemoteSessionActivationBroker {
     this.pending = new Map();
   }
 
-  activate(id, { restart = false } = {}) {
+  activate(id, { restart = false, expectedConversationId } = {}) {
     const agentId = String(id || "").trim();
     if (!agentId) {
       return Promise.reject(createStatusError("세션 ID가 비어 있습니다.", 400));
     }
     if (typeof restart !== "boolean") return Promise.reject(createStatusError("Invalid restart option.", 400));
+    if (expectedConversationId !== undefined && (!restart || typeof expectedConversationId !== 'string' || !expectedConversationId)) {
+      return Promise.reject(createStatusError("Invalid restart conversation.", 400));
+    }
     if ([...this.pending.values()].some(item => item.id === agentId)) {
       return Promise.reject(createStatusError("세션이 이미 시작 또는 재시작 중입니다.", 409));
     }
@@ -50,10 +53,11 @@ export class RemoteSessionActivationBroker {
         ));
       }, this.timeoutMs);
 
-      this.pending.set(requestId, { id: agentId, resolve, reject, timeout,
+      this.pending.set(requestId, { id: agentId, resolve, reject, timeout, restart, expectedConversationId,
         previousRuntime: restart ? this.runtimeIdentity(agentId) : null });
       try {
-        if (this.dispatch({ requestId, id: agentId, ...(restart ? { restart: true } : {}) }) === false) {
+        if (this.dispatch({ requestId, id: agentId, ...(restart ? { restart: true } : {}),
+          ...(expectedConversationId ? { expectedConversationId } : {}) }) === false) {
           this.rejectPending(
             requestId,
             "세션 활성화를 처리할 데스크톱 창이 준비되지 않았습니다.",

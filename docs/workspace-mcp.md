@@ -117,11 +117,14 @@ HTTP에서도 검증했다. 기존 설치본은 업데이트하고 CLI를 다시
 | `acedia_connection` | 읽기 전용 연결 진단. 실제 호스트 버전·호출 세션·지원 API·스킬 상태·bridge 도구 목록 차이 조회 |
 | `acedia_dashboard` | 로컬 Dashboard 상태 조회·시작·종료. `action: status/start/stop`, 등록된 활성 로컬 세션 전용. [Dashboard 제어 계약](local-dashboard.md#세션-mcp에서-로컬-dashboard-제어) |
 | `acedia_projects` | 프로젝트·세션 ID, 폴더, 터미널 실행 상태, 사용 가능한 AI 도구 조회 |
+| `acedia_sessions_list` | 프로젝트·직계 부모·도구·실행 상태·이름으로 세션을 좁혀 페이지 단위로 조회 |
 | `acedia_project_create` | 기존 절대 경로 폴더를 등록하고 첫 세션 생성. 같은 폴더는 기존 프로젝트 반환 |
 | `acedia_session_create` | 부모·작업 폴더를 지정한 추가 세션 생성. `start: false`로 실행 없이 등록 가능 |
 | `acedia_session_start` | 기존 비활성 로컬 세션을 화면·창 활성화 없이 백그라운드에서 시작. 실행 중이면 유지 |
 | `acedia_session_status` | Acedia 세션 ID로 첫 대화 전에도 CLI 준비·Trust·질문·작업 상태 조회. `waitMs`로 신규 세션 준비를 최대 10초 대기 |
 | `acedia_session_stop` | 기존 로컬 세션 프로세스를 종료하고 대기로 저장. 대화·설정·화면 배치 유지 |
+| `acedia_session_restart` | 사용자가 승인한 유휴 로컬 Codex·Claude 세션을 같은 대화로 백그라운드에서 재시작 |
+| `acedia_session_delete` | 정확히 지정한 비활성 로컬 세션의 Acedia 등록을 영구 삭제. 자식 세션, CLI 원본 대화, 프로젝트 파일 보존 |
 | `acedia_sessions_organize` | 기존 세션들의 이름 변경과 부모 지정·변경·해제를 한 번에 저장. 실행·비활성 모두 지원 |
 | `acedia_session_settings` | 기존 세션의 Dangerous 조회·저장. OFFLINE 대상 지원, 다음 실행부터 반영 |
 | `acedia_session_routing` | 기존 로컬 Codex의 계정 목록·지정 계정·실제 실행 계정 조회, 다음 실행의 라우팅 계정 지정·자동 배정 복귀 |
@@ -391,6 +394,14 @@ UTF-8 수신함에 저장하고 알림은 수신 Codex가 연결한 App Server�
 새 세션을 대신 만들거나 이미 실행 중인 세션을 재시작하지 않는다. 입력 준비 전에는 알림을
 대기시키고 기존 전달 순서를 보존한다. 질문·로그인·승인·초안은 자동 처리하지 않는다.
 
+실행 중인 로컬 Codex·Claude에서 세션 상태가 `composer-draft`이면 입력창에 초안이
+확인된 상태다. 사용자가 그 초안을 버리도록 지시한 경우 기존 메시지 본문과
+`requestKey`를 그대로 보내면서 `replaceDraft:true`를 지정한다. 호출한 시점에 같은 대화가
+입력을 받을 수 있으면 초안을 한 번 비우고, 빈 입력창을 확인한 뒤 원래 알림을 전달한다.
+응답의 `delivery.draftCleared`는 빈 입력창 확인을 뜻한다. 중복 메시지는 저장하지 않으며,
+자동 큐 재시도에는 초안 비우기 권한이 넘어가지 않는다. 직접 전달 `acedia_session_send`도
+같은 옵션을 지원한다.
+
 응답의 `activation`은 시작 상태이며 `delivery`의 수신·착수와 구분한다. 시작 호출 도중
 앱이 종료되면 `activation.status`가 `unconfirmed`가 되고 알림은 자동 진행하지 않는다.
 기존 세션 상태와 원래 요청 키를 확인한 뒤 같은 본문·키로 명시적으로 재시도할 수 있다.
@@ -561,6 +572,38 @@ Enter만 보낸다. 폴더 신뢰와 후크 검토는 같은 PTY에서 각각 �
 합성 PTY CLI를 사용한다(모델 호출 없음). 1→2 이동 후 확인, 이미 2번인 상태의
 확인, 외부 후크 존재 시 입력 차단, 동일 대화 재개·원문 읽음·작업 시작과 중복 전달
 방지를 확인했다. 결과는 `output/resumed-development-app.json`에 기록한다.
+
+## 세션 검색과 재시작
+
+`acedia_sessions_list`는 세션 이름과 ID의 부분 문자열을 검색하고 `projectId`, `aiToolId`,
+`active`, `parentSessionId`로 범위를 좁힌다. `parentSessionId: null`은 최상위 세션을,
+부모 ID는 직계 자식만 조회한다. 기본 페이지는 50개이고 최대 100개다. 같은 조건에서
+`nextAfter`를 `after`로 보내면 다음 페이지를 읽는다. 정확한 Acedia ID와 확인된 CLI 대화 ID를 반환한다.
+
+`acedia_session_restart`는 사용자가 승인한 실행 중인 로컬 Codex·Claude 대상의 `sessionId`와
+조회한 `expectedConversationId`를 받는다. 호스트가 유휴 상태와 기존 대화의 실행 주체를
+중단 직전까지 다시 확인한다. 진행 중인 작업이나 질문이 있거나, 다른 창 또는 작업 분담이
+대상을 사용 중이면 거부한다. 기존 대화와 현재 대화의 계정으로 재실행하고, 교체된 PTY와
+대화 ID를 확인한 뒤 `restarted: true`를 반환한다. 입력 준비 상태는 `acedia_session_status`로 확인한다.
+
+인증된 HTTP 경로는 `POST /integration/v1/workspace/list-sessions`와
+`POST /integration/v1/workspace/restart-session`이다.
+
+## 세션 등록 삭제
+
+사용자가 삭제를 승인한 대상에 `acedia_session_delete`를 호출한다.
+`acedia_projects`에서 읽은 대상 ID, 프로젝트 ID, 이름을 그대로 전달한다.
+
+```json
+{"sessionId":"대상 ID","expectedProjectId":"프로젝트 ID","expectedName":"세션 이름"}
+```
+
+인증된 HTTP 경로는 `POST /integration/v1/workspace/delete-session`이다.
+실행 중인 세션, 호출자 자신, SSH 세션, 다른 작업창이 소유한 세션과 작업 분담에 예약된 세션은 거부한다.
+대상 등록을 제거하고 기존 데스크톱 삭제 방식으로 자식 세션을 재연결한다.
+CLI 원본 대화, 프로젝트 파일과 세이브는 그대로 둔다. CLI 기록 정리는 프로젝트 속성의 별도 저장 공간 기능을 사용한다.
+디스크에 저장된 목록에서 대상이 빠지고 자식 세션이 남았음을 확인한 뒤 `saved: true, deleted: true, active: false`를 반환한다.
+시간 초과나 오류가 발생하면 `acedia_projects`로 저장 결과를 다시 조회한다.
 
 ## 첫 대화 전 준비 조회와 알림 대기 (2026-11-05, Standard EXE 1.8.2.04)
 

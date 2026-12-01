@@ -5,6 +5,8 @@ import { acediaCapabilities } from './acedia-capabilities.mjs';
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const string = value => typeof value === 'string' ? value.trim() : '';
+const identifier = value => typeof value === 'string' && value.length <= 256 && value.trim() === value
+  && value.length > 0 && !/[\x00-\x1f]/.test(value);
 const folderKey = value => {
   if (typeof value !== 'string' || !value) return '';
   try { value = fs.realpathSync(value); } catch { value = path.resolve(value); }
@@ -15,8 +17,8 @@ const folderKey = value => {
  * coordinator that owns the UI, after persistence and the first launch attempt.
  */
 export class WorkspaceManagement {
-  constructor({ catalog, create, isActive, board = null, dashboard = null, deliveries = null, messages = null, sessionSettings = null, sessionRouting = null, sessionStart = null, readiness = null, relocation = null, registry = null, resolveLaunch = null, sessionState = () => ({}), hostInfo = () => ({}), browserAvailable = () => false, skillStatus = () => null }) {
-    Object.assign(this, { catalog, create, isActive, board, dashboard, deliveries, messages, sessionSettings, sessionRouting, sessionStart, readiness, relocation, registry, resolveLaunch, sessionState });
+  constructor({ catalog, create, isActive, board = null, dashboard = null, deliveries = null, messages = null, sessionSettings = null, sessionRouting = null, sessionStart = null, sessionRestart = null, readiness = null, relocation = null, registry = null, resolveLaunch = null, sessionState = () => ({}), hostInfo = () => ({}), browserAvailable = () => false, skillStatus = () => null }) {
+    Object.assign(this, { catalog, create, isActive, board, dashboard, deliveries, messages, sessionSettings, sessionRouting, sessionStart, sessionRestart, readiness, relocation, registry, resolveLaunch, sessionState });
     this.queue = Promise.resolve(); this.results = new Map();
     Object.assign(this, { hostInfo, browserAvailable, skillStatus });
   }
@@ -27,13 +29,45 @@ export class WorkspaceManagement {
       caller: { sessionId: agentId, registered: Boolean(agent), active: this.isActive(agentId), local: agent && !agent.sshHostId, aiToolId: agent?.aiToolId },
       skills: agent ? this.skillStatus(agentId) : null });
   }
+  sessionSummary(agent, active = this.isActive(agent.id)) {
+    return { id: agent.id, projectId: agent.projectId, folder: agent.folder, name: agent.name, aiToolId: agent.aiToolId,
+      dangerous: agent.dangerous === true, active, ...this.sessionState(agent.id),
+      ...(agent.sessionHierarchy?.parentId ? { parentSessionId: agent.sessionHierarchy.parentId } : {}),
+      ...(agent.sessionHierarchy?.createdById ? { createdBySessionId: agent.sessionHierarchy.createdById } : {}) };
+  }
   snapshot() {
     const catalog = this.catalog();
     return {
       projects: (catalog.projects || []).map(p => ({ id: p.id, name: p.name, folder: p.folder, local: !p.sshHostId })),
-      sessions: (catalog.agents || []).map(a => ({ id: a.id, projectId: a.projectId, folder: a.folder, name: a.name, aiToolId: a.aiToolId, dangerous: a.dangerous === true, active: this.isActive(a.id), ...this.sessionState(a.id), ...(a.sessionHierarchy?.parentId ? { parentSessionId: a.sessionHierarchy.parentId } : {}), ...(a.sessionHierarchy?.createdById ? { createdBySessionId: a.sessionHierarchy.createdById } : {}) })),
+      sessions: (catalog.agents || []).map(agent => this.sessionSummary(agent)),
       availableTools: (catalog.availableTools || []).map(t => ({ id: t.id, label: t.label })),
     };
+  }
+  listSessions(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)
+      || Object.keys(body).some(key => !['projectId', 'parentSessionId', 'aiToolId', 'active', 'query', 'after', 'limit'].includes(key))
+      || ['projectId', 'aiToolId', 'after'].some(key => Object.hasOwn(body, key) && !identifier(body[key]))
+      || (Object.hasOwn(body, 'parentSessionId') && body.parentSessionId !== null && !identifier(body.parentSessionId))
+      || (Object.hasOwn(body, 'active') && typeof body.active !== 'boolean')
+      || (Object.hasOwn(body, 'query') && (typeof body.query !== 'string' || body.query.length > 120 || /[\x00-\x1f]/.test(body.query)))
+      || (Object.hasOwn(body, 'limit') && (!Number.isInteger(body.limit) || body.limit < 1 || body.limit > 100))) {
+      throw fail('올바른 세션 검색 조건과 페이지 크기(1~100)를 지정하세요.');
+    }
+    const query = (body.query || '').trim().toLowerCase();
+    const limit = body.limit ?? 50;
+    const matches = [];
+    for (const agent of this.catalog().agents || []) {
+      if ((body.projectId && agent.projectId !== body.projectId) || (body.aiToolId && agent.aiToolId !== body.aiToolId)
+        || (body.after && agent.id <= body.after)
+        || (Object.hasOwn(body, 'parentSessionId') && (agent.sessionHierarchy?.parentId || null) !== body.parentSessionId)
+        || (query && ![agent.id, agent.name].some(value => String(value || '').toLowerCase().includes(query)))) continue;
+      const active = this.isActive(agent.id);
+      if (body.active === undefined || body.active === active) matches.push({ agent, active });
+    }
+    matches.sort((left, right) => left.agent.id < right.agent.id ? -1 : left.agent.id > right.agent.id ? 1 : 0);
+    const sessions = matches.slice(0, limit).map(({ agent, active }) => this.sessionSummary(agent, active));
+    const hasMore = matches.length > limit;
+    return { sessions, hasMore, nextAfter: hasMore ? sessions.at(-1).id : null };
   }
   async createTaskSession({ id, ownerId, projectId, folder, name, modelSettings, aiToolId = 'codex' }) {
     const snapshot = this.snapshot();
@@ -51,6 +85,7 @@ export class WorkspaceManagement {
     if (action === 'capabilities') return Promise.resolve().then(() => this.capabilities(agentId));
     if (!this.isActive(agentId)) return Promise.reject(fail('호출한 Acedia 세션이 실행 중이 아닙니다.', 409));
     if (action === 'list') return Promise.resolve(this.snapshot());
+    if (action === 'list-sessions') return Promise.resolve().then(() => this.listSessions(body));
     if (action === 'dashboard') {
       if (!this.dashboard) return Promise.reject(fail('Local Dashboard unavailable', 503));
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1
@@ -73,6 +108,21 @@ export class WorkspaceManagement {
     if (action === 'session-settings') return this.sessionSettings ? this.sessionSettings.handle(body) : Promise.reject(fail('Session settings unavailable', 503));
     if (action === 'session-routing') return this.sessionRouting ? this.sessionRouting.handle(body) : Promise.reject(fail('Session routing unavailable', 503));
     if (action === 'relocate-sessions') return this.relocation ? this.relocation.handle(body) : Promise.reject(fail('Session relocation unavailable', 503));
+    if (action === 'delete-session' || action === 'restart-session') {
+      const deleting = action === 'delete-session';
+      if (!(deleting ? this.registry : this.sessionRestart)) return Promise.reject(fail('Session operation unavailable', 503));
+      if (body?.sessionId === agentId) return Promise.reject(fail('호출 중인 자기 세션은 삭제하거나 재시작할 수 없습니다.', 409));
+      const catalog = this.catalog(), caller = (catalog.agents || []).find(agent => agent.id === agentId);
+      const project = (catalog.projects || []).find(project => project.id === caller?.projectId);
+      if (!caller || caller.sshHostId || !project || project.sshHostId) return Promise.reject(fail('등록된 로컬 Acedia 세션이 필요합니다.', 403));
+      if (deleting) return this.registry.handle('delete', body);
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 2
+        || !Object.hasOwn(body, 'sessionId') || !identifier(body.sessionId)
+        || !Object.hasOwn(body, 'expectedConversationId') || !identifier(body.expectedConversationId)) {
+        return Promise.reject(fail('재시작할 sessionId와 조회한 expectedConversationId를 정확히 지정하세요.'));
+      }
+      return this.sessionRestart(body);
+    }
     if (action === 'organize-sessions' || action === 'stop') {
       if (action === 'stop' && body?.sessionId === agentId) return Promise.reject(fail('호출 중인 자기 세션은 종료할 수 없습니다.', 409));
       return this.registry ? this.registry.handle(action === 'stop' ? 'stop' : 'organize', body) : Promise.reject(fail('Session registry unavailable', 503));

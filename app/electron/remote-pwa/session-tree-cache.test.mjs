@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { expect, it, vi } from 'vitest';
 
-it.each(['session-tree.js', 'session-notes.js', 'task-flow.js', 'video-preview.js'])('fetches %s fresh and falls back to the current cache only when offline', async asset => {
+it.each(['session-tree.js', 'session-notes.js', 'task-flow.js', 'video-preview.js', 'image-annotation.js'])('fetches %s fresh and falls back to the current cache only when offline', async asset => {
   const listeners = new Map(), put = vi.fn(), match = vi.fn(async () => new Response('old-tree'));
   const fetcher = vi.fn(async () => new Response('new-tree'));
   const open = vi.fn(async () => ({ put, match }));
@@ -21,5 +21,5 @@ it.each(['session-tree.js', 'session-notes.js', 'task-flow.js', 'video-preview.j
   fetcher.mockRejectedValueOnce(new Error('offline'));
   listeners.get('fetch')(event());
   expect(await (await pending).text()).toBe('old-tree'); expect(match).toHaveBeenCalledExactlyOnceWith(request);
-  expect(open.mock.calls.every(([name]) => name === 'acedia-remote:/:multiagent-remote-v128')).toBe(true);
+  expect(open.mock.calls.every(([name]) => name === 'acedia-remote:/:multiagent-remote-v129')).toBe(true);
 });

@@ -9,7 +9,7 @@ import { LS_SIDEBAR_WIDTH, loadSidebarWidth, recordSidebarSessionOpen, sidebarIn
 import { findSshHost } from "./lib/sshHosts";
 import { loadAgentDefaults } from "./lib/agentDefaults";
 import { newSessionDangerous } from "./lib/newSessionPreferences";
-import { canParentSession, normalizeSessionHierarchy, repairSessionHierarchy, resolveSessionSettings, withSessionModelOverride } from "./lib/sessionHierarchy";
+import { canParentSession, normalizeSessionHierarchy, removeSessionFromHierarchy, repairSessionHierarchy, resolveSessionSettings, withSessionModelOverride } from "./lib/sessionHierarchy";
 import { isAbsoluteFsPath, joinFsPath, relativeIfInside } from "./lib/path";
 import { resolveSessionDocumentLink } from "./lib/sessionFileLinks";
 import { openTerminalFile } from "./lib/terminalFileActions";
@@ -2343,6 +2343,7 @@ function App() {
     setAgentStatus,
     setAgentSessionId,
     removeAgent,
+    clearDeletedSessionWorkspace,
     pendingDeletion,
     confirmDeletion,
     cancelDeletion,
@@ -3928,7 +3929,7 @@ function App() {
       }
     };
 
-    listen<{ requestId: string; id: string; restart?: boolean }>("remote:restart-session", (event) => {
+    listen<{ requestId: string; id: string; restart?: boolean; expectedConversationId?: string }>("remote:restart-session", (event) => {
       if (cancelled) return;
       const payload = event.payload;
       if (!payload.requestId || !payload.id) return;
@@ -3950,7 +3951,9 @@ function App() {
         return;
       }
       if (payload.restart) {
-        void restartAgent(payload.id, spawnAgentInBackground, () => verifyRemoteRestart(payload.requestId, payload.id, "activation"))
+        void restartAgent(payload.id, spawnAgentInBackground, { requestId: payload.requestId,
+          expectedConversationId: payload.expectedConversationId,
+          verify: () => verifyRemoteRestart(payload.requestId, payload.id, "activation") })
           .then(() => complete({ ok: true }))
           .catch(reason => complete({ ok: false, error: String(reason), statusCode: 409 }));
         return;
@@ -4079,7 +4082,7 @@ function App() {
     }).then(track);
 
     let launchSettingsQueue = Promise.resolve();
-    listen<{ requestId: string; id: string; operation: 'organize' | 'stop' }>('remote:session-registry-change', event => {
+    listen<{ requestId: string; id: string }>('remote:session-registry-change', event => {
       const payload = event.payload;
       if (cancelled || !payload?.requestId || !payload.id) return;
       const complete = (result: { ok: boolean; error?: string; statusCode?: 400 | 404 | 409 | 500 | 503 }) => invoke('complete_session_registry_change', {
@@ -4090,6 +4093,7 @@ function App() {
         const checked = await invoke('validate_session_registry_change', { requestId: payload.requestId, id: payload.id });
         if (!checked.ok) { await complete({ ok: false, error: checked.error, statusCode: checked.statusCode || 409 }); return; }
         let next: Agent[];
+        let deletedId: string | undefined;
         if (checked.operation === 'organize' && checked.changes) {
           if (checked.changes.some(c => detachedAgentIdsRef.current.has(c.sessionId) || (c.parentSessionId && detachedAgentIdsRef.current.has(c.parentSessionId)))) throw Object.assign(new Error('기본 작업창의 세션을 선택하세요.'), { statusCode: 409 });
           next = organizeSessionRegistry(agentsRef.current, projectsRef.current, checked.changes);
@@ -4102,11 +4106,29 @@ function App() {
           agentsRef.current = agentsRef.current.map(standby); setAgents(agentsRef.current);
           await invoke('terminal_session_action', { id, action: 'sleep' });
           next = agentsRef.current.map(standby);
+        } else if (checked.operation === 'delete' && checked.sessionId && checked.childIds) {
+          const id = checked.sessionId;
+          const agent = agentsRef.current.find(candidate => candidate.id === id);
+          const project = projectsRef.current.find(candidate => candidate.id === agent?.projectId);
+          const children = agentsRef.current.filter(candidate => candidate.sessionHierarchy?.parentId === id);
+          if (!agent || agent.name !== checked.expectedName || agent.projectId !== checked.expectedProjectId
+            || !project || project.sshHostId || agent.sshHostId || detachedAgentIdsRef.current.has(id)
+            || children.length !== checked.childIds.length || children.some(child =>
+              !checked.childIds?.includes(child.id) || detachedAgentIdsRef.current.has(child.id))) {
+            throw Object.assign(new Error('세션 구성이 변경되었습니다. 목록을 다시 조회하세요.'), { statusCode: 409 });
+          }
+          deletedId = id;
+          next = removeSessionFromHierarchy(agentsRef.current, id);
         } else throw new Error('세션 변경 요청이 올바르지 않습니다.');
         const stored = mergeStoredByIdForWrite(next.map(storedAgentFromAgent),
-          parseStoredArray<StoredAgent>(readLocalStorageValue(LS_AGENTS)), removedAgentIdsRef.current);
+          parseStoredArray<StoredAgent>(readLocalStorageValue(LS_AGENTS)),
+          deletedId ? new Set([...removedAgentIdsRef.current, deletedId]) : removedAgentIdsRef.current);
         const json = JSON.stringify(stored);
         localStorage.setItem(LS_AGENTS, json); storedAgentsJsonRef.current = json;
+        if (deletedId) {
+          removedAgentIdsRef.current.add(deletedId);
+          clearDeletedSessionWorkspace(deletedId);
+        }
         agentsRef.current = next; setAgents(next);
         await persistStorageSnapshot(true);
         await complete({ ok: true });
@@ -4257,6 +4279,7 @@ function App() {
   }, [
     createAgent,
     deactivateAgent,
+    clearDeletedSessionWorkspace,
     createProject,
     disabledTools,
     isCoordinatorWindow,

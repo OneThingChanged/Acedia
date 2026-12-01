@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionRegistry } from './session-registry.mjs';
 
@@ -10,7 +12,8 @@ function fixture(extra = {}) {
   ] };
   const active = new Set(['a', 'b']);
   const dispatch = vi.fn(() => true), lock = vi.fn(), unlock = vi.fn();
-  const verifySaved = vi.fn(async (operation, body) => operation === 'stop' ? { sessionId: body.sessionId, active: false } : { sessions: body.changes });
+  const verifySaved = vi.fn(async (operation, body) => operation === 'organize' ? { sessions: body.changes }
+    : { sessionId: body.sessionId, active: false, ...(operation === 'delete' ? { deleted: true } : {}) });
   const service = new SessionRegistry({ catalog: () => catalog, active: id => active.has(id), dispatch, verifySaved, lock, unlock, ...extra });
   services.push(service);
   return { catalog, active, dispatch, verifySaved, lock, unlock, service,
@@ -62,6 +65,76 @@ it('requires confirmed process exit as well as saved standby and supports offlin
   request = f.service.handle('stop', { sessionId: 'b' }); f.active.delete('b');
   await f.ack(); expect(await request).toMatchObject({ active: false, saved: true, sessionId: 'b' });
   request = f.service.handle('stop', { sessionId: 'b' }); await f.ack(); expect((await request).active).toBe(false);
+});
+it('deletes only an exact inactive registration and locks its direct children through verification', async () => {
+  const f = fixture();
+  const body = { sessionId: 'a', expectedProjectId: 'p', expectedName: 'Manager' };
+  await expect(f.service.handle('delete', body)).rejects.toMatchObject({ statusCode: 409 });
+  f.active.delete('a');
+  for (const invalid of [{ ...body, expectedProjectId: 'other' }, { ...body, expectedName: 'Old name' }, { ...body, folder: 'unsafe' }]) {
+    await expect(f.service.handle('delete', invalid)).rejects.toThrow();
+  }
+  expect(f.dispatch).not.toHaveBeenCalled();
+  const request = f.service.handle('delete', body);
+  expect(f.lock).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
+  expect(f.service.validate(f.dispatch.mock.lastCall[0])).toEqual({ operation: 'delete', ...body, childIds: ['b'] });
+  await f.ack();
+  expect(f.verifySaved).toHaveBeenCalledExactlyOnceWith('delete', body);
+  await expect(request).resolves.toMatchObject({ deleted: true, saved: true, active: false, sessionId: 'a' });
+  expect(f.unlock).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
+});
+
+it('blocks deletion when a surviving child is unavailable or the hierarchy changes after locking', async () => {
+  const body = { sessionId: 'a', expectedProjectId: 'p', expectedName: 'Manager' };
+  const blocked = fixture({ writable: id => id !== 'b' });
+  blocked.active.delete('a');
+  await expect(blocked.service.handle('delete', body)).rejects.toMatchObject({ statusCode: 409 });
+  expect(blocked.dispatch).not.toHaveBeenCalled();
+  const f = fixture(); f.active.delete('a');
+  const request = f.service.handle('delete', body);
+  f.catalog.agents[2].sessionHierarchy = { parentId: 'a' };
+  expect(() => f.service.validate(f.dispatch.mock.lastCall[0])).toThrow('자식');
+  await f.ack({ ok: false }); await expect(request).rejects.toMatchObject({ statusCode: 409 });
+});
+
+it('verifies deletion against the stored host catalog and preserves the child before acknowledging', async () => {
+  const source = readFileSync(new URL('../main.mjs', import.meta.url), 'utf8');
+  const start = source.indexOf('const sessionRegistry = new SessionRegistry(');
+  const end = source.indexOf('\nconst workspaceManagement', start);
+  const registered = [
+    { id: 'a', name: 'Parent', projectId: 'p' },
+    { id: 'b', name: 'Child', projectId: 'p', sessionHierarchy: { parentId: 'a', createdById: 'a' } },
+  ];
+  const monitorService = { state: { projects: [{ id: 'p' }], agents: registered } };
+  const accountSwitches = new Set(), sendEvent = vi.fn(), beginSpawn = vi.fn(), releaseAgentFromWindow = vi.fn();
+  const snapshot = agents => ({ values: { 'multiagent.agents.v1': JSON.stringify(agents) } });
+  const readStorageSnapshot = vi.fn()
+    .mockResolvedValueOnce(snapshot(registered))
+    .mockResolvedValueOnce(snapshot([]))
+    .mockResolvedValueOnce(snapshot([{ ...registered[1], sessionHierarchy: { createdById: 'a' } }]));
+  const registry = runInNewContext(`${source.slice(start, end)}\nsessionRegistry`, {
+    SessionRegistry, monitorService, ptys: new Set(), accountSwitches, detachedAgents: new Map(), forceClosing: false,
+    taskOrchestration: { unavailable: false, data: { runs: [] } }, terminalSessions: { beginSpawn },
+    coordinatorWebContentsId: 2, runtimeByWebContents: new Map([[2, { workspace_window: true, coordinator: true, ready: true }]]),
+    workspaceWindows: new Map([[2, {}]]), sendEvent, readStorageSnapshot, releaseAgentFromWindow,
+  });
+  services.push(registry);
+  const body = { sessionId: 'a', expectedName: 'Parent', expectedProjectId: 'p' };
+  const execute = async () => {
+    const request = registry.handle('delete', body);
+    const result = request.then(value => value, error => error);
+    await registry.complete({ ...sendEvent.mock.lastCall[2], ok: true });
+    return result;
+  };
+  expect(await execute()).toMatchObject({ statusCode: 409 });
+  expect(await execute()).toMatchObject({ statusCode: 409 });
+  expect(monitorService.state.agents).toEqual(registered);
+  expect(releaseAgentFromWindow).not.toHaveBeenCalled();
+  expect(await execute()).toMatchObject({ saved: true, deleted: true, active: false, sessionId: 'a' });
+  expect(monitorService.state.agents).toEqual([{ ...registered[1], sessionHierarchy: { parentId: undefined, createdById: 'a' } }]);
+  expect(beginSpawn).toHaveBeenCalledWith('a');
+  expect(releaseAgentFromWindow).toHaveBeenCalledExactlyOnceWith('a', 2);
+  expect(accountSwitches.size).toBe(0);
 });
 it('does not mutate reserved sessions or parents, rejects concurrent transactions and releases timeout locks', async () => {
   const f = fixture({ writable: id => id !== 'a', timeoutMs: 10 });

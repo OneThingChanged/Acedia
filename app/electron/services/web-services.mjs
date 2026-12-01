@@ -158,6 +158,7 @@ const REMOTE_PWA_ASSETS = new Map([
   ["/pwa/translations.js", { file: "translations.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/chat-markup.js", { file: "chat-markup.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/image-zoom.js", { file: "image-zoom.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
+  ["/pwa/image-annotation.js", { file: "image-annotation.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/chat-render.js", { file: "chat-render.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/video-preview.js", { file: "video-preview.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/chat-history.js", { file: "chat-history.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],

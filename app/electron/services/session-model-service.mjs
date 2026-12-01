@@ -141,9 +141,11 @@ export function lastCodexThreadModel(file, since) {
 }
 
 export class SessionModelService {
-  constructor({ agentFor, active, catalog, update, inputReady = () => false, defaultSettings = () => null }) {
+  constructor({ agentFor, active, catalog, update, inputReady = () => false, defaultSettings = () => null,
+    liveReady = () => false, applyLive = null }) {
     this.agentFor = agentFor; this.active = active; this.catalog = catalog; this.update = update;
     this.inputReady = inputReady; this.defaultSettings = defaultSettings;
+    this.liveReady = liveReady; this.applyLive = applyLive; this.liveChanging = new Set();
   }
   agent(id) {
     if (typeof id !== "string" || !id || id.length > 200) throw fail("세션을 찾을 수 없습니다.", 404);
@@ -158,27 +160,43 @@ export class SessionModelService {
   async read(id) {
     const agent = this.agent(id);
     const result = await this.catalog(agent);
+    const liveApply = this.applyLive && agent.aiToolId === "claude" && this.active(id)
+      ? (!this.liveChanging.has(id) && this.liveReady(id) ? "ready" : "waiting") : undefined;
     return { ...result, saved: normalizeSessionModel(agent.modelSettings) ?? null,
-      canRestart: this.canRestart(id) };
+      canRestart: this.canRestart(id), ...(liveApply ? { liveApply } : {}) };
   }
   async save(body) {
     if (!body || !Object.hasOwn(body, "settings")) throw fail("Model settings are required.");
     const id = body?.id, agent = this.agent(id);
     const identity = modelSessionIdentity(agent);
     if (body.restart != null && typeof body.restart !== "boolean") throw fail("Invalid restart option.");
+    if ((body.live != null && typeof body.live !== "boolean") || (body.live && body.restart)) throw fail("Invalid live apply option.");
+    if (this.liveChanging.has(id)) throw fail("Claude 모델 설정을 변경 중입니다.", 409);
     // Freeze the app fallback for a reset before restarting so launch
     // verification checks the same concrete choice, even if defaults change.
     const settings = normalizeSessionModel(body.settings == null ? this.defaultSettings(agent) : body.settings) ?? null;
     if (body.settings != null && !settings) throw fail("Invalid model/effort settings.");
     if (agent.aiToolId !== "codex" && settings && Object.hasOwn(settings, "serviceTier")) throw fail("Fast 설정은 Codex 세션에서만 지원합니다.");
-    if (settings) {
-      const { models } = await this.catalog(agent);
+    const catalog = settings ? await this.catalog(agent) : null;
+    if (catalog) {
+      const { models } = catalog;
       const selected = models.find(model => model.model === settings.model);
       if (!selected || (settings.effort && !selected.efforts.some(item => item.effort === settings.effort))) {
         throw fail("선택한 계정에서 지원하지 않는 모델 또는 effort입니다. 목록을 새로 확인하세요.");
       }
     }
     if (modelSessionIdentity(this.agent(id)) !== identity) throw fail("세션의 도구·계정 또는 설정이 바뀌었습니다. 모델 목록을 다시 확인하세요.", 409);
+    if (this.liveChanging.has(id)) throw fail("Claude 모델 설정을 변경 중입니다.", 409);
+    if (body.live) {
+      if (agent.aiToolId !== "claude" || !settings || !this.applyLive || !this.liveReady(id)) {
+        throw fail("Claude 입력창이 비어 있고 작업이 끝난 상태에서 다시 시도하세요.", 409);
+      }
+      this.liveChanging.add(id);
+      try {
+        const current = await this.applyLive(id, catalog.current, settings);
+        return { id, applied: true, restarted: false, current };
+      } finally { this.liveChanging.delete(id); }
+    }
     if (body.restart && !this.canRestart(id)) throw fail("작업이 끝난 뒤 재시작하세요. 다음 시작에 적용할 설정은 저장할 수 있습니다.", 409);
     return this.update({ id, settings, restart: body.restart === true });
   }

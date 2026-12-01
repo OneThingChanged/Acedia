@@ -2,6 +2,8 @@
 
 1. Read `acedia_projects` and identify the exact project and Acedia session ID.
    Preserve the chosen provider, existing conversation and dedicated folder.
+   Use `acedia_sessions_list` to filter by project, parent, provider, session
+   name or active state. Continue with `nextAfter` and the same filters.
 2. For a new child with a first task, prefer `acedia_session_run` with a stable
    requestKey, explicit project/folder when needed, and the requested provider.
    For registration only use `acedia_session_create` with `start:false`.
@@ -21,12 +23,24 @@ For a user-authorized interruption/restart, use `acedia_session_stop`, then
 `acedia_session_start` on the same ID and recheck readiness. Preserve dormant
 sessions unless the user requested starting them. Never stop the calling session.
 
+For a directly authorized restart of an idle local Codex or Claude session,
+use `acedia_session_restart` with its Acedia `sessionId` and observed
+`expectedConversationId`. Check `acedia_session_status` after the new PTY starts.
+If the session is busy, let the work finish or ask about interruption.
+
 Use `acedia_sessions_organize` for name and parent changes, supplying the observed
 expectedName/expectedParentSessionId. Parent changes stay within a project.
 Use `acedia_sessions_relocate` for project/folder changes, supplying the observed
 expectedProjectId/expectedFolder; targets must be inactive. Relocation changes
 registration, not physical directories. Do not stop a working target merely to
 make relocation pass unless that interruption is authorized.
+
+Use `acedia_session_delete` only when the user authorizes deleting the exact
+inactive local session from Acedia. Read `acedia_projects`, then pass its
+`sessionId`, `expectedProjectId` and `expectedName`. Success includes
+`deleted: true` and `saved: true`. The provider's conversation files and the
+project's files stay in place. The desktop deletion rules preserve child
+sessions and their effective settings.
 
 `acedia_session_settings` reads/saves Dangerous for supported providers. Changes
 need the observed expectedDangerous and apply on next start. A task request

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
-export const ACEDIA_SKILL_BUNDLE_VERSION = 3;
+export const ACEDIA_SKILL_BUNDLE_VERSION = 4;
 const files = {
   'acedia-browser': ['SKILL.md', 'scripts/browser.py'],
   'acedia-connection': ['SKILL.md', 'scripts/check.mjs', 'scripts/runtime-endpoint.mjs'],

@@ -51,6 +51,27 @@ it('registers a folder once, creates its first session and supports idempotent a
   await expect(f.call('create-session', { ...body, name: 'Different' })).rejects.toMatchObject({ statusCode: 409 });
   expect((await f.call('list')).sessions).toHaveLength(2);
 });
+it('filters the session catalog with ordered pages and leaves other session state unread', async () => {
+  const f = fixture();
+  f.catalog.agents.push(
+    { id: 'd', projectId: 'p', name: 'Other tool', aiToolId: 'claude' },
+    { id: 'c', projectId: 'p', name: '작업 Worker', aiToolId: 'codex', sessionHierarchy: { parentId: 'a' } },
+    { id: 'a', projectId: 'p', name: 'Manager', aiToolId: 'codex' },
+    { id: 'b', projectId: 'p', name: '작업 LEAF', aiToolId: 'codex', sessionHierarchy: { parentId: 'a' } },
+  );
+  f.active.add('a');
+  f.service.sessionState = vi.fn(id => ({ conversationId: `native-${id}` }));
+  const filter = { projectId: 'p', parentSessionId: 'a', aiToolId: 'codex', query: '작업', active: false, limit: 1 };
+  const page = await f.call('list-sessions', filter);
+  expect(page).toMatchObject({ sessions: [{ id: 'b', active: false, conversationId: 'native-b' }], hasMore: true, nextAfter: 'b' });
+  expect(f.service.sessionState).toHaveBeenCalledExactlyOnceWith('b');
+  f.catalog.agents = f.catalog.agents.filter(agent => agent.id !== 'b');
+  expect(await f.call('list-sessions', { ...filter, after: page.nextAfter })).toMatchObject({ sessions: [{ id: 'c' }], hasMore: false, nextAfter: null });
+  expect(await f.call('list-sessions', { parentSessionId: null, active: true, query: 'MANAGER' })).toMatchObject({ sessions: [{ id: 'a' }] });
+  for (const invalid of [{ active: 'false' }, { limit: 101 }, { after: '' }, { projectId: ' p' }, { parentSessionId: false }, { query: '\0' }, { unknown: true }]) {
+    await expect(f.call('list-sessions', invalid)).rejects.toMatchObject({ statusCode: 400 });
+  }
+});
 it.each([false, true])('defers new task permissions to coordinator defaults without inheriting or editing owner Dangerous=%s', async dangerous => {
   const f = fixture();
   f.catalog.projects.push({ id: 'own', name: 'Own', folder: f.root });
@@ -175,7 +196,7 @@ it('exposes authenticated workspace tools over the real stdio MCP bridge, reject
   expect(created.structuredContent).toMatchObject({ created: true, active: true });
   const listed = await rpc('tools/call', { name: 'acedia_projects' });
   expect(listed.structuredContent.projects[0].name).toBe('Fixture');
-  for (const action of ['send', 'delivery', 'run', 'run-status', 'session-settings', 'session-routing', 'relocate-sessions', 'start', 'stop', 'organize-sessions']) {
+  for (const action of ['send', 'delivery', 'run', 'run-status', 'session-settings', 'session-routing', 'relocate-sessions', 'start', 'restart-session', 'stop', 'organize-sessions', 'delete-session']) {
     const endpoint = `http://127.0.0.1:${hook.port}/integration/v1/workspace/${action}`;
     expect((await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(401);
     expect((await fetch(endpoint, { method: 'POST', headers: { ...headers, origin: 'https://unrelated.invalid' }, body: '{}' })).status).toBe(403);
@@ -194,6 +215,10 @@ it('exposes authenticated workspace tools over the real stdio MCP bridge, reject
     dispatch: payload => { queueMicrotask(() => void registry.complete({ ...payload, ok: true })); return true; },
     verifySaved: async (operation, body) => {
       if (operation === 'stop') { f.active.delete(body.sessionId); return { sessionId: body.sessionId, active: false }; }
+      if (operation === 'delete') {
+        f.catalog.agents = f.catalog.agents.filter(agent => agent.id !== body.sessionId);
+        return { sessionId: body.sessionId, deleted: true, active: false };
+      }
       for (const change of body.changes) { const a = f.catalog.agents.find(a => a.id === change.sessionId); if (change.name) a.name = change.name; }
       return { sessions: body.changes };
     } });
@@ -302,4 +327,31 @@ it('exposes authenticated workspace tools over the real stdio MCP bridge, reject
   expect((await dashboardCall('status')).structuredContent).toMatchObject({ running: true, lanActive: true });
   for (const action of ['start', 'stop']) expect((await dashboardPost(headers, { action })).status).toBe(409);
   expect(dashboard.server.listening).toBe(true);
+
+  const deleteBody = { sessionId: target.id, expectedProjectId: target.projectId, expectedName: target.name };
+  const deleteSession = body => rpc('tools/call', { name: 'acedia_session_delete', arguments: body });
+  expect(exposed.find(tool => tool.name === 'acedia_session_delete').annotations.destructiveHint).toBe(true);
+  expect((await deleteSession(deleteBody)).isError).toBe(true); // Caller has no registered project yet.
+  caller.projectId = f.catalog.projects[0].id;
+  const restartBody = { sessionId: target.id, expectedConversationId: 'native-session' };
+  f.service.sessionRestart = vi.fn(async body => ({ ...body, restarted: true, active: true }));
+  const restart = body => rpc('tools/call', { name: 'acedia_session_restart', arguments: body });
+  expect((await restart({ ...restartBody, sessionId: 'caller' })).isError).toBe(true);
+  expect((await restart({ sessionId: target.id })).isError).toBe(true);
+  expect((await restart(restartBody)).structuredContent).toMatchObject({ sessionId: target.id, restarted: true });
+  expect(f.service.sessionRestart).toHaveBeenCalledExactlyOnceWith(restartBody);
+  expect((await rpc('tools/call', { name: 'acedia_sessions_list', arguments: { projectId: target.projectId, active: true } })).structuredContent)
+    .toMatchObject({ sessions: [{ id: target.id, active: true }], hasMore: false });
+  const listEndpoint = `http://127.0.0.1:${hook.port}/integration/v1/workspace/list-sessions`;
+  expect((await fetch(listEndpoint, { method: 'POST', headers: { ...headers, origin: 'https://unrelated.invalid' }, body: '{}' })).status).toBe(403);
+  expect((await deleteSession({ ...deleteBody, sessionId: 'caller' })).isError).toBe(true);
+  expect((await deleteSession(deleteBody)).isError).toBe(true); // Target still running.
+  f.active.delete(target.id);
+  fs.writeFileSync(path.join(destination, 'save.dat'), 'project file');
+  expect((await deleteSession(deleteBody)).structuredContent).toMatchObject({ sessionId: target.id, saved: true, deleted: true, active: false });
+  const afterDelete = (await rpc('tools/call', { name: 'acedia_projects' })).structuredContent;
+  expect(afterDelete.sessions.map(agent => agent.id)).toEqual(['caller']);
+  expect(afterDelete.projects.some(project => project.id === target.projectId)).toBe(true);
+  expect(fs.readFileSync(path.join(destination, 'save.dat'), 'utf8')).toBe('project file');
+  expect((await deleteSession(deleteBody)).isError).toBe(true);
 });

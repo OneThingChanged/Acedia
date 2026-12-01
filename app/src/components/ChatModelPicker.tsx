@@ -63,12 +63,13 @@ export function ChatModelPicker({ agentId, provider, active, busy, sessionId, se
     return () => { sequence.current++; };
   }, [active, applying, busy, sessionId, provider, settingsKey, load]);
   useEffect(() => { if (!active && !applying) setOpen(false); }, [active, applying]);
+  const ready = catalog?.liveApply ? catalog.liveApply === "ready" : catalog?.canRestart === true;
   useEffect(() => {
     if (!active || applying) return;
     // CLI /model changes can happen without a busy/status transition.
-    const timer = window.setInterval(() => { void load(); }, isOpen && catalog?.canRestart === false ? 2000 : 15000);
+    const timer = window.setInterval(() => { void load(); }, isOpen && !ready ? 2000 : 15000);
     return () => window.clearInterval(timer);
-  }, [active, applying, isOpen, catalog?.canRestart, load]);
+  }, [active, applying, isOpen, ready, load]);
 
   const current = catalog?.current ?? catalog?.saved ?? null;
   const model = catalog?.models.find(item => item.model === current?.model);
@@ -76,9 +77,10 @@ export function ChatModelPicker({ agentId, provider, active, busy, sessionId, se
   const modelLabel = model?.label || current?.model || text("모델 확인 중", "Checking model");
   const effortLabel = current?.effort || model?.defaultEffort || text("기본값", "Default");
   const disabled = applying || catalog?.canEdit === false;
-  const unchanged = sameSettings(draft, model ? settingsForChatModel(model, current) : current);
+  const unchanged = catalog?.liveApply && draft && !draft.effort && draft.model === current?.model
+    || sameSettings(draft, model ? settingsForChatModel(model, current) : current);
   const canApply = !!draft && !!selected && !busy && !loading && !error && !applying && !!catalog?.canEdit
-    && catalog.canRestart && !unchanged;
+    && ready && !unchanged;
 
   useEffect(() => {
     if (!isOpen || !catalog || edited.current) return;
@@ -167,9 +169,10 @@ export function ChatModelPicker({ agentId, provider, active, busy, sessionId, se
     const settings = draft, id = agentId, tool = provider;
     sequence.current++; setLoading(false); setError(""); setApplyError("");
     try {
-      await applyChatSessionModel(id, settings);
+      const result = await applyChatSessionModel(id, settings, catalog?.liveApply === "ready");
       if (target.current.agentId !== id || target.current.provider !== tool) return;
-      setCatalog(value => value ? { ...value, current: settings, currentSource: "launch", saved: settings } : value);
+      setCatalog(value => value ? { ...value, current: result.current || settings, currentSource: result.applied ? "native" : "launch",
+        saved: result.applied ? value.saved : settings } : value);
       setOpen(false);
       requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
     } catch (problem) {
@@ -184,7 +187,11 @@ export function ChatModelPicker({ agentId, provider, active, busy, sessionId, se
   return <div className="chat-model-picker" ref={rowRef}>
     <button type="button" className="chat-model-trigger" aria-label={text("모델 및 추론 강도 변경", "Change model and reasoning effort")} title={`${title} · ${modelLabel} · ${effortLabel}`}
       aria-haspopup="dialog" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} disabled={disabled}
-      onClick={event => open(event.currentTarget)}><span>{applying ? text("적용 중…", "Applying…") : modelLabel}</span><ChatIcon name="chevron" /></button>
+      onClick={event => open(event.currentTarget)}>
+      <span>{applying ? text("적용 중…", "Applying…") : modelLabel}</span>
+      {!applying && provider === "claude" && current?.effort && <small>{current.effort}</small>}
+      <ChatIcon name="chevron" />
+    </button>
     {isOpen && portal && createPortal(<div className="chat-model-popover" ref={panelRef} id={id} style={position}
       role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-busy={loading || applying} onKeyDown={keys}>
       <header className="chat-model-head"><strong id={`${id}-title`}>{text("모델 선택", "Choose a model")}</strong>
@@ -202,7 +209,7 @@ export function ChatModelPicker({ agentId, provider, active, busy, sessionId, se
           {selected && <fieldset className="chat-effort-field"><legend>{text("추론 강도", "Reasoning effort")}</legend>
             <div className="chat-effort-options" role="radiogroup" aria-label={text("추론 강도 선택", "Choose reasoning effort")}>
               {!selected.defaultEffort && <button type="button" role="radio" aria-checked={!draft?.effort} disabled={applying || loading}
-                onClick={() => { edited.current = true; setDraft(value => settingsForChatEffort(value || { model: selected.model })); }}>{text("기본값", "Default")}</button>}
+                onClick={() => { edited.current = true; setDraft(value => settingsForChatEffort(value || { model: selected.model })); }}>{catalog.liveApply ? text("현재 유지", "Keep current") : text("기본값", "Default")}</button>}
               {selected.efforts.map(item => <button type="button" role="radio" key={item.effort} data-effort={item.effort}
                 aria-checked={draft?.effort === item.effort} title={item.description} disabled={applying || loading}
                 onClick={() => { edited.current = true; setDraft(value => settingsForChatEffort(value || { model: selected.model }, item.effort)); }}>{item.effort}</button>)}
@@ -210,10 +217,11 @@ export function ChatModelPicker({ agentId, provider, active, busy, sessionId, se
             {selected.defaultEffort && <small>{text("모델 기본값", "Model default")}: {selected.defaultEffort}</small>}
           </fieldset>}
           {catalog.capabilitiesSource === "cli-help" && <p className="chat-model-notice">{text("Claude가 모델과 추론 강도의 지원 여부를 실행 시 확인합니다.", "Claude checks model and effort availability when it starts.")}</p>}
+          {catalog.liveApply && <p className="chat-model-notice">{text("현재 Claude 세션에만 적용합니다.", "Applies only to the current Claude session.")}</p>}
           <p className="chat-model-notice" role="status">{unchanged
             ? text("이미 적용된 설정입니다. 모델 또는 추론 강도를 변경해 주세요.", "These settings are already applied. Choose a different model or effort.")
             : busy ? text("작업 또는 질문이 끝나면 변경할 수 있습니다.", "You can change settings after the work or question finishes.")
-            : !catalog.canRestart ? text("세션의 입력 대기를 확인하고 있습니다. 계속되면 터미널 상태를 확인해 주세요.", "Checking that the session is ready. If this continues, check the terminal.")
+            : !ready ? text("세션의 입력 대기를 확인하고 있습니다. 계속되면 터미널 상태를 확인해 주세요.", "Checking that the session is ready. If this continues, check the terminal.")
             : text("같은 대화를 유지하며 다음 메시지부터 적용합니다.", "Applies to your next message while keeping this conversation.")}</p>
         </>}
         {(applyError || error) && <div className="chat-model-error" role="alert">{applyError || error}<button type="button" disabled={applying || loading} onClick={() => { setApplyError(""); void load(); }}>{text("다시 확인", "Retry")}</button></div>}

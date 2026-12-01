@@ -4,17 +4,17 @@ export function zoomImageView(view, factor, anchor = { x: 0, y: 0 }) {
   return { scale, x: anchor.x - (anchor.x - view.x) * ratio, y: anchor.y - (anchor.y - view.y) * ratio };
 }
 
-export function createImageZoom(viewport, image, controls) {
+export function createImageZoom(viewport, image, surface, controls) {
   const out = controls.querySelector('[data-image-zoom="out"]');
   const fit = controls.querySelector('[data-image-zoom="fit"]');
   const zoomIn = controls.querySelector('[data-image-zoom="in"]');
   const pointers = new Map();
-  let view = { scale: 1, x: 0, y: 0 }, loaded = false;
+  let view = { scale: 1, x: 0, y: 0 }, loaded = false, fitted = true;
   function render() {
     if (!loaded) return;
-    image.style.width = `${image.naturalWidth * view.scale}px`;
-    image.style.height = `${image.naturalHeight * view.scale}px`;
-    image.style.transform = `translate(-50%, -50%) translate(${view.x}px, ${view.y}px)`;
+    surface.style.width = `${image.naturalWidth * view.scale}px`;
+    surface.style.height = `${image.naturalHeight * view.scale}px`;
+    surface.style.transform = `translate(-50%, -50%) translate(${view.x}px, ${view.y}px)`;
     fit.textContent = `${Math.round(view.scale * 100)}%`;
     out.disabled = view.scale <= 0.05;
     zoomIn.disabled = view.scale >= 16;
@@ -25,9 +25,10 @@ export function createImageZoom(viewport, image, controls) {
   function reset() {
     if (!loaded || viewport.hidden) return;
     const scale = Math.min(1, Math.max(0.05, Math.min((viewport.clientWidth - 24) / image.naturalWidth, (viewport.clientHeight - 24) / image.naturalHeight)));
+    fitted = true;
     view = { scale, x: 0, y: 0 }; render();
   }
-  function zoom(factor, anchor) { if (loaded) { view = zoomImageView(view, factor, anchor); render(); } }
+  function zoom(factor, anchor) { if (loaded) { fitted = false; view = zoomImageView(view, factor, anchor); render(); } }
   function point(event) { const rect = viewport.getBoundingClientRect(); return { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 }; }
   image.addEventListener('load', () => {
     if (viewport.hidden || !image.naturalWidth) return;
@@ -44,6 +45,7 @@ export function createImageZoom(viewport, image, controls) {
   });
   viewport.addEventListener('pointermove', event => {
     if (!pointers.has(event.pointerId)) return;
+    fitted = false;
     const before = [...pointers.values()];
     const previous = pointers.get(event.pointerId);
     const next = point(event); pointers.set(event.pointerId, next);
@@ -63,11 +65,11 @@ export function createImageZoom(viewport, image, controls) {
     if (controls.hidden || !loaded || !['+', '=', '-', '0'].includes(event.key)) return;
     event.preventDefault(); if (event.key === '0') reset(); else zoom(event.key === '-' ? 1 / 1.25 : 1.25);
   });
-  new ResizeObserver(() => { if (loaded && pointers.size === 0) reset(); }).observe(viewport);
+  new ResizeObserver(() => { if (loaded && fitted && pointers.size === 0) reset(); }).observe(viewport);
   return { clear() {
     loaded = false; pointers.clear(); controls.hidden = true;
     for (const button of [out, fit, zoomIn]) button.disabled = true;
-    image.removeAttribute('style');
+    surface.removeAttribute('style');
     delete viewport.dataset.imageScale; delete viewport.dataset.imagePanX; delete viewport.dataset.imagePanY;
   } };
 }

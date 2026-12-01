@@ -257,15 +257,18 @@ export class SessionMessages {
     const refreshed = await this.view(record);
     return { status: refreshed.delivery.status, reason: refreshed.delivery.reason };
   }
-  async dispatch(record, waitMs = 0, activationOnly = false) {
+  async dispatch(record, waitMs = 0, activationOnly = false, replaceDraft = false) {
     if (this.closed || record.delivery?.status !== 'queued') return;
     if (activationOnly && record.activation?.status !== 'pending') return;
     if (!activationOnly && record.activation?.status === 'pending') return;
-    if (this.inflight.has(record.messageId)) return this.inflight.get(record.messageId);
+    if (this.inflight.has(record.messageId)) {
+      await this.inflight.get(record.messageId);
+      if (!replaceDraft || record.delivery?.status !== 'queued') return;
+    }
     if (this.targets.has(record.targetId)) return;
     if (!activationOnly && this.records.some(r => r.sequence < record.sequence && r.targetId === record.targetId && r.notify && pendingNotification(r.delivery?.status))) return;
     this.targets.add(record.targetId);
-    const operation = Promise.resolve().then(() => activationOnly ? this.#activate(record, waitMs) : this.#notify(record, waitMs));
+    const operation = Promise.resolve().then(() => activationOnly ? this.#activate(record, waitMs) : this.#notify(record, waitMs, replaceDraft));
     this.inflight.set(record.messageId, operation);
     try { await operation; } finally { this.inflight.delete(record.messageId); this.targets.delete(record.targetId); }
   }
@@ -307,7 +310,7 @@ export class SessionMessages {
       this.#state(record, { status: 'notification-error', reason: String(error.message || error).slice(0, 1000), nothingSent: true });
     }
   }
-  async #notify(record, waitMs) {
+  async #notify(record, waitMs, replaceDraft) {
     if (this.closed || this.unavailable) return;
     if (record.readAt) { this.#state(record, { status: 'inbox', reason: 'already-read' }); return; }
     const prior = await this.receipt(record.sourceId, record.notificationKey).catch(() => null);
@@ -318,7 +321,8 @@ export class SessionMessages {
       || !record.pinConversationId && record.pinStartedAt !== null && context.entry.startedAt !== record.pinStartedAt) {
       this.#state(record, { status: 'notification-error', reason: 'session-or-conversation-changed', nothingSent: true }); return;
     }
-    let current = context, remaining = waitMs;
+    const inputAt = context.entry.lastInputAt;
+    let current = context, remaining = waitMs, clearDraft = replaceDraft;
     try {
       if (this.prepare) {
         const deadline = performance.now() + waitMs;
@@ -328,7 +332,11 @@ export class SessionMessages {
           || !context.conversationId && current?.conversationId && !status?.firstMessageReady) {
           this.#state(record, { status: 'notification-error', reason: 'session-or-conversation-changed', nothingSent: true }); return;
         }
-        if (!status?.ready) { this.#queue(record, status?.reason || 'startup-pending', status?.retryAt); return; }
+        clearDraft = replaceDraft && status?.reason === 'composer-draft';
+        if (clearDraft && current.entry.lastInputAt !== inputAt) { this.#queue(record, 'input-changed'); return; }
+        if (!status?.ready && !clearDraft) {
+          this.#queue(record, status?.reason || 'startup-pending', status?.retryAt); return;
+        }
         remaining = Math.max(0, Math.floor(deadline - performance.now()));
       }
     } catch (error) { this.#state(record, { status: 'notification-error', reason: String(error.message || error).slice(0, 1000), nothingSent: true }); return; }
@@ -340,7 +348,8 @@ export class SessionMessages {
     this.#state(record, { status: 'notifying' });
     const reference = sessionMessageNotification(record.messageId, { attached: record.bodyDelivery === 'attached' });
     try {
-      const delivery = await this.notify(record.sourceId, { sessionId: record.targetId, expectedConversationId: record.pinConversationId, message: reference, requestKey: record.notificationKey, waitMs: remaining, ...(record.transport ? { transport: record.transport } : {}) });
+      const delivery = await this.notify(record.sourceId, { sessionId: record.targetId, expectedConversationId: record.pinConversationId, message: reference, requestKey: record.notificationKey, waitMs: remaining,
+        ...(record.transport ? { transport: record.transport } : {}), ...(clearDraft ? { replaceDraft: true } : {}) });
       if (delivery?.status === 'failed' && delivery.reason === 'not-sent') this.#retry(record, 'not-sent');
       else this.#state(record, delivery && ['sending', 'sent', 'received', 'started', 'failed', 'unconfirmed'].includes(delivery.status) ? delivery : { status: 'unconfirmed', reason: 'notification-outcome-unknown' });
     } catch (error) {
@@ -395,10 +404,12 @@ export class SessionMessages {
   }
   close() { this.closed = true; this.archive.close(); }
   async send(sourceId, body) {
-    if (Object.keys(body).some(k => !['sessionId', 'message', 'messageBase64', 'messageFile', 'expectedSha256', 'expectedConversationId', 'requestKey', 'notify', 'startIfOffline', 'replyTo', 'waitMs', 'transport'].includes(k))
+    if (Object.keys(body).some(k => !['sessionId', 'message', 'messageBase64', 'messageFile', 'expectedSha256', 'expectedConversationId', 'requestKey', 'notify', 'startIfOffline', 'replyTo', 'waitMs', 'transport', 'replaceDraft'].includes(k))
       || !validId(body.sessionId) || typeof body.requestKey !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(body.requestKey) || body.sessionId === sourceId
       || (body.notify !== undefined && typeof body.notify !== 'boolean') || (body.expectedConversationId !== undefined && !validId(body.expectedConversationId))
       || (body.startIfOffline !== undefined && typeof body.startIfOffline !== 'boolean') || body.startIfOffline === true && body.notify === false
+      || (body.replaceDraft !== undefined && typeof body.replaceDraft !== 'boolean')
+      || body.replaceDraft === true && (body.notify === false || body.transport === 'native')
       || body.transport !== undefined && (body.transport !== 'native' || body.notify === false || body.startIfOffline === true || !body.expectedConversationId)
       || (body.replyTo !== undefined && !validId(body.replyTo))) throw fail('대상 세션·requestKey·메시지 옵션을 확인하세요.');
     const waitMs = body.waitMs ?? 8000;
@@ -421,10 +432,10 @@ export class SessionMessages {
       if (old.delivery?.status === 'notification-error' && old.delivery.nothingSent === true && old.delivery.reason?.startsWith('retry-limit:') && old.pinProvider) {
         old.notificationAttempts = 0; this.#state(old, { status: 'queued', reason: 'explicit-safe-retry' });
       }
-      if (old.delivery?.status === 'queued' && (old.delivery.nextAttemptAt || 0) <= this.now()) {
+      if (old.delivery?.status === 'queued' && (body.replaceDraft || (old.delivery.nextAttemptAt || 0) <= this.now())) {
         const deadline = performance.now() + waitMs;
         await this.dispatch(old, waitMs, true);
-        await this.dispatch(old, Math.max(0, Math.floor(deadline - performance.now())));
+        await this.dispatch(old, Math.max(0, Math.floor(deadline - performance.now())), false, body.replaceDraft === true);
       }
       await this.inflight.get(old.messageId); return this.view(old);
     }
@@ -457,7 +468,7 @@ export class SessionMessages {
     const deadline = performance.now() + waitMs;
     if (needsStart) await this.dispatch(record, waitMs, true);
     const earlier = this.records.some(r => r !== record && r.targetId === record.targetId && r.notify && pendingNotification(r.delivery?.status));
-    if (!earlier) await this.dispatch(record, Math.max(0, Math.floor(deadline - performance.now())));
+    if (!earlier) await this.dispatch(record, Math.max(0, Math.floor(deadline - performance.now())), false, body.replaceDraft === true);
     return { ...await this.view(record), hint: WAIT_HINT };
   }
   async receive(agentId, body) {

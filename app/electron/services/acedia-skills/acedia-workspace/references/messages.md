@@ -50,6 +50,12 @@ the instruction was received or the work began. Login, questions, drafts and
 approvals remain explicit. An interrupted startup becomes unconfirmed; reconcile
 the same session/key before an explicit retry. Never use another key just to retry.
 
+When `acedia_session_status` reports `composer-draft` and the user authorizes
+discarding that draft, repeat the exact original text and `requestKey` with
+`replaceDraft:true`. This authorizes only the current attempt. The host confirms
+the empty composer before typing and reports `draftCleared` on the delivery
+receipt. Questions, approvals and running turns are handled separately.
+
 The inbox stores the original text. The terminal receives a one-line ASCII
 notification; the receiver's own hook attaches the stored text to that prompt.
 

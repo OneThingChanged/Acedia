@@ -106,7 +106,7 @@ export function renderStoredImages(block, agent) {
       if (src && /^(?:data:image\/[^;]+;base64,|https?:\/\/)/i.test(src)) {
         const button = make('button', 'chat-image-button'); button.type = 'button';
         const image = document.createElement('img'); image.loading = 'lazy'; image.src = src; image.alt = `${t('이미지')} ${index + 1}`;
-        button.append(image); button.addEventListener('click', () => document.dispatchEvent(new CustomEvent('chat:image', { detail: { src, name: image.alt } })));
+        button.append(image); button.addEventListener('click', () => document.dispatchEvent(new CustomEvent('chat:image', { detail: { src, name: image.alt, agentId: agent.id } })));
         box.append(button);
       } else if (source.path) box.append(fileButton({ path: source.path, kind: 'image' }, agent));
     });

@@ -71,6 +71,15 @@ const tools = [
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   {
+    name: 'acedia_sessions_list',
+    description: 'Read a page of registered Acedia sessions filtered by project, direct parent, provider, active state, or case-insensitive name/ID search. Omit parentSessionId for any parent, or pass null for root sessions. Continue with nextAfter as after using the same filters. Returns exact Acedia and observed native conversation IDs when known. Does not start sessions or load conversation text.',
+    inputSchema: { type: 'object', properties: { projectId: { type: 'string', minLength: 1, maxLength: 256 },
+      parentSessionId: { type: ['string', 'null'], minLength: 1, maxLength: 256 }, aiToolId: { type: 'string', minLength: 1, maxLength: 256 },
+      active: { type: 'boolean' }, query: { type: 'string', maxLength: 120 }, after: { type: 'string', minLength: 1, maxLength: 256 },
+      limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 } }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
     name: 'acedia_sessions_organize',
     description: 'Rename existing local Acedia sessions and assign, change or remove their organization-chart parents in one durable transaction (up to 20 changes). First read acedia_projects. For a rename pass name and the exact expectedName; for parenting pass parentSessionId and the exact expectedParentSessionId (null means no parent). Parents must be in the same project; cycles are rejected. Works for active and OFFLINE sessions. Preserves conversations, effective working folders, model/effort/Fast, accounts, Dangerous and instructions; changed parent links do not enable new inheritance. Does not start, stop, select sessions or activate windows. Read back after a timeout before retrying.',
     inputSchema: { type: 'object', properties: { changes: { type: 'array', minItems: 1, maxItems: 20, items: {
@@ -84,6 +93,20 @@ const tools = [
     description: 'Stop a user-authorized existing local Acedia session in the background, interrupting its running CLI if active. Preserves its registration, conversation, model/effort/Fast, accounts, Dangerous, parent links, panes and input drafts. Saves standby state so it does not auto-restart; use acedia_session_start to resume later or acedia_sessions_relocate to change its folder while stopped. Already stopped targets remain stopped. Cannot stop the calling session, another window owner or a session reserved by task orchestration. Does not activate a window. active=false is returned only after process exit and durable standby storage are verified.',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string', minLength: 1, maxLength: 128 } }, required: ['sessionId'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'acedia_session_restart',
+    description: 'Restart an explicitly authorized, running local Codex or Claude session once in the background, resuming the exact existing conversation. Pass the Acedia sessionId and expectedConversationId from acedia_sessions_list or acedia_session_status. Requires an idle, ready input and rejects the caller, busy sessions, stale conversation IDs, and other window or orchestration owners. Uses the current conversation account. Use acedia_session_start for inactive sessions; check readiness after restart. On timeout read current status before retrying.',
+    inputSchema: { type: 'object', properties: { sessionId: { type: 'string', minLength: 1, maxLength: 256 }, expectedConversationId: { type: 'string', minLength: 1, maxLength: 256 } },
+      required: ['sessionId', 'expectedConversationId'], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'acedia_session_delete',
+    description: 'Permanently remove a user-authorized, inactive local session from Acedia. First use acedia_projects to read its exact sessionId, expectedProjectId and expectedName. The caller and targets owned by a different window or reserved for task orchestration are blocked. Child sessions are preserved and reparented as in desktop deletion. Provider conversation files and project files are retained. On timeout, read acedia_projects before retrying. Success requires durable catalog removal.',
+    inputSchema: { type: 'object', properties: { sessionId: { type: 'string', minLength: 1, maxLength: 128 }, expectedProjectId: { type: 'string', minLength: 1, maxLength: 128 }, expectedName: { type: 'string', minLength: 1, maxLength: 120 } },
+      required: ['sessionId', 'expectedProjectId', 'expectedName'], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'acedia_sessions_relocate',
@@ -160,6 +183,7 @@ const tools = [
     inputSchema: { type: 'object', properties: {
       startIfOffline: { type: 'boolean', default: false, description: 'When authorized to run this task, save the original first and start this exact inactive local Codex/Claude session in the background, then wait for input readiness and notify once. Requires notify=true. Existing running sessions are retained. A startup interrupted by app restart becomes unconfirmed and needs explicit same-key reconciliation; activation success is separate from instruction delivery.' },
       transport: { type: 'string', enum: ['native'], description: 'Opt-in native App Server delivery to a running routed Codex session. Requires expectedConversationId and notify=true. Acedia waits for a confirmed idle native thread and does not paste into or fall back to the terminal.' },
+      replaceDraft: { type: 'boolean', default: false, description: 'Only if the user explicitly authorizes discarding the target terminal draft. One attempt to clear a verified idle composer and deliver after confirming it is empty. Questions, approvals and running turns remain blocked. For a queued message, repeat the original payload and requestKey with this option so no duplicate is created.' },
       sessionId: { type: 'string' }, requestKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,128}$' }, message: { type: 'string' }, messageBase64: { type: 'string' }, messageFile: { type: 'string' }, expectedSha256: { type: 'string', pattern: '^[a-f0-9]{64}$' }, expectedConversationId: { type: 'string' }, notify: { type: 'boolean', default: true }, replyTo: { type: 'string' }, waitMs: { type: 'integer', minimum: 0, maximum: 10000, default: 8000 },
     }, required: ['sessionId', 'requestKey'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -172,8 +196,10 @@ const tools = [
   },
   {
     name: 'acedia_session_send',
-    description: 'Direct handoff to a different active local Codex or Claude session using a local UTF-8 file and a terminal reference. Prefer session_message_send for durable inbox access. Pin the exact Acedia sessionId and native expectedConversationId from acedia_projects. Rejects busy sessions, drafts and questions. The same requestKey never sends twice, including after restart. Returns sending/sent/received/started/failed/unconfirmed with evidence timestamps. started requires the exact user-message reference plus a new Codex turn or actual Claude assistant descendant. sent alone is not acceptance. Inspect session_delivery on uncertainty; never resend under another key or blindly press Enter. Requires user authorization to delegate.',
-    inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, expectedConversationId: { type: 'string' }, message: { type: 'string', description: 'Task context and instructions to forward (up to 8 KiB); no terminal control characters.' }, requestKey: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,128}$' }, waitMs: { type: 'integer', minimum: 0, maximum: 10000, default: 8000 } }, required: ['sessionId', 'expectedConversationId', 'message', 'requestKey'], additionalProperties: false },
+    description: 'Direct handoff to a different active local Codex or Claude session using a local UTF-8 file and a terminal reference. Prefer session_message_send for durable inbox access. Pin the exact Acedia sessionId and native expectedConversationId from acedia_projects. Busy sessions and questions block sending. Drafts also block sending unless the user authorizes replacement with replaceDraft=true. The same requestKey never sends twice, including after restart. Returns sending/sent/received/started/failed/unconfirmed with evidence timestamps. started requires the exact user-message reference plus a new Codex turn or actual Claude assistant descendant. sent alone is not acceptance. Inspect session_delivery on uncertainty; never resend under another key or blindly press Enter. Requires user authorization to delegate.',
+    inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, expectedConversationId: { type: 'string' }, message: { type: 'string', description: 'Task context and instructions to forward (up to 8 KiB); no terminal control characters.' }, requestKey: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,128}$' }, waitMs: { type: 'integer', minimum: 0, maximum: 10000, default: 8000 }, replaceDraft: {
+      type: 'boolean', default: false, description: 'If the user explicitly permits it, discard a verified idle terminal draft once and confirm the input is empty before delivery.',
+    } }, required: ['sessionId', 'expectedConversationId', 'message', 'requestKey'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
@@ -425,10 +451,11 @@ async function callTool(name, args) {
     if (!response.ok) throw new Error(result.error || `Acedia task request failed (${response.status})`);
     return result;
   }
-  if (['acedia_dashboard', 'acedia_board', 'acedia_projects', 'acedia_project_create', 'acedia_session_create', 'acedia_session_run', 'acedia_session_run_status', 'acedia_session_settings', 'acedia_session_routing', 'acedia_session_start', 'acedia_session_status', 'acedia_session_stop', 'acedia_sessions_organize', 'acedia_sessions_relocate', 'acedia_session_send', 'acedia_session_delivery', 'acedia_session_message_send', 'acedia_session_message_receive'].includes(name)) {
+  if (['acedia_dashboard', 'acedia_board', 'acedia_projects', 'acedia_sessions_list', 'acedia_project_create', 'acedia_session_create', 'acedia_session_run', 'acedia_session_run_status', 'acedia_session_settings', 'acedia_session_routing', 'acedia_session_start', 'acedia_session_status', 'acedia_session_stop', 'acedia_session_restart', 'acedia_session_delete', 'acedia_sessions_organize', 'acedia_sessions_relocate', 'acedia_session_send', 'acedia_session_delivery', 'acedia_session_message_send', 'acedia_session_message_receive'].includes(name)) {
     const connection = await requireEndpoint();
     const method = name === 'acedia_projects' ? 'GET' : 'POST';
-    const endpoint = name === 'acedia_dashboard' ? 'dashboard'
+    const endpoint = name === 'acedia_dashboard' ? 'dashboard' : name === 'acedia_session_delete' ? 'delete-session'
+      : name === 'acedia_sessions_list' ? 'list-sessions' : name === 'acedia_session_restart' ? 'restart-session'
       : name === 'acedia_board' ? 'board' : name === 'acedia_session_run' ? 'run' : name === 'acedia_session_run_status' ? 'run-status' : name === 'acedia_session_message_send' ? 'messages/send' : name === 'acedia_session_message_receive' ? 'messages/receive' : name === 'acedia_sessions_organize' ? 'organize-sessions' : name === 'acedia_session_stop' ? 'stop' : name === 'acedia_sessions_relocate' ? 'relocate-sessions' : name === 'acedia_session_status' ? 'session-status' : name === 'acedia_session_start' ? 'start' : name === 'acedia_session_settings' ? 'session-settings' : name === 'acedia_session_routing' ? 'session-routing' : name === 'acedia_session_create' ? 'sessions' : name === 'acedia_session_send' ? 'send' : name === 'acedia_session_delivery' ? 'delivery' : 'projects';
     const response = await sessionFetch(connection, `workspace/${endpoint}`, {
       method, headers: { 'x-acedia-agent-id': connection.agentId, 'content-type': 'application/json' },

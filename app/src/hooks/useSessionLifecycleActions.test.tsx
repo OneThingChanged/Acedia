@@ -70,10 +70,10 @@ it.each(['old', null])('restarts from Remote with the saved account preference (
   const choose = vi.fn(async () => false), f = fixture(choose);
   f.agentsRef.current[0].codexPoolAccountId = accountId ?? undefined;
   const verify = vi.fn(async () => {});
-  expect(await f.actions.restartAgent('session', f.spawn, verify)).toBe(true);
+  expect(await f.actions.restartAgent('session', f.spawn, { requestId: 'remote-request', verify })).toBe(true);
   expect(verify).toHaveBeenCalledOnce();
   expect(choose).not.toHaveBeenCalled();
-  expect(invoke).toHaveBeenCalledExactlyOnceWith('restart_session_model', { id: 'session', expectedSessionId: 'original-conversation', interrupt: true, codexPoolAccountId: accountId });
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('restart_session_model', { id: 'session', expectedSessionId: 'original-conversation', interrupt: true, activationRequestId: 'remote-request', codexPoolAccountId: accountId });
   expect(f.agentsRef.current[0]).toMatchObject({ codexPoolAccountId: accountId ?? undefined, lastSessionId: 'original-conversation' });
   expect(f.spawn).toHaveBeenCalledExactlyOnceWith('session', { recovering: true, resumeSessionId: 'original-conversation', poolResumeOwnerId: undefined });
 });
@@ -81,7 +81,7 @@ it.each(['old', null])('restarts from Remote with the saved account preference (
 it('keeps the CLI running and reports the expired Remote request', async () => {
   const choose = vi.fn(async () => true), f = fixture(choose);
   const verify = vi.fn(async () => { throw new Error('The restart request expired.'); });
-  await expect(f.actions.restartAgent('session', f.spawn, verify)).rejects.toThrow('The restart request expired.');
+  await expect(f.actions.restartAgent('session', f.spawn, { requestId: 'expired', verify })).rejects.toThrow('The restart request expired.');
   expect(verify).toHaveBeenCalledOnce(); expect(invoke).not.toHaveBeenCalled();
   expect(choose).not.toHaveBeenCalled();
   expect(f.dispose).not.toHaveBeenCalled(); expect(f.spawn).not.toHaveBeenCalled();
@@ -90,7 +90,7 @@ it('keeps the CLI running and reports the expired Remote request', async () => {
 it('reports an unavailable account before replacing the running Remote session', async () => {
   const f = fixture(async () => true), original = f.agentsRef.current[0];
   invoke.mockRejectedValueOnce(new Error('The current routed account is unavailable.'));
-  await expect(f.actions.restartAgent('session', f.spawn, async () => {})).rejects.toThrow('The current routed account is unavailable.');
+  await expect(f.actions.restartAgent('session', f.spawn, { requestId: 'remote', verify: async () => {} })).rejects.toThrow('The current routed account is unavailable.');
   expect(f.agentsRef.current[0]).toBe(original);
   expect(f.dispose).not.toHaveBeenCalled(); expect(f.spawn).not.toHaveBeenCalled();
 });

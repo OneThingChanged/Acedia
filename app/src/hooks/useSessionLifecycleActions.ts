@@ -64,7 +64,7 @@ export function useSessionLifecycleActions({
   const [restartingAgentIds, setRestartingAgentIds] = useState<Set<string>>(new Set());
   const restartAgent = useCallback(async (agentId: string, spawn: (id: string, options: {
     recovering: boolean; resumeSessionId?: string; poolResumeOwnerId?: string;
-  }) => Promise<{ ok: boolean; error?: string }>, verifyRemoteRequest?: () => Promise<void>) => {
+  }) => Promise<{ ok: boolean; error?: string }>, remoteRequest?: { requestId: string; expectedConversationId?: string; verify: () => Promise<void> }) => {
     const agent = agentsRef.current.find(candidate => candidate.id === agentId);
     if (!agent || detachedAgentIdsRef.current.has(agentId)) throw new Error("Session is unavailable or belongs to another window.");
     if (restartingRef.current.has(agentId) || ["starting", "recovering"].includes(agent.runtimeStatus || agent.status)) {
@@ -73,16 +73,17 @@ export function useSessionLifecycleActions({
     restartingRef.current.add(agentId); setRestartingAgentIds(new Set(restartingRef.current));
     try {
       // Remote uses the saved launch settings without opening the desktop picker.
-      if (verifyRemoteRequest) await verifyRemoteRequest();
+      if (remoteRequest) await remoteRequest.verify();
       else if (prepareRestart && !await prepareRestart(agentId)) return false;
       const launchAgent = agentsRef.current.find(candidate => candidate.id === agentId);
       if (!launchAgent || detachedAgentIdsRef.current.has(agentId)) {
         throw new Error("Session changed while preparing to restart.");
       }
       let result: { sessionId: string | null; poolResumeOwnerId?: string } = { sessionId: null };
-      if (isElectronRuntime() && !agent.sshHostId && ["codex", "claude"].includes(agent.aiToolId)) {
+      if (isElectronRuntime() && (remoteRequest?.expectedConversationId || (!agent.sshHostId && ["codex", "claude"].includes(agent.aiToolId)))) {
         result = await invoke("restart_session_model", { id: agentId,
           expectedSessionId: pinnedSessionId?.(agentId), interrupt: true,
+          ...(remoteRequest ? { activationRequestId: remoteRequest.requestId } : {}),
           ...(agent.aiToolId === "codex" ? { codexPoolAccountId: launchAgent.codexPoolAccountId ?? null } : {}) });
       } else if (isElectronRuntime()) {
         await invoke("terminal_session_action", { id: agentId, action: "restart" });
@@ -232,6 +233,12 @@ export function useSessionLifecycleActions({
     afterDeleteSettled?.();
   }, [afterDeleteSettled]);
 
+  const clearDeletedSessionWorkspace = useCallback((agentId: string) => {
+    disposeTerminal(termsRef, agentId);
+    clearScrollback(agentId);
+    applyGroupOp(state => groupOps.removeAgentFromLayout(state, agentId));
+  }, [applyGroupOp, termsRef]);
+
   const confirmDeletion = useCallback(async () => {
     if (!pendingDeletion || deletingRef.current) return;
     const agentId = pendingDeletion.id;
@@ -248,13 +255,9 @@ export function useSessionLifecycleActions({
           ? { id: agentId, action: "close" }
           : { id: agentId }
       ).catch(() => {});
-      disposeTerminal(termsRef, agentId);
-      clearScrollback(agentId);
       // Prune the workspace before the catalog entry. This makes the surviving
       // pane authoritative and avoids a second catalog-effect removal racing it.
-      applyGroupOp((state) =>
-        groupOps.removeAgentFromLayout(state, agentId)
-      );
+      clearDeletedSessionWorkspace(agentId);
       setAgents((current) =>
         removeSessionFromHierarchy(current, agentId)
       );
@@ -265,12 +268,11 @@ export function useSessionLifecycleActions({
   }, [
     agentsRef,
     afterDeleteSettled,
-    applyGroupOp,
+    clearDeletedSessionWorkspace,
     pendingDeletion,
     detachedAgentIdsRef,
     removedAgentIdsRef,
     setAgents,
-    termsRef,
   ]);
 
   return {
@@ -281,6 +283,7 @@ export function useSessionLifecycleActions({
     setAgentStatus,
     setAgentSessionId,
     removeAgent,
+    clearDeletedSessionWorkspace,
     pendingDeletion,
     confirmDeletion,
     cancelDeletion,

@@ -13,7 +13,7 @@ MCP connection and this session's identity automatically.
 
 Read only the reference for the requested operation:
 
-- Find, create, start/stop, rename, reparent or relocate sessions:
+- Find, create, start, stop, restart, rename, reparent, relocate or delete sessions:
   [sessions](references/sessions.md).
 - Send text, reply, or reconcile saved/read/started handoffs:
   [messages](references/messages.md).

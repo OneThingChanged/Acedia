@@ -445,7 +445,8 @@ export type RuntimeCommandContract = {
   };
   validate_session_registry_change: {
     args: { requestId: string; id: string };
-    result: { ok: boolean; operation?: 'organize' | 'stop'; sessionId?: string; changes?: import('../lib/sessionOrganization').SessionOrganizationChange[]; error?: string; statusCode?: 400 | 404 | 409 | 500 | 503 };
+    result: { ok: boolean; operation?: 'organize' | 'stop' | 'delete'; sessionId?: string; changes?: import('../lib/sessionOrganization').SessionOrganizationChange[];
+      expectedProjectId?: string; expectedName?: string; childIds?: string[]; error?: string; statusCode?: 400 | 404 | 409 | 500 | 503 };
   };
   complete_session_registry_change: {
     args: { requestId: string; id: string; ok: boolean; error?: string; statusCode?: 400 | 404 | 409 | 500 | 503 };
@@ -456,7 +457,7 @@ export type RuntimeCommandContract = {
     result: boolean;
   };
   restart_session_model: {
-    args: { id: string; expectedSessionId?: string; interrupt?: boolean; codexPoolAccountId?: string | null };
+    args: { id: string; expectedSessionId?: string; interrupt?: boolean; codexPoolAccountId?: string | null; activationRequestId?: string };
     result: { sessionId: string | null; poolResumeOwnerId?: string };
   };
   get_session_model: {
@@ -476,8 +477,8 @@ export type RuntimeCommandContract = {
     result: import("../../electron/shared/session-model.mjs").SessionModelDefaultsSnapshot;
   };
   set_session_model: {
-    args: { id: string; settings: import("../../electron/shared/session-model.mjs").SessionModel; restart: true };
-    result: { id: string; restarted: boolean };
+    args: { id: string; settings: import("../../electron/shared/session-model.mjs").SessionModel } & ({ restart: true } | { live: true });
+    result: { id: string; restarted: boolean; applied?: boolean; current?: import("../../electron/shared/session-model.mjs").SessionModel };
   };
   document_browser_open: {
     args: {

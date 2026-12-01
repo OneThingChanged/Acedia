@@ -25,6 +25,19 @@ export class SessionRegistry {
       local(body.sessionId);
       return { sessionId: body.sessionId };
     }
+    if (operation === 'delete') {
+      if (Object.keys(body).some(k => !['sessionId', 'expectedProjectId', 'expectedName'].includes(k))
+        || !id(body.sessionId) || !id(body.expectedProjectId)
+        || typeof body.expectedName !== 'string' || !body.expectedName.trim() || body.expectedName.length > 120) {
+        throw fail('삭제할 sessionId와 목록에서 확인한 expectedProjectId, expectedName을 지정하세요.');
+      }
+      const agent = local(body.sessionId);
+      if (agent.projectId !== body.expectedProjectId || agent.name !== body.expectedName) throw fail('세션 정보가 변경되었습니다. acedia_projects를 다시 조회하세요.', 409);
+      if (this.active(agent.id)) throw fail('삭제하기 전에 세션을 먼저 중지하세요.', 409);
+      const childIds = [...agents.values()].filter(child => child.sessionHierarchy?.parentId === agent.id).map(child => child.id);
+      for (const childId of childIds) local(childId);
+      return { ...body, childIds };
+    }
     if (operation !== 'organize' || Object.keys(body).some(k => k !== 'changes') || !Array.isArray(body.changes) || !body.changes.length || body.changes.length > 20) throw fail('changes에 1~20개 세션의 이름 또는 부모 변경을 지정하세요.');
     const seen = new Set(), parents = new Map([...agents.values()].map(a => [a.id, a.sessionHierarchy?.parentId || null]));
     const changes = body.changes.map(change => {
@@ -64,9 +77,10 @@ export class SessionRegistry {
   handle(operation, body) {
     try {
       if (this.pending) throw fail('세션 변경을 저장 중입니다.', 409);
-      const checked = this.check(operation, body), requestId = randomUUID();
-      const ids = [...new Set(operation === 'stop' ? [checked.sessionId] : checked.changes.flatMap(c => [c.sessionId, c.parentSessionId].filter(Boolean)))];
-      const id = operation === 'stop' ? checked.sessionId : checked.changes[0].sessionId;
+      const { childIds = [], ...checked } = this.check(operation, body), requestId = randomUUID();
+      const ids = [...new Set(operation === 'organize' ? checked.changes.flatMap(c => [c.sessionId, c.parentSessionId].filter(Boolean))
+        : [checked.sessionId, ...childIds])];
+      const id = operation === 'organize' ? checked.changes[0].sessionId : checked.sessionId;
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => this.reject(fail('세션 변경 응답 시간이 초과되었습니다. 목록을 다시 조회하세요.', 504)), this.timeoutMs);
         this.pending = { requestId, id, operation, body: checked, ids, resolve, reject, timer };
@@ -80,7 +94,10 @@ export class SessionRegistry {
   validate({ requestId, id }) {
     const pending = this.pending;
     if (!pending || pending.requestId !== requestId || pending.id !== id) throw fail('만료된 세션 변경 요청입니다.', 409);
-    return { operation: pending.operation, ...this.check(pending.operation, pending.body) };
+    const checked = this.check(pending.operation, pending.body);
+    if (pending.operation === 'delete' && (checked.childIds.length !== pending.ids.length - 1
+      || checked.childIds.some(id => !pending.ids.includes(id)))) throw fail('자식 세션 구성이 변경되었습니다. 목록을 다시 조회하세요.', 409);
+    return { operation: pending.operation, ...checked };
   }
   release() {
     const pending = this.pending;
@@ -97,7 +114,7 @@ export class SessionRegistry {
     try {
       const saved = await this.verifySaved(pending.operation, pending.body);
       if (this.pending !== pending) return false;
-      if (pending.operation === 'stop' && this.active(pending.id)) throw fail('세션 프로세스 종료를 확인하지 못했습니다.', 409);
+      if (['stop', 'delete'].includes(pending.operation) && this.active(pending.id)) throw fail('세션 프로세스 종료를 확인하지 못했습니다.', 409);
       this.release(); pending.resolve({ saved: true, background: true, ...saved });
       return true;
     } catch (error) { return this.pending === pending ? this.reject(error) : false; }
