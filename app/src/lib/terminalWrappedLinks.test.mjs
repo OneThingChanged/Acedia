@@ -34,6 +34,18 @@ async function fixture(output, cols) {
 }
 const folder = 'Client/Saved/Recordings/ThreeBuildGameplay/Native24-20261116-QA-independent/final-check/';
 const cut = folder.indexOf('independent');
+it.each([
+  ['Saved/Results/report.html', 'markdown'],
+  ['C:\\Project\\Saved\\Results\\report.HTM', 'terminal'],
+  ['file:///C:/Project/Saved/Results/report.html', 'terminal'],
+])('passes the modifier through terminal HTML links (%s)', async (value, kind) => {
+  const f = await fixture(value, 100);
+  expect(f.hit(0, 8)).toEqual({ kind, text: value });
+  const provided = (await f.links(0)).find(link => link.text === value);
+  expect(provided).toBeDefined();
+  provided.activate({ button: 0, ctrlKey: true, preventDefault() {} }, provided.text);
+  expect(f.open).toHaveBeenLastCalledWith('session', value, true);
+});
 it.each(['parentheses', 'brackets', 'backticks', 'highlight'])('recovers a hard-wrapped extensionless folder in %s from both rows and the hover provider', async style => {
   const [left, right] = { parentheses: ['(', ')'], brackets: ['[', ']'], backticks: ['`', '`'], highlight: ['', ''] }[style];
   const prefix = '녹화 ' + left;

@@ -5,7 +5,7 @@ import { createContext, isValidElement, useContext, useMemo, type ReactNode } fr
 import { useAppLanguage } from "../lib/appLanguage";
 import { ChatCopyButton } from "./ChatCopyButton";
 import { ChatImage, ChatImageLinkContext } from "./ChatImage";
-import { chatPathMatches, isChatImagePath, isChatLocalPath, normalizeChatPath } from "../lib/chatPaths";
+import { chatPathMatches, isChatHtmlPath, isChatImagePath, isChatLocalPath, normalizeChatPath } from "../lib/chatPaths";
 import type { ImagePathOpener } from "../lib/imageActions";
 
 export { isChatLocalPath } from "../lib/chatPaths";
@@ -76,7 +76,7 @@ const markdownComponents: Components = {
         const target = normalizeChatPath(href || "", true);
         const local = isChatLocalPath(target);
         const link = local && onOpenPath
-          ? <a href={href} className="chat-path-link" title={target} onClick={event => { event.preventDefault(); onOpenPath(target, isChatImagePath(target) && (event.ctrlKey || event.metaKey)); }}>{children}</a>
+          ? <a href={href} className="chat-path-link" title={target} onClick={event => { event.preventDefault(); onOpenPath(target, (event.ctrlKey || event.metaKey) && (isChatImagePath(target) || isChatHtmlPath(target))); }}>{children}</a>
           : <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
         const hasImage = node?.children.some(child => child.type === "element" && child.tagName === "img");
         return <span className={local && isChatImagePath(target) ? "chat-image-link" : undefined}>
@@ -93,9 +93,9 @@ const markdownComponents: Components = {
       },
       code: function MarkdownCode({ children, className }) {
         const { folder, onOpenPath } = useContext(ChatMarkdownContext);
-        const path = String(children).trim();
+        const path = normalizeChatPath(String(children));
         return !className && !String(children).includes('\n') && isChatLocalPath(path) && onOpenPath
-          ? <span className={isChatImagePath(path) ? "chat-image-link" : undefined}><button type="button" className="chat-path-link chat-path-code" title={path} onClick={event => onOpenPath(normalizeChatPath(path), isChatImagePath(path) && (event.ctrlKey || event.metaKey))}><code>{children}</code></button>{isChatImagePath(path) && <ChatImage path={normalizeChatPath(path)} folder={folder} onOpenPath={onOpenPath} />}</span>
+          ? <span className={isChatImagePath(path) ? "chat-image-link" : undefined}><button type="button" className="chat-path-link chat-path-code" title={path} onClick={event => onOpenPath(path, (event.ctrlKey || event.metaKey) && (isChatImagePath(path) || isChatHtmlPath(path)))}><code>{children}</code></button>{isChatImagePath(path) && <ChatImage path={path} folder={folder} onOpenPath={onOpenPath} />}</span>
           : <code className={className}>{children}</code>;
       },
 };

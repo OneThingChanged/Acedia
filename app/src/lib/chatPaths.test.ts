@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatPathMatches, isChatLocalPath, isChatImagePath, normalizeChatPath, splitChatImagePaths } from "./chatPaths";
+import { chatPathMatches, isChatLocalPath, isChatHtmlPath, isChatImagePath, normalizeChatPath, splitChatImagePaths } from "./chatPaths";
 
 describe("chat file and image targets", () => {
   it("normalizes Windows link notation and decodes Markdown once, preserving literal path escapes", () => {
@@ -11,6 +11,10 @@ describe("chat file and image targets", () => {
     for (const target of ["./src/App.tsx:12:4", "src/App.tsx#L12", "/G:/Project/file.html", "file:///G:/result.png", "\\\\server\\share\\result.png"]) expect(isChatLocalPath(target)).toBe(true);
     expect(isChatImagePath("output/result.png#L12")).toBe(true);
     for (const target of ["javascript:alert(1)", "https://example.com/picture.png", "//example.com/picture.png", "data:text/html,hello", "#L12"]) expect(isChatLocalPath(target)).toBe(false);
+  });
+  it("recognizes local HTML targets without treating web links as files", () => {
+    for (const target of ["./output/report.html", "C:\\HTML Files\\Report.HTM", "file:///C:/HTML%20Files/report.html#details", "output/report.html:12"]) expect(isChatHtmlPath(target)).toBe(true);
+    for (const target of ["https://example.com/report.html", "//example.com/report.htm", "./output/report.html.txt", "./output/report.html/"]) expect(isChatHtmlPath(target)).toBe(false);
   });
   it("finds pasted Windows, forward-slash, relative and quoted image paths without linking URLs", () => {
     const windows = String.raw`C:\Users\jinta\AppData\Local\Temp\multiagent-pasted\paste-1791420186229.png`;

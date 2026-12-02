@@ -235,6 +235,7 @@ export function DocViewer({
           <EmbeddedDocumentBrowser
             browserId={embeddedBrowser.browserId}
             documentPath={relativePath}
+            localFilePath={fullPath ?? undefined}
           />
         )}
         {state.phase === "html" && !browserOpenForThisDocument && (

@@ -13,6 +13,7 @@ import { canParentSession, normalizeSessionHierarchy, removeSessionFromHierarchy
 import { isAbsoluteFsPath, joinFsPath, relativeIfInside } from "./lib/path";
 import { resolveSessionDocumentLink } from "./lib/sessionFileLinks";
 import { openTerminalFile } from "./lib/terminalFileActions";
+import { isChatHtmlPath } from "./lib/chatPaths";
 import { relocateSessionRegistry, type SessionMove } from './lib/sessionRelocation';
 import { organizeSessionRegistry } from './lib/sessionOrganization';
 import { fileTreeSessionForTab } from './lib/fileTreeWorkspace';
@@ -3594,8 +3595,10 @@ function App() {
       try {
         const target = await resolveSessionDocumentLink(agent, agentsRef.current, projectsRef.current, path,
           args => invoke<string>("resolve_markdown_path", args));
-        // Ctrl/Cmd+click → open with the OS default app (browser for .html)
-        // instead of the in-app doc tab.
+        if (external && isChatHtmlPath(target.absolutePath)) {
+          await invoke("reveal_local_path", { path: target.absolutePath });
+          return;
+        }
         if (external || !target.relativePath) {
           await invoke("open_local_path", { path: target.absolutePath });
           return;
@@ -3673,8 +3676,12 @@ function App() {
           }
         );
 
+        if (reveal && (resolved.kind === "image" || resolved.kind === "html")) {
+          await invoke("reveal_local_path", { path: resolved.path });
+          return;
+        }
+
         if (resolved.kind === "image") {
-          if (reveal) { await invoke("reveal_local_path", { path: resolved.path }); return; }
           setImageViewer({ path: resolved.path, folder: null });
           return;
         }

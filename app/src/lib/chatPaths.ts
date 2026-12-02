@@ -1,5 +1,6 @@
 const FILE_EXTENSIONS = "png|jpe?g|gif|webp|bmp|svg|ico|avif|md|markdown|html?|json|pdf|fbx|txt|csv|zip|docx|xlsx|pptx|tsx?|jsx?|m?[jt]s|cjs|py|cs|cpp|cc|c|hpp|h|usf|ush|uasset|umap|ini|toml|ya?ml|xml|log|sh|ps1";
 const IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp|bmp|svg|ico)$/i;
+const SOURCE_LOCATION = /(?::\d+(?::\d+)?)?(?:#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)?$/i;
 
 export function normalizeChatPath(value: string, encodedLink = false): string {
   let target = value.trim();
@@ -21,8 +22,12 @@ export function isChatLocalPath(value: string): boolean {
 }
 
 export function isChatImagePath(value: string): boolean {
-  const target = value.replace(/(?::\d+(?::\d+)?)?(?:#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)?$/i, "");
-  return isChatLocalPath(value) && IMAGE_EXTENSION.test(target);
+  return isChatLocalPath(value) && IMAGE_EXTENSION.test(value.replace(SOURCE_LOCATION, ""));
+}
+
+export function isChatHtmlPath(value: string): boolean {
+  const target = /^file:\/\//i.test(value) ? value.split(/[?#]/, 1)[0] : value.replace(SOURCE_LOCATION, "");
+  return isChatLocalPath(value) && /\.html?$/i.test(target);
 }
 
 // Raw paths can also appear outside Markdown links. Restrict automatic links

@@ -489,7 +489,7 @@ export function PaneSlot({
       return findTerminalLinkAtMouseEvent(targetEntry.term, event);
     };
 
-    // Ctrl/Cmd opens documents externally and reveals image files in Explorer.
+    // Modified clicks can reveal HTML and images or open Markdown externally.
     const openTerminalLink = (link: TerminalMouseLink, external: boolean) => {
       const targetEntry = termsRef.current.get(agentId);
       targetEntry?.term.clearSelection();

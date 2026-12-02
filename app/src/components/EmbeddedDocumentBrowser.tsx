@@ -12,6 +12,7 @@ import { useAppLanguage } from "../lib/appLanguage";
 type EmbeddedDocumentBrowserProps = {
   browserId: string;
   documentPath: string;
+  localFilePath?: string;
   active?: boolean;
 };
 
@@ -48,6 +49,7 @@ function asDeliveryPreview(value: unknown): DeliveryPreview | null {
 export function EmbeddedDocumentBrowser({
   browserId,
   documentPath,
+  localFilePath,
   active = true,
 }: EmbeddedDocumentBrowserProps) {
   const { text } = useAppLanguage();
@@ -64,7 +66,8 @@ export function EmbeddedDocumentBrowser({
   const [address, setAddress] = useState(documentPath);
   const [nativeViewsOccluded, setNativeViewsOccluded] = useState(areNativeViewsOccluded);
   const [activity, setActivity] = useState<"history" | "downloads" | null>(null);
-  const browserVisible = active && !nativeViewsOccluded && !activity;
+  const visibleActivity = localFilePath ? null : activity;
+  const browserVisible = active && !nativeViewsOccluded && !visibleActivity;
 
   useEffect(
     () => subscribeNativeViewOcclusion(setNativeViewsOccluded),
@@ -200,6 +203,11 @@ export function EmbeddedDocumentBrowser({
       ? delivery.target === "clipboard" ? text("클립보드 복사 완료", "Copied to clipboard") : text("세션 전송 완료", "Sent to session")
       : `${delivery.target === "clipboard" ? text("클립보드 복사 실패", "Clipboard copy failed") : text("세션 전송 실패", "Send to session failed")}: ${delivery.error || text("알 수 없는 오류", "Unknown error")}`
     : "";
+  const status = snapshot.loading ? (
+    <span className="document-browser-status-inline">{text("불러오는 중…", "Loading…")}</span>
+  ) : snapshot.error ? (
+    <span className="document-browser-status-inline document-browser-error">{snapshot.error}</span>
+  ) : null;
 
   return (
     <div className="embedded-document-browser">
@@ -229,48 +237,54 @@ export function EmbeddedDocumentBrowser({
             ↻
           </button>
         </div>
-        <form
-          className="document-browser-location document-browser-address-form"
-          onSubmit={navigate}
-          title={text("주소를 입력하고 Enter로 이동", "Enter an address and press Enter")}
-        >
-          <input
-            className="document-browser-address"
-            value={address}
-            onChange={(event) => setAddress(event.currentTarget.value)}
-            onFocus={(event) => event.currentTarget.select()}
-            aria-label={text("브라우저 주소", "Browser address")}
-            spellCheck={false}
-            autoCapitalize="none"
-            autoCorrect="off"
-          />
-          {snapshot.loading && <span className="document-browser-status-inline">{text("불러오는 중…", "Loading…")}</span>}
-          {!snapshot.loading && snapshot.error && (
-            <span className="document-browser-status-inline document-browser-error">
-              {snapshot.error}
-            </span>
-          )}
-        </form>
+        {localFilePath ? (
+          <div className="document-browser-location document-browser-address-form">
+            <span className="document-browser-path" title={localFilePath}>{documentPath}</span>
+            {status}
+          </div>
+        ) : (
+          <form
+            className="document-browser-location document-browser-address-form"
+            onSubmit={navigate}
+            title={text("주소를 입력하고 Enter로 이동", "Enter an address and press Enter")}
+          >
+            <input
+              className="document-browser-address"
+              value={address}
+              onChange={(event) => setAddress(event.currentTarget.value)}
+              onFocus={(event) => event.currentTarget.select()}
+              aria-label={text("브라우저 주소", "Browser address")}
+              spellCheck={false}
+              autoCapitalize="none"
+              autoCorrect="off"
+            />
+            {status}
+          </form>
+        )}
         <div className="document-browser-actions">
-          <button className="document-browser-btn" onClick={() => setActivity(value => value === "downloads" ? null : "downloads")}>{text("다운로드", "Downloads")}</button>
-          <button className="document-browser-btn" onClick={() => setActivity(value => value === "history" ? null : "history")}>{text("방문 기록", "History")}</button>
-          <button
-            className={`document-browser-btn${snapshot.inspectionMode && !snapshot.inspectionSendToSession ? " is-active" : ""}`}
-            onClick={() => toggleInspection(false)}
-            title={text("DevTools처럼 요소 경계를 표시하고 클릭한 영역을 캡처", "Show element boundaries like DevTools and capture the clicked area")}
-          >
-            {snapshot.inspectionMode && !snapshot.inspectionSendToSession ? text("선택 취소", "Cancel selection") : text("영역 선택", "Select area")}
-          </button>
-          <button
-            className={`document-browser-btn${snapshot.inspectionMode && snapshot.inspectionSendToSession ? " is-active" : ""}`}
-            onClick={() => toggleInspection(true)}
-            disabled={!snapshot.agentId}
-            title={snapshot.agentId
-              ? text("요소를 가리켜 확인한 뒤 클릭하면 이미지·JSON·HTML 문맥을 현재 세션에 전송", "Hover to inspect an element, then click to send image, JSON, and HTML context to the current session")
-              : text("이 문서 탭에 연결된 세션이 없습니다. 터미널의 문서 링크에서 다시 열어 주세요.", "No session is connected to this document tab. Reopen it from the document link in a terminal.")}
-          >
-            {snapshot.inspectionMode && snapshot.inspectionSendToSession ? text("전송 취소", "Cancel send") : text("선택 후 전송", "Select and send")}
-          </button>
+          {!localFilePath && (
+            <>
+              <button className="document-browser-btn" onClick={() => setActivity(value => value === "downloads" ? null : "downloads")}>{text("다운로드", "Downloads")}</button>
+              <button className="document-browser-btn" onClick={() => setActivity(value => value === "history" ? null : "history")}>{text("방문 기록", "History")}</button>
+              <button
+                className={`document-browser-btn${snapshot.inspectionMode && !snapshot.inspectionSendToSession ? " is-active" : ""}`}
+                onClick={() => toggleInspection(false)}
+                title={text("DevTools처럼 요소 경계를 표시하고 클릭한 영역을 캡처", "Show element boundaries like DevTools and capture the clicked area")}
+              >
+                {snapshot.inspectionMode && !snapshot.inspectionSendToSession ? text("선택 취소", "Cancel selection") : text("영역 선택", "Select area")}
+              </button>
+              <button
+                className={`document-browser-btn${snapshot.inspectionMode && snapshot.inspectionSendToSession ? " is-active" : ""}`}
+                onClick={() => toggleInspection(true)}
+                disabled={!snapshot.agentId}
+                title={snapshot.agentId
+                  ? text("요소를 가리켜 확인한 뒤 클릭하면 이미지·JSON·HTML 문맥을 현재 세션에 전송", "Hover to inspect an element, then click to send image, JSON, and HTML context to the current session")
+                  : text("이 문서 탭에 연결된 세션이 없습니다. 터미널의 문서 링크에서 다시 열어 주세요.", "No session is connected to this document tab. Reopen it from the document link in a terminal.")}
+              >
+                {snapshot.inspectionMode && snapshot.inspectionSendToSession ? text("전송 취소", "Cancel send") : text("선택 후 전송", "Select and send")}
+              </button>
+            </>
+          )}
           <button
             className="document-browser-btn"
             onClick={() => command("document_browser_open_external")}
@@ -278,9 +292,20 @@ export function EmbeddedDocumentBrowser({
           >
             {text("기본 브라우저", "Default browser")}
           </button>
+          {localFilePath && (
+            <button
+              className="document-browser-btn"
+              onClick={() => void invoke("reveal_local_path", { path: localFilePath }).catch((error) => {
+                setSnapshot((current) => ({ ...current, error: String(error) }));
+              })}
+              title={text("탐색기에서 보기", "Reveal in File Explorer")}
+            >
+              {text("폴더에서 보기", "Open folder")}
+            </button>
+          )}
         </div>
       </header>
-      {(snapshot.inspectionMode || Boolean(snapshot.selectedElement) || Boolean(snapshot.hoveredElement) || Boolean(snapshot.annotation)) && (
+      {!localFilePath && (snapshot.inspectionMode || Boolean(snapshot.selectedElement) || Boolean(snapshot.hoveredElement) || Boolean(snapshot.annotation)) && (
         <div className="document-browser-annotation-bar">
           <span>
             {snapshot.inspectionMode
@@ -302,8 +327,8 @@ export function EmbeddedDocumentBrowser({
           )}
         </div>
       )}
-      {activity && <BrowserActivityPanel key={activity} mode={activity} onClose={() => setActivity(null)} onNavigate={url => invoke("document_browser_navigate", { browserId, url, addressBar: true }).then(() => {})} />}
-      <div style={activity ? { display: "none" } : undefined} ref={hostRef} className="embedded-document-browser-host" aria-label={text("HTML 문서 브라우저", "HTML document browser")} />
+      {visibleActivity && <BrowserActivityPanel key={visibleActivity} mode={visibleActivity} onClose={() => setActivity(null)} onNavigate={url => invoke("document_browser_navigate", { browserId, url, addressBar: true }).then(() => {})} />}
+      <div style={visibleActivity ? { display: "none" } : undefined} ref={hostRef} className="embedded-document-browser-host" aria-label={text("HTML 문서 브라우저", "HTML document browser")} />
     </div>
   );
 }

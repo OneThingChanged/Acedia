@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
 import { ImageContextMenu } from "./ImageContextMenu";
 import { copyImagePath, type ImagePathOpener } from "../lib/imageActions";
-import { isChatImagePath } from "../lib/chatPaths";
+import { isChatHtmlPath, isChatImagePath } from "../lib/chatPaths";
 import { useAppLanguage } from "../lib/appLanguage";
 import { invoke } from "../platform/runtime";
 import type { ConversationArtifact, TextFileResult } from "../platform/ipcContract";
@@ -45,7 +45,7 @@ function FileRow({ file, folder, expanded, onOpen }: { file: ConversationArtifac
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const name = file.path.split(/[\\/]/).pop() || file.path;
   const image = isChatImagePath(file.path);
-  return <><button type="button" className="chat-artifact" title={file.path} onClick={event => onOpen(file, image && (event.ctrlKey || event.metaKey))}
+  return <><button type="button" className="chat-artifact" title={file.path} onClick={event => onOpen(file, (event.ctrlKey || event.metaKey) && (image || isChatHtmlPath(file.path)))}
     onContextMenu={event => { if (!image) return; event.preventDefault(); event.stopPropagation(); setMenu({ x: event.clientX, y: event.clientY }); }}>
     <span className="chat-artifact-icon" aria-hidden="true"><ChatIcon name="file" /></span>
     <span className="chat-artifact-copy"><span className="chat-artifact-name">{name}</span>
