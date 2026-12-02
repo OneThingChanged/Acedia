@@ -1,5 +1,9 @@
 # OKF Update Log
 
+## 2026-12-03
+
+* **1.8.2.52 EXE release**. Published from product commit `3c0f287`. Ctrl-clicking a local HTML link selects the file in Explorer. HTML preview tabs show the document path and an Open folder button. Browser tabs provide area selection, sending, history, and downloads. All 2,473 tests, packaged checks, and public updater verification passed. [Release record](release-1-8-2-52.md)
+
 ## 2026-12-02
 
 * **1.8.2.51 EXE release**. Published from product commit `ee8a082`. MCP child sessions default to the actual parent's provider, current model, effort, and Codex Fast tier. All 2,467 tests, packaged checks, and public updater verification passed. The installer bundles the signed Android APK 1.8.2.42. [Release record](release-1-8-2-51.md)
