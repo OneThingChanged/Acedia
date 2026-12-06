@@ -6,7 +6,7 @@ import { isStandbySession } from "../lib/sessionStandby";
 import { isAgentRuntimeActive, backgroundWaitingLabels } from "../lib/agentActivity";
 import { LS_SIDEBAR_FILTER, LS_SIDEBAR_SHOW_SLEEPING, LS_SIDEBAR_SHOW_IDLE, LS_SIDEBAR_COLLAPSED_FAMILIES,
   loadSidebarFilter, loadSidebarCollapsedFamilies, matchesSidebarFilter, isSidebarIdleSession, recentSidebarSessions,
-  searchSidebarItems, sidebarDateGroup, sidebarScreens, sidebarWidth, sidebarSessionFamilies, type SidebarDateGroup } from "../lib/sidebarNavigation";
+  searchSidebarItems, sidebarRecentFamilyGroups, sidebarScreens, sidebarWidth, sidebarSessionFamilies, type SidebarRecentGroup } from "../lib/sidebarNavigation";
 import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
 import { SCREEN_COLORS, SidebarProjectTree, type SidebarProjectTreeProps } from "./SidebarProjectTree";
 import { SidebarIcon } from "./SidebarIcon";
@@ -176,12 +176,13 @@ function WorkspaceSidebar(props: SidebarProps) {
       isStandbySession(agent) ? showSleeping : showIdle || !isSidebarIdleSession(agent),
   }), [filter, sortByName, showSleeping, showIdle]);
   const families = useMemo(() => sidebarSessionFamilies(recent, navigable, familyOptions), [recent, navigable, familyOptions]);
+  const recentGroups = useMemo(() => sidebarRecentFamilyGroups(families, filter, today), [families, filter, today]);
   const searchResults = useMemo(() => searchSidebarItems(agents, projects, projectFolders, searchQuery), [agents, projects, projectFolders, searchQuery]);
   const screens = useMemo(() => sidebarScreens(props.groups, agents, projects, activeAgentId), [props.groups, agents, projects, activeAgentId]);
   const projectById = useMemo(() => new Map(projects.map(project => [project.id, project])), [projects]);
   const sessionSettings = useMemo(() => new Map(navigable.map(agent => [agent.id, resolveSessionSettings(agent, navigable, projects)])), [navigable, projects]);
   const screenByAgent = new Map(screens.flatMap((screen, index) => screen.members.map(agent => [agent.id, { number: index + 1, groupId: screen.group.id, color: SCREEN_COLORS[index % SCREEN_COLORS.length] }] as const)));
-  const labels: Record<SidebarDateGroup, string> = { pinned: text("고정", "Pinned"), today: text("오늘", "Today"), yesterday: text("어제", "Yesterday"), week: text("이번 주", "This week"), older: text("이전 대화", "Earlier") };
+  const labels: Record<SidebarRecentGroup, string> = { pinned: text("고정", "Pinned"), working: text("작업 중", "Working"), today: text("오늘", "Today"), yesterday: text("어제", "Yesterday"), week: text("이번 주", "This week"), older: text("이전 대화", "Earlier") };
   const clearFilters = () => { setScope(null); setFilter("all"); };
   const changeSearch = (value: string) => {
     if (!searching && value.trim()) browseScrollRef.current = scrollRef.current?.scrollTop || 0;
@@ -409,7 +410,10 @@ function WorkspaceSidebar(props: SidebarProps) {
           <button className="sidebar-icon-button sidebar-sort" aria-label={sortByName ? text("정렬: 이름순", "Sort: name") : text("정렬: 최근 사용 순", "Sort: recently opened")} title={sortByName ? text("이름순 · 최근 사용 순으로 변경", "Name · switch to recently opened") : text("최근 사용 순 · 이름순으로 변경", "Recently opened · switch to name")} onClick={() => setSortByName(value => !value)}><SidebarIcon name="sort" /></button>
         </header>
         <div className="sidebar-session-filters" role="group" aria-label={text("대화 상태 필터", "Conversation status filter")}>{(["all", "active", "sleeping"] as const).map(value => <button key={value} className="sidebar-session-filter" data-session-filter={value} aria-pressed={filter === value} onClick={() => { if (value === "sleeping") setShowSleeping(true); setFilter(value); }}><span className="sidebar-session-filter-label">{value === "all" ? text("전체", "All") : value === "active" ? text("활성", "Active") : text("휴면", "Sleeping")}</span><span className="sidebar-session-filter-count">{counts[value]}</span></button>)}</div>
-        {sortByName ? <><span className="sidebar-date-label">{text("이름순", "By name")}</span><ul className="sidebar-recent-list">{families.roots.map(agent => renderFamily(agent))}</ul></> : (["pinned", "today", "yesterday", "week", "older"] as const).map(bucket => { const members = families.roots.filter(agent => sidebarDateGroup(agent, today) === bucket); return members.length > 0 ? <Fragment key={bucket}><span className="sidebar-date-label">{bucket === "pinned" && <SidebarIcon name="pin" />}{labels[bucket]}</span><ul className="sidebar-recent-list">{members.map(agent => renderFamily(agent))}</ul></Fragment> : null; })}
+        {sortByName ? <><span className="sidebar-date-label">{text("이름순", "By name")}</span><ul className="sidebar-recent-list">{families.roots.map(agent => renderFamily(agent))}</ul></> : recentGroups.map(([group, members]) => <Fragment key={group}>
+          <span className="sidebar-date-label">{group === "pinned" && <SidebarIcon name="pin" />}{labels[group]}</span>
+          <ul className="sidebar-recent-list">{members.map(agent => renderFamily(agent))}</ul>
+        </Fragment>)}
         {!families.roots.length && <div className="sidebar-empty">
           <p>{recent.length ? text("현재 표시 설정에 맞는 대화가 없습니다.", "No conversations match the visibility settings.") : filter === "sleeping" ? text("휴면 대화가 없습니다.", "No sleeping conversations.") : filter === "active" ? text("활성 대화가 없습니다.", "No active conversations.") : text("대화를 시작해 보세요.", "Start a conversation.")}</p>
           {filter !== "all" || scope || !showSleeping || !showIdle

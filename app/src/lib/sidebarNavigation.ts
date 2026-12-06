@@ -1,7 +1,7 @@
 import type { Agent, Group, LayoutNode, Project, ProjectFolder } from "../types";
 import { toolForId } from "../types";
 import { collectAgentIdsInOrder } from "./layout";
-import { isAgentRuntimeActive, runtimeStatusOf } from "./agentActivity";
+import { isAgentActivelyWorking, isAgentRuntimeActive, runtimeStatusOf } from "./agentActivity";
 import { isStandbySession } from "./sessionStandby";
 import { matchesSessionSearch, normalizeSessionSearch } from "./sessionSearch";
 import { repairSessionHierarchy } from './sessionHierarchy';
@@ -88,6 +88,7 @@ export function sidebarSessionFamilies(visible: Agent[], all: Agent[], options: 
 
 export type SidebarFilter = "all" | "active" | "sleeping";
 export type SidebarDateGroup = "pinned" | "today" | "yesterday" | "week" | "older";
+export type SidebarRecentGroup = SidebarDateGroup | "working";
 export const LS_SIDEBAR_WIDTH = "multiagent.sidebarWidth.v1";
 export const LS_SIDEBAR_FILTER = "multiagent.sessionFilter.v1";
 export const LS_SIDEBAR_SHOW_SLEEPING = "multiagent.sidebarShowSleeping.v1";
@@ -163,6 +164,22 @@ export function sidebarDateGroup(agent: Agent, now: number): SidebarDateGroup {
   if (timestamp >= yesterday.getTime()) return "yesterday";
   if (timestamp >= week.getTime()) return "week";
   return "older";
+}
+
+export function sidebarRecentFamilyGroups(families: ReturnType<typeof sidebarSessionFamilies>, filter: SidebarFilter, now: number) {
+  const groups = new Map<SidebarRecentGroup, Agent[]>([
+    ["pinned", []], ["working", []], ["today", []], ["yesterday", []], ["week", []], ["older", []],
+  ]);
+  const familyHasWork = (agent: Agent): boolean =>
+    (matchesSidebarFilter(agent, "active") && isAgentActivelyWorking(agent, now)) ||
+    (families.children.get(agent.id)?.some(familyHasWork) ?? false);
+
+  for (const root of families.roots) {
+    const dateGroup = sidebarDateGroup(root, now);
+    const group = filter === "active" && dateGroup !== "pinned" && familyHasWork(root) ? "working" : dateGroup;
+    groups.get(group)?.push(root);
+  }
+  return [...groups].filter(([, members]) => members.length > 0);
 }
 
 export function recentSidebarSessions(agents: Agent[], projects: Project[], folders: ProjectFolder[], options: {

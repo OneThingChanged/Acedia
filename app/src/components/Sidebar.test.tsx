@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SidebarProjectTree as Sidebar } from "./SidebarProjectTree";
+import { Sidebar as WorkspaceSidebar } from "./Sidebar";
 import type { Agent, Group, Project, ProjectFolder } from "../types";
 
 function renderSidebar(
@@ -15,10 +16,12 @@ function renderSidebar(
     detachedLabel?: string;
     projectFolders?: ProjectFolder[];
     browserHub?: boolean;
+    workspace?: boolean;
   } = {}
 ) {
+  const Component = options.workspace ? WorkspaceSidebar : Sidebar;
   return renderToStaticMarkup(
-    <Sidebar
+    <Component
       projects={projects}
       projectFolders={options.projectFolders ?? []}
       agents={agents}
@@ -117,6 +120,29 @@ describe("Sidebar", () => {
     for (const entry of active) expect(html).toContain(entry.name);
     for (const entry of inactive) expect(html).not.toContain(`>${entry.name}<`);
     expect(html).not.toContain("status-sleeping");
+  });
+
+  it("surfaces a working child ahead of idle sessions even when its parent is old and stopped", () => {
+    const projects = [{ id: "p", name: "Project", folder: "C:/p", createdAt: 1 }];
+    const parent = agent("old-parent", "p");
+    const child = { ...agent("working-child", "p"), status: "working" as const, sessionHierarchy: { parentId: parent.id } };
+    const ready = { ...agent("recent-idle", "p"), status: "running" as const, lastOpenedAt: Date.now() };
+    const options = { workspace: true };
+    const renderRows = (rows: Agent[]) => renderSidebar(projects, rows, [], null, options);
+
+    stubSidebarState({ "multiagent.sessionFilter.v1": "active" });
+    const active = renderRows([ready, parent, child]);
+    expect([...active.matchAll(/data-sidebar-agent-id="([^"]+)"/g)].map(([, id]) => id)).toEqual([
+      parent.id, child.id, ready.id,
+    ]);
+    expect(active).toContain(`data-sidebar-parent-id="${parent.id}"`);
+
+    const idle = renderRows([ready, parent, { ...child, status: "running" }]);
+    expect(idle.indexOf(`data-sidebar-agent-id="${ready.id}"`)).toBeLessThan(idle.indexOf(`data-sidebar-agent-id="${child.id}"`));
+
+    stubSidebarState({ "multiagent.sessionFilter.v1": "all" });
+    const all = renderRows([ready, parent, child]);
+    expect(all.indexOf(`data-sidebar-agent-id="${ready.id}"`)).toBeLessThan(all.indexOf(`data-sidebar-agent-id="${child.id}"`));
   });
 
   it("uses the saved Sleeping filter ahead of the old active-only preference", () => {
