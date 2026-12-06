@@ -105,6 +105,7 @@ Newest first. A record's own `status` says whether that version was published.
 
 ### Standard EXE
 
+* [Acedia 1.8.2.53](release-1-8-2-53.md) - Active 목록에서 작업 중인 하위 세션이 있는 그룹을 상단에 표시.
 * [Acedia 1.8.2.52](release-1-8-2-52.md) - 로컬 HTML 링크 Ctrl+클릭과 미리보기의 폴더에서 보기.
 * [Acedia 1.8.2.51](release-1-8-2-51.md) - 하위 세션 생성 시 실제 부모의 현재 모델·effort·Codex Fast 상속.
 * [Acedia 1.8.2.50](release-1-8-2-50.md) - 초안을 비우고 세션 하달, Claude 모델·effort 즉시 적용, Remote 이미지 그리기, 세션 관리 MCP.
