@@ -1,6 +1,7 @@
 param(
   [string]$AssetDirectory = (Join-Path $PSScriptRoot '../electron-dist'),
   [string]$SourceCommit = $env:GITHUB_SHA,
+  [switch]$IncludeMobileApk,
   [switch]$VerifyOnly
 )
 
@@ -27,6 +28,16 @@ if ($manifest.schemaVersion -ne 1 -or $manifest.channel -ne 'exe' -or
 $blockmapPath = "$installerPath.blockmap"
 if ((Get-Item -LiteralPath $blockmapPath).Length -le 0) { throw 'Installer blockmap is empty.' }
 $assets = @($installerPath, $blockmapPath, $manifestPath)
+if ($IncludeMobileApk) {
+  if ($manifest.bundledMobileVersion -ne $version) { throw 'A new mobile release must match the EXE version.' }
+  $apkPath = Join-Path $assetRoot "Acedia-Mobile-$version.apk"
+  $bundledApkPath = Join-Path $assetRoot 'mobile/Acedia-Mobile.apk'
+  $apkHash = (Get-FileHash -LiteralPath $apkPath -Algorithm SHA256).Hash
+  if ($apkHash -ne (Get-FileHash -LiteralPath $bundledApkPath -Algorithm SHA256).Hash) {
+    throw 'The public APK does not match the verified APK bundled with this EXE.'
+  }
+  $assets += $apkPath
+}
 $signature = Get-AuthenticodeSignature -LiteralPath $installerPath
 & node (Join-Path $PSScriptRoot 'verify-nsis-installer.mjs') $installerPath
 if ($LASTEXITCODE -ne 0) { throw 'NSIS installer integrity or startup verification failed.' }

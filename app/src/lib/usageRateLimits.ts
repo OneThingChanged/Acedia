@@ -136,6 +136,22 @@ export type UsageProviderGroup = UsageProviderMeta & {
   profile?: UsageAccountProfile;
 };
 
+export function statusBarUsage(group: UsageProviderGroup, now: number) {
+  if ((group.profile?.provider ?? group.key.split(":", 1)[0]) === "claude") {
+    // Groups put the account limit first. Skip expired windows and keep
+    // looking in the same account, including its model-specific limits.
+    for (const limit of group.limits) {
+      const window = [limit.primary, limit.secondary].find(entry =>
+        entry && (entry.resetsAt == null || entry.resetsAt * 1000 > now));
+      if (window) return { limit, window };
+    }
+    return null;
+  }
+  const limit = group.limits[0];
+  const window = limit && primaryUsageWindow(limit);
+  return window ? { limit, window } : null;
+}
+
 const PROVIDER_META: Record<string, Omit<UsageProviderMeta, "key">> = {
   codex: { label: "Codex", icon: "⬢", iconColor: "#10a37f" },
   claude: { label: "Claude", icon: "✻", iconColor: "#cc785c" },

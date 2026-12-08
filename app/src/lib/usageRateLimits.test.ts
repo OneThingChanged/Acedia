@@ -9,6 +9,7 @@ import {
   groupUsageProviders,
   groupUsageProfiles,
   primaryUsageWindow,
+  statusBarUsage,
   usageLimitShortName,
   usageProviderKey,
   usageTone,
@@ -28,6 +29,24 @@ function limitOf(limitId: string, limitName: string | null): UsageRateLimit {
 }
 
 describe("usage rate limit formatting", () => {
+  it("shows Claude Fable weekly 99% when the saved account ceiling has expired", () => {
+    const now = 1_800_000_000_000;
+    const account = {
+      ...limitOf("claude", "Claude"),
+      primary: { usedPercent: 60, windowMinutes: 300, resetsAt: now / 1000 },
+    };
+    const fable = {
+      ...limitOf("claude:weekly_scoped:fable", "Claude Fable"),
+      primary: { usedPercent: 99, windowMinutes: 10_080, resetsAt: now / 1000 + 3600 },
+    };
+    const [group] = groupUsageProviders([account, fable]);
+    expect(statusBarUsage(group, now - 1)?.window.usedPercent).toBe(60);
+    expect(statusBarUsage(group, now)).toEqual({ limit: fable, window: fable.primary });
+    expect(statusBarUsage(group, (now / 1000 + 3600) * 1000)).toBeNull();
+    const [modelOnly] = groupUsageProviders([fable]);
+    expect(statusBarUsage(modelOnly, now)?.window.usedPercent).toBe(99);
+  });
+
   it("uses the weekly window when Claude does not report a session ceiling", () => {
     const limit = { ...limitOf("claude", "Claude"), planType: "ultra", primary: null,
       secondary: { usedPercent: 26, windowMinutes: 10_080, resetsAt: 1_799_000_000 } };

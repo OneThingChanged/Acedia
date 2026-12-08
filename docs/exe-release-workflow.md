@@ -77,6 +77,8 @@ npm 호환 버전은 세 자리로 유지한다. EXE 업데이트에는 별도 `
 4. 변경을 커밋·푸시하고 그 커밋에 대응하는 `vX.Y.Z.R` GitHub Release를 초안으로 만든다.
 5. `Acedia-Setup-X.Y.Z.R-x64.exe`, 해당 `.blockmap`, `latest-exe.json`을 업로드하고
    검증 후 안정 릴리스로 게시한다. 원본 인증값·개인 경로·빌드 로그는 첨부하지 않는다.
+   Android도 갱신할 때는 출력 폴더에 `Acedia-Mobile-X.Y.Z.R.apk`를 두고 게시 스크립트에
+   `-IncludeMobileApk`를 지정한다. EXE에 포함된 APK와 해시가 같아야 한다.
 6. 실제 GitHub에서 이전 버전 기준 감지 및 다운로드·해시 검증을 확인한다.
 
 설치 파일과 manifest는 같은 빌드의 쌍이어야 한다. EXE 파일명·버전·크기·SHA-256,

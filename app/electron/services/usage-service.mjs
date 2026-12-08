@@ -812,8 +812,9 @@ export class UsageService {
     }
   }
 
-  claudeRateLimitSnapshots(usage, subscriptionType, updatedAt) {
-    if (!usage || typeof usage !== "object") return [];
+  claudeRateLimitSnapshotChanges(usage, subscriptionType, updatedAt) {
+    const snapshots = [], inactiveLimitIds = new Set();
+    if (!usage || typeof usage !== "object") return { snapshots, inactiveLimitIds };
     const resets = (value) => {
       const parsed = value ? Math.floor(Date.parse(value) / 1000) : NaN;
       return Number.isFinite(parsed) ? parsed : null;
@@ -830,22 +831,19 @@ export class UsageService {
     // The current limits[] response is authoritative, including an absent
     // session limit for verified Ultra accounts. Do not restore a removed
     // five-hour ceiling from legacy compatibility fields or infer it from a plan.
-    const entries = Array.isArray(usage.limits) ? usage.limits : null;
-    const hasAccountEntries = entries?.some(value => ['session', 'weekly_all'].includes(value?.kind));
-    const accountWindow = (kind, legacy, windowMinutes) => {
-      // Older responses use limits[] only for model ceilings. Keep their
-      // legacy account windows until account-scoped entries are present.
-      if (!hasAccountEntries) return window(legacy, windowMinutes);
-      const entry = entries.find(value => value?.kind === kind && !value?.scope?.model);
-      const result = window(entry, windowMinutes);
+    const entries = Array.isArray(usage.limits) ? usage.limits : [];
+    const accountEntries = entries.filter(entry => ["session", "weekly_all"].includes(entry?.kind) && !entry.scope?.model);
+    const session = accountEntries.length ? accountEntries.find(entry => entry.kind === "session") : usage.five_hour;
+    const weekly = accountEntries.length ? accountEntries.find(entry => entry.kind === "weekly_all") : usage.seven_day;
+    const accountWindow = (source, legacy, windowMinutes) => {
+      const result = window(source, windowMinutes);
       // Transitional responses can omit a reset on the structured entry while
       // still supplying it on the matching legacy window.
       if (result && result.resetsAt === null) result.resetsAt = resets(legacy?.resets_at);
       return result;
     };
-    const snapshots = [];
-    const primary = accountWindow("session", usage.five_hour, FIVE_HOUR_MINUTES);
-    const secondary = accountWindow("weekly_all", usage.seven_day, SEVEN_DAY_MINUTES);
+    const primary = accountWindow(session, usage.five_hour, FIVE_HOUR_MINUTES);
+    const secondary = accountWindow(weekly, usage.seven_day, SEVEN_DAY_MINUTES);
     if (primary || secondary) {
       snapshots.push({
         limitId: "claude",
@@ -859,24 +857,31 @@ export class UsageService {
         sourcePath: CLAUDE_USAGE_URL,
         updatedAt,
       });
+    } else if (session?.is_active === false || weekly?.is_active === false) {
+      inactiveLimitIds.add("claude");
     }
     // Model-scoped weekly ceilings (e.g. Opus/Fable) surface as their own rows,
     // mirroring how Codex shows an extra row per model limit.
-    for (const entry of entries ?? []) {
+    for (const entry of entries) {
       const displayName = typeof entry?.scope?.model?.display_name === "string"
         ? entry.scope.model.display_name.trim()
         : "";
       if (!displayName) continue;
-      const usedPercent = optionalNumber(entry.percent);
-      if (usedPercent === null) continue;
+      const limitId = `claude:${entry.kind || entry.group || "scoped"}:${displayName.toLowerCase()}`;
+      if (entry.is_active === false) {
+        inactiveLimitIds.add(limitId);
+        continue;
+      }
       const windowMinutes = entry.group === "weekly"
         ? SEVEN_DAY_MINUTES
         : entry.group === "session" ? FIVE_HOUR_MINUTES : null;
+      const primary = window(entry, windowMinutes);
+      if (!primary) continue;
       snapshots.push({
-        limitId: `claude:${entry.kind || entry.group || "scoped"}:${displayName.toLowerCase()}`,
+        limitId,
         limitName: `Claude ${displayName}`,
         planType: subscriptionType || null,
-        primary: { usedPercent, windowMinutes, resetsAt: resets(entry.resets_at) },
+        primary,
         secondary: null,
         hasCredits: false,
         unlimited: false,
@@ -885,7 +890,7 @@ export class UsageService {
         updatedAt,
       });
     }
-    return snapshots;
+    return { snapshots, inactiveLimitIds };
   }
 
   async refreshClaudeRateLimits(force = false) {
@@ -899,18 +904,32 @@ export class UsageService {
       await this.refreshAccounts("claude", accounts, async account => {
         const result = await this.fetchClaudeUsage(account);
         if (!result?.usage) return result?.status || "login_required";
-        const snapshots = this.claudeRateLimitSnapshots(
-          result.usage, result.subscriptionType, Math.floor(Date.now() / 1000)
-        );
-        for (const snapshot of snapshots) {
-          if (account.id !== "default") {
-            snapshot.limitId = `claude:${account.id}${snapshot.limitId.slice("claude".length)}`;
-            snapshot.limitName = `${snapshot.limitName} · ${account.label}`;
+        const updatedAt = Math.floor(Date.now() / 1000);
+        const { snapshots, inactiveLimitIds } = this.claudeRateLimitSnapshotChanges(result.usage, result.subscriptionType, updatedAt);
+        if (!snapshots.length && !inactiveLimitIds.size) return "unavailable";
+
+        const accountLimitId = id => account.id === "default" ? id : `claude:${account.id}${id.slice("claude".length)}`;
+        const database = this.db();
+        database.exec("SAVEPOINT claude_quota");
+        try {
+          if (inactiveLimitIds.size) {
+            const remove = database.prepare("DELETE FROM usage_rate_limits WHERE limit_id=? AND updated_at<=?");
+            for (const id of inactiveLimitIds) remove.run(accountLimitId(id), updatedAt);
           }
-          this.writeRateLimitSnapshot(snapshot);
+          for (const snapshot of snapshots) {
+            this.writeRateLimitSnapshot({
+              ...snapshot,
+              limitId: accountLimitId(snapshot.limitId),
+              limitName: account.id === "default" ? snapshot.limitName : `${snapshot.limitName} · ${account.label}`,
+            });
+          }
+          database.exec("RELEASE claude_quota");
+        } catch (error) {
+          database.exec("ROLLBACK TO claude_quota; RELEASE claude_quota");
+          throw error;
         }
-        updated ||= snapshots.length > 0;
-        return snapshots.length ? "success" : "unavailable";
+        updated = true;
+        return "success";
       });
       if (updated) this.claudeRateLimitFetchedAt = Date.now();
       return updated;

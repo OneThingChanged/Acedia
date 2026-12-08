@@ -27,7 +27,7 @@ import {
   formatUsagePercent,
   formatUsageWindow,
   groupUsageProfiles,
-  primaryUsageWindow,
+  statusBarUsage,
   usageLimitShortName,
   usageTone,
   type UsageProviderGroup,
@@ -367,6 +367,9 @@ export function UsageStatusBar({
         {segments.map(segment => {
           const provider = segment.group;
           const expanded = segment.provider ? picker?.id === segment.id : profilesOpen;
+          const quota = provider && statusBarUsage(provider, now);
+          const limit = quota?.limit, window = quota?.window;
+          const shortName = provider && limit ? usageLimitShortName(limit, provider.label) : "";
           return (
             <button
               type="button"
@@ -395,19 +398,17 @@ export function UsageStatusBar({
                 {provider.icon}
               </span>
               <strong>{provider.profile?.id === "default" ? `${provider.label} · ${text("기본", "Default")}` : provider.label}</strong>
-              {!provider.limits.length && <span className="usage-status-pending">{text("한도 확인 전", "Quota pending")}</span>}
-              {provider.limits.slice(0, 1).map((limit) => {
-                const window = primaryUsageWindow(limit);
-                if (!window) return null;
-                const shortName = usageLimitShortName(limit, provider.label);
-                return (
+              {!quota && (!provider.limits.length || segment.provider === "claude") && <span className="usage-status-pending">{text("한도 확인 전", "Quota pending")}</span>}
+              {limit && window && (
                   <span className="usage-status-limit" key={limit.limitId}>
                     <UsageProgress window={window} />
                     <b className={`usage-tone-${usageTone(window.usedPercent)}`}>
                       {formatUsagePercent(displayUsagePercent(window.usedPercent, settings.display))} {settings.display === "used" ? text("사용", "used") : text("남음", "left")}
                     </b>
                     <span className="usage-status-limit-meta">
-                      {provider.key === "agy" ? `${shortName} · ${formatUsageWindow(window.windowMinutes, language)}` : shortName || formatResetShort(window.resetsAt, now)}
+                      {provider.key === "agy" || (segment.provider === "claude" && shortName)
+                        ? `${shortName} · ${formatUsageWindow(window.windowMinutes, language)}`
+                        : shortName || formatResetShort(window.resetsAt, now)}
                     </span>
                     <UsageCreditBadge limit={limit} now={now} />
                     {provider.key === "agy" && limit.primary && limit.secondary && <>
@@ -417,8 +418,7 @@ export function UsageStatusBar({
                       <span className="usage-status-limit-meta">{formatUsageWindow(limit.secondary.windowMinutes, language)}</span>
                     </>}
                   </span>
-                );
-              })}{provider.key === "agy" && provider.profile?.refresh?.status !== "success" && <span className="usage-status-pending">{text("마지막 수신", "Last received")}</span>}</> : <strong>{segment.caption}</strong>}
+              )}{provider.key === "agy" && provider.profile?.refresh?.status !== "success" && <span className="usage-status-pending">{text("마지막 수신", "Last received")}</span>}</> : <strong>{segment.caption}</strong>}
               <span className="usage-status-chevron" aria-hidden="true">⌃</span>
             </button>
           );

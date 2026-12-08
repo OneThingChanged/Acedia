@@ -421,11 +421,46 @@ describe("Electron usage index", () => {
     } finally { service.close(); }
   });
 
+  it("removes explicitly inactive Claude ceilings on refresh, keeping the current Fable weekly limit for that account", async () => {
+    const second = { id: "11111111-1111-4111-8111-111111111111", label: "Other account" };
+    const fable = { kind: "weekly_scoped", group: "weekly", percent: 99, is_active: true, scope: { model: { display_name: "Fable" } } };
+    const opus = { ...fable, percent: 75, scope: { model: { display_name: "Opus" } } };
+    let usage = {
+      five_hour: { utilization: 60, resets_at: "2026-12-02T17:59:59Z" },
+      seven_day: { utilization: 82 },
+      limits: [opus],
+    };
+    const service = new UsageService(":memory:", { scan: async () => [] }, {
+      claudeUsageFetcher: async account => ({ usage: account.id === "default" ? usage : { seven_day: { utilization: 12 } } }),
+    });
+    service.claudeAccounts = () => [{ id: "default" }, second];
+    try {
+      const before = await service.refreshRateLimits();
+      expect(before.limits.find(limit => limit.limitId === "claude")?.primary?.usedPercent).toBe(60);
+      expect(before.limits.some(limit => limit.limitId === "claude:weekly_scoped:opus")).toBe(true);
+
+      usage = { ...usage, limits: [
+        { kind: "session", group: "session", percent: 60, is_active: false },
+        { kind: "weekly_all", group: "weekly", percent: 82, is_active: false },
+        { ...opus, is_active: false }, fable,
+      ] };
+      const summary = await service.refreshRateLimits();
+      expect(summary.limits.map(limit => limit.limitId).sort()).toEqual([`claude:${second.id}`, "claude:weekly_scoped:fable"]);
+      expect(summary.limits.find(limit => limit.limitId.endsWith(":fable"))?.primary).toMatchObject({ usedPercent: 99, windowMinutes: 10_080 });
+      expect(summary.profiles.find(profile => profile.key === "claude:default")?.refresh?.status).toBe("success");
+
+      usage = { ...usage, limits: usage.limits.map(entry => ({ ...entry, is_active: false })) };
+      const inactive = await service.refreshRateLimits();
+      expect(inactive.limits.map(limit => limit.limitId)).toEqual([`claude:${second.id}`]);
+      expect(inactive.profiles.find(profile => profile.key === "claude:default")?.refresh?.status).toBe("success");
+    } finally { service.close(); }
+  });
+
   it.each([null, "", " ", false, {}, "not-a-number"])("does not render an unknown session percent as zero: %j", value => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "multiagent-usage-unknown-percent-")); roots.push(root);
     const service = new UsageService(path.join(root, "usage.db"), {});
     try {
-      const snapshots = service.claudeRateLimitSnapshots({ limits: [
+      const { snapshots } = service.claudeRateLimitSnapshotChanges({ limits: [
         { kind: "session", percent: value }, { kind: "weekly_all", percent: 25 },
       ] }, "ultra", 1);
       expect(snapshots[0]).toMatchObject({ primary: null, secondary: { usedPercent: 25 } });
