@@ -1,5 +1,9 @@
 # OKF Update Log
 
+## 2026-12-08
+
+* **1.8.2.55 EXE and Android release**. Published from product commit `be5505d`. Android downloads retain login cookies on mounted Remote paths. Refreshing Claude usage clears inactive limits and the status bar selects a current quota for the same account. Windows and Android tests, packaged checks, and public download verification passed. [Release record](release-1-8-2-55.md)
+
 ## 2026-12-06
 
 * **1.8.2.53 EXE release**. Published from product commit `d803d83`. The sidebar's Active list surfaces groups with working child sessions in its Working section. All 2,474 tests, packaged checks, and public updater verification passed. [Release record](release-1-8-2-53.md)
