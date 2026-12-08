@@ -52,6 +52,28 @@ async function fixture(channel = "remote", publicHostname = "") {
 }
 
 describe("Remote original document downloads", () => {
+  it("requires the mounted login cookie on the video download after an authenticated HEAD", async () => {
+    const { project, download, service } = await fixture("remote", "agent.example.com/acedia");
+    service.config.owner = "owner";
+    const filename = "docs/플레이 영상.mp4";
+    const bytes = Buffer.from([0, 0, 0, 24, 102, 116, 121, 112]);
+    fs.writeFileSync(path.join(project, filename), bytes);
+    const headers = { "cf-connecting-ip": "203.0.113.5" };
+    const login = service.cookieFor("owner", { headers });
+    expect(login).toContain("Path=/acedia/");
+    const authenticated = { ...headers, cookie: login.split(";")[0] };
+
+    const head = await download(filename, { method: "HEAD", headers: authenticated });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-length")).toBe(String(bytes.length));
+    expect((await download(filename, { headers })).status).toBe(401);
+
+    const saved = await download(filename, { headers: authenticated });
+    expect(saved.status).toBe(200);
+    expect(saved.headers.get("content-disposition")).toBe(head.headers.get("content-disposition"));
+    expect(Buffer.from(await saved.arrayBuffer())).toEqual(bytes);
+  });
+
   it("previews recent JSONL lines and streams the full original for the Remote owner on a mounted address", async () => {
     const { project, outside, url, download, service } = await fixture("remote", "agent.example.com/acedia");
     service.config.owner = "owner";

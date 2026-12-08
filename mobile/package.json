@@ -3,7 +3,7 @@
   "description": "Native Android client for the Acedia Remote service.",
   "private": true,
   "version": "1.8.2",
-  "multiAgentReleaseVersion": "1.8.2.53",
+  "multiAgentReleaseVersion": "1.8.2.54",
   "main": "index.ts",
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -26,7 +26,7 @@
     "android": "expo start --android --port 4430",
     "ios": "expo start --ios --port 4430",
     "web": "expo start --web --port 4430",
-    "test": "node --test tests/remoteUrl.test.mjs tests/notificationBridge.test.mjs tests/profiles.test.mjs tests/profileViews.test.mjs tests/sessionHubData.test.mjs tests/androidVersionConfig.test.mjs",
+    "test": "node --test tests/remoteUrl.test.mjs tests/notificationBridge.test.mjs tests/profiles.test.mjs tests/profileViews.test.mjs tests/sessionHubData.test.mjs tests/androidVersionConfig.test.mjs tests/webViewDownloadCookies.test.mjs",
     "typecheck": "tsc --noEmit",
     "prebuild:android": "expo prebuild --platform android",
     "signing:setup": "node scripts/setup-signing.mjs",
