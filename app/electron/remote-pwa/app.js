@@ -7,6 +7,7 @@ import { createImageAnnotation } from './image-annotation.js';
 import { createSessionModelEditor } from './session-model.js';
 import { createSessionNotes } from './session-notes.js';
 import { createAccountPoolView } from './account-pool.js';
+import { requestClaudeAccounts } from './claude-accounts.js';
 import { createSessionUsageView } from './usage-sessions.js';
 import { createTaskFlowView, taskDelegationRequest } from './task-flow.js';
 import { t, getLanguage, setLanguage, bindShellTranslations, monthLabel, bucketLabel } from "./i18n.js";
@@ -131,6 +132,8 @@ const ui = {
   sessionEditorTool: $("#sessionEditorTool"),
   sessionEditorPoolField: $("#sessionEditorPoolField"),
   sessionEditorPool: $("#sessionEditorPool"),
+  sessionEditorClaudeField: $("#sessionEditorClaudeField"),
+  sessionEditorClaude: $("#sessionEditorClaude"),
   sessionEditorDangerousField: $("#sessionEditorDangerousField"),
   sessionEditorDangerous: $("#sessionEditorDangerous"),
   sessionEditorMessage: $("#sessionEditorMessage"),
@@ -427,6 +430,8 @@ let sessionEditorMode = null;
 let sessionEditorAgentId = null;
 let sessionEditorPoolChoices = [];
 let sessionEditorPoolEnabled = false;
+let sessionEditorClaudeEnabled = false;
+let sessionEditorAccountRequest = 0;
 let sessionEditorPreviousFocus = null;
 let usageSummary = null;
 let usageLoading = false;
@@ -3415,10 +3420,12 @@ function sessionEditorDangerousDefault(toolId) {
   return typeof remembered === "boolean" ? remembered : true;
 }
 
-function syncSessionEditorPool() {
+function syncSessionEditorAccounts() {
   const project = remoteState.view?.projects?.find(item => item.id === ui.sessionEditorProject.value);
-  ui.sessionEditorPoolField.hidden = sessionEditorMode !== "create" || ui.sessionEditorTool.value !== "codex"
-    || Boolean(project?.sshHostId) || !sessionEditorPoolEnabled || sessionEditorPoolChoices.length === 0;
+  const localCreation = sessionEditorMode === "create" && project && !project.sshHostId;
+  ui.sessionEditorPoolField.hidden = !localCreation || ui.sessionEditorTool.value !== "codex"
+    || !sessionEditorPoolEnabled || sessionEditorPoolChoices.length === 0;
+  ui.sessionEditorClaudeField.hidden = !localCreation || ui.sessionEditorTool.value !== "claude" || !sessionEditorClaudeEnabled;
 }
 
 function setSessionEditorBusy(busy) {
@@ -3433,6 +3440,7 @@ function closeSessionEditor() {
   ui.sessionEditorOverlay.hidden = true;
   sessionEditorMode = null;
   sessionEditorAgentId = null;
+  ++sessionEditorAccountRequest;
   ui.sessionEditorMessage.hidden = true;
   setSessionEditorBusy(false);
   const previousFocus = sessionEditorPreviousFocus;
@@ -3482,10 +3490,12 @@ function openCreateSessionEditor() {
   ui.sessionEditorTool.value = tools.some(tool => tool.id === preferences.agent) ? preferences.agent : tools[0].id;
   sessionEditorPoolChoices = [];
   sessionEditorPoolEnabled = false;
+  sessionEditorClaudeEnabled = false;
   ui.sessionEditorPool.value = "";
-  syncSessionEditorPool();
+  syncSessionEditorAccounts();
+  const accountRequest = ++sessionEditorAccountRequest;
   void requestJson("/api/account-pool", { cache: "no-store", credentials: "same-origin" }).then(({ response, data }) => {
-    if (!response.ok || sessionEditorMode !== "create" || ui.sessionEditorOverlay.hidden) return;
+    if (!response.ok || accountRequest !== sessionEditorAccountRequest || sessionEditorMode !== "create") return;
     sessionEditorPoolChoices = Array.isArray(data?.accounts) ? data.accounts : [];
     sessionEditorPoolEnabled = data?.enabled === true;
     const automatic = make("option", "", t("자동 배정")); automatic.value = "";
@@ -3494,7 +3504,23 @@ function openCreateSessionEditor() {
       option.value = account.id; option.disabled = !account.available;
       return option;
     }));
-    syncSessionEditorPool();
+    syncSessionEditorAccounts();
+  }).catch(() => {});
+  void requestClaudeAccounts().then(data => {
+    if (accountRequest !== sessionEditorAccountRequest || sessionEditorMode !== "create" ||
+        !data?.canManage || !data.enabled || !Array.isArray(data.accounts)) return;
+    const fallback = make("option", "", t("새 세션 기본 계정"));
+    fallback.value = "";
+    ui.sessionEditorClaude.replaceChildren(fallback, ...data.accounts.map(account => {
+      const ready = account.id === "default" || account.state === "saved";
+      const label = account.id === "default" ? t("기존 로그인") : account.label;
+      const option = make("option", "", label + (ready ? "" : ` · ${t("로그인 필요")}`));
+      option.value = account.id;
+      option.disabled = !ready;
+      return option;
+    }));
+    sessionEditorClaudeEnabled = true;
+    syncSessionEditorAccounts();
   }).catch(() => {});
   ui.sessionEditorName.value = nextRemoteSessionName(ui.sessionEditorProject.value);
   ui.sessionEditorDangerous.checked = sessionEditorDangerousDefault(ui.sessionEditorTool.value);
@@ -3514,6 +3540,7 @@ function openRenameSessionEditor() {
   ui.sessionEditorProjectField.hidden = true;
   ui.sessionEditorToolField.hidden = true;
   ui.sessionEditorPoolField.hidden = true;
+  ui.sessionEditorClaudeField.hidden = true;
   ui.sessionEditorDangerousField.hidden = true;
   ui.sessionEditorSubmit.textContent = t("저장");
   ui.sessionEditorMessage.hidden = true;
@@ -3554,6 +3581,7 @@ async function submitSessionEditor() {
           name,
           aiToolId: ui.sessionEditorTool.value,
           codexPoolAccountId: ui.sessionEditorPoolField.hidden ? undefined : ui.sessionEditorPool.value || undefined,
+          claudeAccountId: ui.sessionEditorClaudeField.hidden ? undefined : ui.sessionEditorClaude.value || undefined,
           dangerous: ui.sessionEditorDangerous.checked,
         }
       : { id: sessionEditorAgentId, name };
@@ -6262,9 +6290,9 @@ ui.newSessionButton.addEventListener("click", openCreateSessionEditor);
 ui.renameSessionButton.addEventListener("click", openRenameSessionEditor);
 ui.sessionEditorProject.addEventListener("change", () => {
   ui.sessionEditorName.value = nextRemoteSessionName(ui.sessionEditorProject.value);
-  syncSessionEditorPool();
+  syncSessionEditorAccounts();
 });
-ui.sessionEditorTool.addEventListener("change", () => { ui.sessionEditorDangerous.checked = sessionEditorDangerousDefault(ui.sessionEditorTool.value); syncSessionEditorDangerous(); syncSessionEditorPool(); });
+ui.sessionEditorTool.addEventListener("change", () => { ui.sessionEditorDangerous.checked = sessionEditorDangerousDefault(ui.sessionEditorTool.value); syncSessionEditorDangerous(); syncSessionEditorAccounts(); });
 ui.sessionEditorForm.addEventListener("submit", (event) => {
   event.preventDefault();
   void submitSessionEditor();

@@ -73,6 +73,7 @@ import { prepareLaunchCommand } from "./services/agent-launch.mjs";
 import { findExecutableOnPath, refreshWindowsPath } from './services/executable-path.mjs';
 import { CodexUsageAccounts } from "./services/codex-usage-accounts.mjs";
 import { ClaudeAccounts } from "./services/claude-accounts.mjs";
+import { RemoteClaudeAccounts } from "./services/remote-claude-accounts.mjs";
 import { savePastedText } from "./services/pasted-text.mjs";
 import { SessionService } from "./services/session-service.mjs";
 import { ConversationStoreManager } from "./services/conversation-store.mjs";
@@ -482,6 +483,15 @@ const claudeAccounts = new ClaudeAccounts(app.getPath("userData"), {
 function accountsForTool(tool) {
   return tool === "codex" ? codexAccounts : tool === "claude" ? claudeAccounts : null;
 }
+function beginClaudeAccountLogin(accountId) {
+  if ([...ptys.values()].some(entry => entry.claudeAccountId === accountId)) {
+    throw Object.assign(new Error("이 계정의 세션을 비활성화한 뒤 로그인하세요."), { statusCode: 409 });
+  }
+  return claudeAccounts.beginLogin(accountId);
+}
+const remoteClaudeAccounts = new RemoteClaudeAccounts({
+  directory: app.getPath("userData"), accounts: claudeAccounts, beginLogin: beginClaudeAccountLogin,
+});
 function removedAccountIds() {
   // A damaged optional registry still reports its error in account settings;
   // it must not prevent the rest of the workspace from opening.
@@ -1787,6 +1797,7 @@ const sessionProviders = {
   notificationAllowed: (id, kind) => allowNotification(notificationSettings.get(), kind === 'done' ? 'completion' : kind, false, sessionNotifications.get(id).enabled),
   sessionModels,
   accountPoolApi: (...args) => accountPool.api(...args),
+  remoteClaudeAccounts,
   usageProvider: browserUsageSummary,
   usageSessionProvider: (refresh, selection) => usageIndex.browserSessionUsage(refresh, selection),
   usageProfileVisibility: (key, hidden, access) => usageIndex.setProfileVisibility(key, hidden, access),
@@ -6610,11 +6621,7 @@ async function invokeCommand(event, command, rawArgs) {
     case "codex_accounts_cancel_login": codexAccounts.cancelLogin({ accountId: args.accountId }); return null;
     case "claude_accounts_list": return claudeAccounts.list();
     case "claude_accounts_create": return claudeAccounts.create(args.label);
-    case "claude_accounts_login":
-      if ([...ptys.values()].some((entry) => entry.claudeAccountId === args.accountId)) {
-        throw new Error("이 계정의 세션을 비활성화한 뒤 로그인하세요.");
-      }
-      return claudeAccounts.beginLogin(args.accountId);
+    case "claude_accounts_login": return beginClaudeAccountLogin(args.accountId);
     case "claude_accounts_cancel_login": claudeAccounts.cancelLogin({ accountId: args.accountId }); return null;
     case "resolve_cli_session": {
       if (args.aiToolId === "agy") return sessionService.resolveAntigravity({

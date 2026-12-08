@@ -1,6 +1,7 @@
 import { requestJson } from './requests.js';
 import { t, getLanguage } from './i18n.js';
 import { codexQuotaInfo } from './codex-quota.js';
+import { createClaudeAccountsView } from './claude-accounts.js';
 
 export function creditPresentation(limits) {
   const quota = codexQuotaInfo(limits);
@@ -50,6 +51,7 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
   let data = null, loadFailed = false, busy = false, visible = false, timer = null, entered = false, editingId = null;
   let usageSignature = '';
   let selectedView = 'history';
+  let provider = pageUrl.searchParams.get('accounts') === 'claude' ? 'claude' : 'codex';
   const el = (tag, text, className) => { const node = document.createElement(tag); if (text) node.textContent = t(text); if (className) node.className = className; return node; };
   const tabs = el('div', '', 'pool-tabs'); tabs.setAttribute('aria-label', t('사용량 보기'));
   const history = el('button', '계정 한도'); const sessions = el('button', '세션별 사용량'); const accounts = el('button', '계정 관리 · 라우팅');
@@ -57,6 +59,12 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
   history.dataset.usageView = 'history'; sessions.dataset.usageView = 'sessions'; accounts.dataset.usageView = 'accounts';
   sessions.dataset.usageSessionsTab = 'true';
   const panel = el('section', '', 'pool-panel'); panel.hidden = true;
+  const providers = el('div', '', 'pool-tabs');
+  const codexTab = el('button', 'Codex'); const claudeTab = el('button', 'Claude');
+  codexTab.type = claudeTab.type = 'button';
+  providers.append(codexTab, claudeTab);
+  const codexPanel = el('div'); const claudePanel = el('section');
+  const claudeView = createClaudeAccountsView(claudePanel);
   const routingSummary = el('div', '', 'pool-routing-summary'); routingSummary.setAttribute('role', 'status'); routingSummary.setAttribute('aria-live', 'polite');
   let summarySignature = '';
   const intro = el('p', '분산 전용 계정을 등록하면 새로 시작하는 Codex 세션에 적용됩니다. 진행 중인 세션은 다시 열어야 합니다.');
@@ -75,11 +83,14 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
   const list = el('div', '', 'pool-list');
   const recordsTitle = el('h3', '최근 분산 요청'); const records = el('div', '', 'pool-records');
   const recordsHint = el('p', '요청별 토큰 정보가 없어도 사용량이 발생할 수 있습니다. 대화 기록의 토큰 합계는 위 계정 카드에서 확인하세요.', 'pool-records-hint');
-  panel.append(routingSummary, toolbar, intro, refreshStatus, form, status, list, recordsTitle, recordsHint, records); root.append(tabs, panel);
+  codexPanel.append(routingSummary, toolbar, intro, refreshStatus, form, status, list, recordsTitle, recordsHint, records);
+  panel.append(providers, codexPanel, claudePanel); root.append(tabs, panel);
   if (loginAccountId) {
+    provider = 'codex';
     tabs.hidden = true;
+    providers.hidden = true;
     intro.textContent = t('인증 탭에서 로그인한 뒤 이 화면으로 돌아오세요. 완료되면 계정 관리 화면으로 자동 이동합니다.');
-    const back = el('a', 'Dashboard로 돌아가기', 'pool-return'); back.href = dashboardUrl.href; panel.prepend(back);
+    const back = el('a', 'Dashboard로 돌아가기', 'pool-return'); back.href = dashboardUrl.href; codexPanel.prepend(back);
   }
   const textBindings = []; const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) if (walker.currentNode.nodeValue.trim()) textBindings.push([walker.currentNode, walker.currentNode.nodeValue]);
@@ -87,6 +98,7 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
   function translate() {
     if (language === getLanguage()) return; language = getLanguage();
     for (const [node, source] of textBindings) if (node.isConnected) node.nodeValue = t(source);
+    claudeView.translate();
     render();
   }
   async function api(body) {
@@ -96,21 +108,21 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
   }
   function schedule() {
     clearTimeout(timer);
-    if (visible && entered && !root.closest('[hidden]')) timer = setTimeout(() => void run(() => api(), true), data?.quotaRefresh?.running ? 1500
+    if (visible && entered && provider === 'codex' && !root.closest('[hidden]')) timer = setTimeout(() => void run(() => api(), true), data?.quotaRefresh?.running ? 1500
       : data?.accounts.some(a => a.state === 'login_pending') ? 2500 : 15000);
   }
   async function run(task, quiet = false) {
     if (busy) return;
-    busy = true; panel.setAttribute('aria-busy', 'true');
+    busy = true; codexPanel.setAttribute('aria-busy', 'true');
     if (!quiet) status.textContent = t('처리 중…');
-    for (const node of panel.querySelectorAll('button,input')) node.disabled = true;
+    for (const node of codexPanel.querySelectorAll('button,input')) node.disabled = true;
     try {
       data = await task(); loadFailed = false; status.textContent = '';
       const signature = JSON.stringify(data.accounts.map(account => [account.id, account.label, account.enabled, account.state, account.limitsAt]));
       if (signature !== usageSignature) { usageSignature = signature; onChange(); }
     }
     catch (error) { loadFailed = true; status.textContent = error.message; }
-    finally { busy = false; panel.setAttribute('aria-busy', 'false'); render(); schedule(); }
+    finally { busy = false; codexPanel.setAttribute('aria-busy', 'false'); render(); schedule(); }
   }
   function button(text, action, row, disabled = false) {
     const node = el('button', text); node.type = 'button'; node.disabled = disabled || data?.storage?.writable === false;
@@ -145,7 +157,7 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
     form.hidden = !canWrite || Boolean(loginAccountId);
     toolbar.hidden = (!admin && !loadFailed) || Boolean(loginAccountId);
     refreshStatus.hidden = !admin || Boolean(loginAccountId);
-    for (const node of panel.querySelectorAll('button,input')) node.disabled = !canWrite || busy;
+    for (const node of codexPanel.querySelectorAll('button,input')) node.disabled = !canWrite || busy;
     toggle.textContent = t(data?.enabled ? '분산 끄기' : '분산 켜기'); toggle.setAttribute('aria-pressed', String(Boolean(data?.enabled)));
     const job = data?.quotaRefresh;
     refresh.disabled = (!admin && !loadFailed) || busy || (canWrite && Boolean(job?.running));
@@ -299,6 +311,18 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
     }
   }
 
+  function syncProvider() {
+    const showClaude = provider === 'claude';
+    codexTab.setAttribute('aria-pressed', String(!showClaude));
+    claudeTab.setAttribute('aria-pressed', String(showClaude));
+    codexPanel.hidden = showClaude;
+    claudePanel.hidden = !showClaude;
+    claudeView.setVisible(entered && visible && showClaude);
+    if (visible && !showClaude) void run(() => api()); else clearTimeout(timer);
+  }
+  codexTab.onclick = () => { provider = 'codex'; syncProvider(); };
+  claudeTab.onclick = () => { provider = 'claude'; syncProvider(); };
+
   function select(value) {
     selectedView = typeof value === 'boolean' ? value ? 'accounts' : 'history' : value;
     visible = selectedView === 'accounts'; panel.hidden = !visible; root.parentElement.classList.toggle('pool-mode', selectedView !== 'history');
@@ -306,7 +330,7 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
     sessions.setAttribute('aria-pressed', String(selectedView === 'sessions'));
     accounts.setAttribute('aria-pressed', String(visible));
     onViewChange(selectedView);
-    if (visible) void run(() => api()); else clearTimeout(timer);
+    syncProvider();
   }
   history.onclick = () => { select(false); onChange(); }; accounts.onclick = () => select(true);
   sessions.onclick = () => select('sessions');
@@ -319,6 +343,7 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
   refresh.onclick = () => { refresh.textContent = t('갱신 중…'); void run(() => data?.storage?.writable === false || !data ? api() : api({ action: 'refresh_all' })); };
   retryStorage.onclick = () => void run(() => api({ action: 'retry_storage' }));
   toggle.onclick = () => void run(() => api({ action: 'configure', enabled: !data.enabled }));
-  select(Boolean(loginAccountId) || pageUrl.searchParams.get('accounts') === '1' ? 'accounts' : pageUrl.searchParams.get('sessions') === '1' ? 'sessions' : 'history');
-  return { translate, view: () => selectedView, enter: () => { if (entered) return; entered = true; if (visible) void run(() => api()); }, leave: () => { entered = false; clearTimeout(timer); clearTimeout(returnTimer); returnTimer = null; } };
+  select(Boolean(loginAccountId) || ['1', 'claude'].includes(pageUrl.searchParams.get('accounts')) ? 'accounts' : pageUrl.searchParams.get('sessions') === '1' ? 'sessions' : 'history');
+  return { translate, view: () => selectedView, enter: () => { if (entered) return; entered = true; syncProvider(); },
+    leave: () => { entered = false; claudeView.setVisible(false); clearTimeout(timer); clearTimeout(returnTimer); returnTimer = null; } };
 }

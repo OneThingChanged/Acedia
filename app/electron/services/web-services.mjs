@@ -1,7 +1,7 @@
 import { RemoteHosting } from './remote-hosting.mjs';
 import { assertTunnelConfigured, validGitHubOwner } from "../shared/tunnel-config.mjs";
 import { parseRemoteAddress, remotePath, remoteRequestPath } from '../shared/remote-address.mjs';
-import { LanAccess, createLanAccessKey, dashboardSameOrigin, isLanAccessKey, normalizeLanNetworks } from "./lan-access.mjs";
+import { LanAccess, createLanAccessKey, dashboardClient, dashboardSameOrigin, isLanAccessKey, normalizeLanNetworks } from "./lan-access.mjs";
 import { RemoteSubmissions } from "./remote-submissions.mjs";
 import { MAX_REMOTE_ZIP_BYTES, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentIsText, remoteAttachmentSizeError } from "../shared/remote-attachments.mjs";
 import { sendJson } from "./remote-http.mjs";
@@ -170,6 +170,7 @@ const REMOTE_PWA_ASSETS = new Map([
   ["/pwa/task-flow.css", { file: "task-flow.css", type: "text/css; charset=utf-8", cache: "no-cache" }],
   ["/pwa/session-model.js", { file: "session-model.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/account-pool.js", { file: "account-pool.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
+  ["/pwa/claude-accounts.js", { file: "claude-accounts.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/usage-sessions.js", { file: "usage-sessions.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/session-state.js", { file: "../shared/session-state.mjs", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/session-tree.js", { file: "session-tree.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
@@ -632,11 +633,12 @@ function remoteSessionName(value) {
   return name;
 }
 
-function remoteCreateSessionPayload(snapshot, body) {
+function remoteCreateSessionPayload(snapshot, body, { accountAdmin, claudeAccounts } = {}) {
   const catalog = remoteSessionCatalog(snapshot);
   const projectId = String(body?.projectId || "").trim();
   const aiToolId = String(body?.aiToolId || "").trim();
-  if (!catalog.projects.some((project) => String(project?.id || "") === projectId)) {
+  const project = catalog.projects.find(project => String(project?.id || "") === projectId);
+  if (!project) {
     const error = new Error("project not found");
     error.statusCode = 404;
     throw error;
@@ -659,6 +661,16 @@ function remoteCreateSessionPayload(snapshot, body) {
     error.statusCode = 400;
     throw error;
   }
+  const claudeAccountId = body?.claudeAccountId;
+  if (Object.hasOwn(body, "claudeAccountId")) {
+    if (!accountAdmin) throw Object.assign(new Error("Claude account selection requires owner access."), { statusCode: 403 });
+    if (aiToolId !== "claude" || project.sshHostId || typeof claudeAccountId !== "string" ||
+        !/^(?:default|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(claudeAccountId)) {
+      throw Object.assign(new Error("Invalid Claude account selection."), { statusCode: 400 });
+    }
+    if (!claudeAccounts) throw Object.assign(new Error("Claude account selection is unavailable."), { statusCode: 501 });
+    claudeAccounts.validateSelection(claudeAccountId);
+  }
   return {
     projectId,
     name: remoteSessionName(body?.name),
@@ -668,6 +680,7 @@ function remoteCreateSessionPayload(snapshot, body) {
     ...(!tool.supportsDangerous ? { dangerous: false }
       : typeof body?.dangerous === "boolean" ? { dangerous: body.dangerous } : {}),
     ...(codexPoolAccountId ? { codexPoolAccountId } : {}),
+    ...(claudeAccountId ? { claudeAccountId } : {}),
   };
 }
 
@@ -1057,6 +1070,8 @@ export class LocalDashboardService {
           return;
         }
         if (p) {
+          const accountAdmin = dashboardClient(request, this.port, false, []) === "local";
+          if (await p.remoteClaudeAccounts?.api(request, response, url, { readJson, allowed: () => this.isLocalOrigin(request), admin: accountAdmin })) return;
           if (await p.accountPoolApi?.(request, response, url, { readJson, allowed: () => this.isLocalOrigin(request), admin: true, local: true })) return;
           if (await this.hosting.api(request, response, url, { readJson, allowed: () => this.isLocalOrigin(request) })) return;
           if (await serveUsageProfileVisibility(request, response, url, p.usageProfileVisibility, () => this.isLocalOrigin(request))) return;
@@ -1170,7 +1185,7 @@ export class LocalDashboardService {
               return;
             }
             try {
-              const payload = remoteCreateSessionPayload(this.snapshot(), await readJson(request));
+              const payload = remoteCreateSessionPayload(this.snapshot(), await readJson(request), { accountAdmin, claudeAccounts: p.remoteClaudeAccounts });
               const result = await p.createSession?.(payload);
               if (!result) { sendJson(response, 501, { error: "session creation unavailable" }); return; }
               sendJson(response, 201, { ok: true, ...result });
@@ -1261,13 +1276,14 @@ export class LocalDashboardService {
 }
 
 export class RemoteDashboardService {
-  constructor({ baseDir, stateProvider, writePty, submitPty, inputStatus, requestAccess, fetchImpl = fetch, terminalSnapshot, subscribeTerminal, terminalSize, chatProvider, chatImages, chatDetails, modelDefaults, sessionNotes, tasks, closeSession, restartSession, cancelSession, createSession, renameSession, sessionModels, usageProvider, usageSessionProvider, usageProfileVisibility, browserProvider, accountPoolApi, sessionNotifications, answerQuestion, notificationAllowed, mobileApkPath = DEFAULT_REMOTE_MOBILE_APK_PATH, mobileApkVersion, pushService = null, deviceMonitorService = null, trashDocument = null }) {
+  constructor({ baseDir, stateProvider, writePty, submitPty, inputStatus, requestAccess, fetchImpl = fetch, terminalSnapshot, subscribeTerminal, terminalSize, chatProvider, chatImages, chatDetails, modelDefaults, sessionNotes, tasks, closeSession, restartSession, cancelSession, createSession, renameSession, sessionModels, usageProvider, usageSessionProvider, usageProfileVisibility, browserProvider, accountPoolApi, remoteClaudeAccounts, sessionNotifications, answerQuestion, notificationAllowed, mobileApkPath = DEFAULT_REMOTE_MOBILE_APK_PATH, mobileApkVersion, pushService = null, deviceMonitorService = null, trashDocument = null }) {
     Object.assign(this, { chatImages, chatDetails, modelDefaults, sessionNotes, tasks, closeSession });
     this.sessionNotifications = sessionNotifications;
     this.answerQuestion = answerQuestion;
     this.notificationAllowed = notificationAllowed ?? (() => true);
     this.sessionModels = sessionModels;
     this.accountPoolApi = accountPoolApi;
+    this.remoteClaudeAccounts = remoteClaudeAccounts;
     this.trashDocument = trashDocument;
     this.baseDir = baseDir;
     this.hosting = new RemoteHosting(baseDir);
@@ -1818,7 +1834,10 @@ export class RemoteDashboardService {
           } else sendJson(response, 401, { error: "unauthorized", pending: Boolean(login) });
           return;
         }
-        const usageAccess = { canManageAccounts: this.isDirectLocal(request) || Boolean(login && login.toLowerCase() === String(this.config.owner).toLowerCase()) };
+        const ownerLogin = Boolean(login && login.toLowerCase() === String(this.config.owner).toLowerCase());
+        const usageAccess = { canManageAccounts: this.isDirectLocal(request) || ownerLogin };
+        const accountAdmin = ownerLogin || dashboardClient(request, this.port, false, []) === "local";
+        if (await this.remoteClaudeAccounts?.api(request, response, url, { readJson, allowed: () => this.isSameOrigin(request), admin: accountAdmin })) return;
         if (await this.accountPoolApi?.(request, response, url, { readJson, allowed: () => this.isSameOrigin(request),
           local: this.isDirectLocal(request), admin: usageAccess.canManageAccounts })) return;
         if (await this.hosting.api(request, response, url, { readJson, allowed: () => this.isSameOrigin(request) })) return;
@@ -2076,6 +2095,7 @@ export class RemoteDashboardService {
             const payload = remoteCreateSessionPayload(
               { agents: this.agents, view: this.view },
               await readJson(request),
+              { accountAdmin, claudeAccounts: this.remoteClaudeAccounts },
             );
             const result = await this.createSession(payload);
             if (!result) { sendJson(response, 501, { error: "session creation unavailable" }); return; }
