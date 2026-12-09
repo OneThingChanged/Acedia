@@ -7,16 +7,17 @@ const input={questions:[
   {question:'기간 기본값은?',options:[{label:'7일'},{label:'30일'}]},
   {question:'백엔드도 변경할까요?',options:[{label:'ComfyUI만'},{label:'둘 다'}]},
 ]};
-function fixture(form=input){
+function fixture(form=input,{legacyReview=false,wrappedQuestion=false}={}){
   let index=0,selected=0,active=true,text='',review=false,wrongReview=false;
   const completed=[],checked=new Set(),writes=[];
   const raw=JSON.stringify(form);
   const frame=()=>{
     if(!active)return '❯ Type a message';
     const header=form.questions.map((_,i)=>`${i<index||i===index&&checked.size?'☒':'☐'} Q${i}`).join('  ');
-    if(review)return `${header}\nReview your answers\n${form.questions.map((q,i)=>'● '+q.question+'\n  → '+(wrongReview?'wrong':completed[i])).join('\n')}\nReady to submit your answers?\n❯ 1. Submit answers\n  2. Cancel`;
+    if(review)return `${header}\nReview your answers\n${form.questions.map((q,i)=>'● '+q.question+'\n  → '+(wrongReview?'wrong':completed[i])).join('\n')}\n${legacyReview?'Ready to submit your answers?\n':''}❯ 1. Submit answers\n  2. Cancel`;
     const q=form.questions[index];
-    return `${header}\n${q.question}\n${[...q.options.map(o=>o.label),text||'Type something.'].map((label,i)=>`${selected===i?'❯':' '} ${i+1}. ${q.multiSelect?'['+(checked.has(i)?'✔':' ')+'] ':''}${label}`).join('\n')}\nEnter to select · Tab/Arrow keys to navigate · Esc to cancel`;
+    const question=wrappedQuestion ? `│ ${q.question.slice(0,12)}\n│ ${q.question.slice(12)}` : q.question;
+    return `${header}\n${question}\n${[...q.options.map(o=>o.label),text||'Type something.'].map((label,i)=>`${selected===i?'❯':' '} ${i+1}. ${q.multiSelect?'['+(checked.has(i)?'✔':' ')+'] ':''}${label}`).join('\n')}\nEnter to select · Tab/Arrow keys to navigate · Esc to cancel`;
   };
   const entry={aiToolId:'claude',process:{write:data=>{
     writes.push(data);
@@ -49,9 +50,15 @@ describe('Claude native question answers',()=>{
     const f=fixture({questions:[{question:'파일 종류?',multiSelect:true,options:[{label:'Images'},{label:'ZIP'},{label:'Docs'}]}]});
     await f.service.answer('a',{...f.request,answers:[{id:'claude-0',optionIndex:null,optionIndices:[0,2],text:'기타'}]});
     expect(f.completed).toEqual(['Images, Docs, 기타']);expect(f.writes).toContain('\x1b[C');
-    const single=fixture({questions:[input.questions[0]]});
+    const single=fixture({questions:[input.questions[0]]},{wrappedQuestion:true});
     await single.service.answer('a',{...single.request,answers:[{id:'claude-0',optionIndex:0}]});
     expect(single.writes).toEqual(['\r']);
+  });
+  it('supports the previous review footer while verifying each selected answer',async()=>{
+    const f=fixture(input,{legacyReview:true});
+    const answers=input.questions.map((_,i)=>({id:`claude-${i}`,optionIndex:0}));
+    expect(await f.service.answer('a',{...f.request,answers})).toEqual({status:'sent'});
+    expect(f.completed).toEqual(input.questions.map(q=>q.options[0].label));
   });
   it('rejects stale calls, control characters, changed checkbox selections and mismatched review answers',async()=>{
     const f=fixture();f.change();

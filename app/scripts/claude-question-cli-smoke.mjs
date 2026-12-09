@@ -29,6 +29,12 @@ const cases=[
     answers:[{id:'claude-0',optionIndex:null,optionIndices:[0,2],text:'추가 항목'}],expected:['Images','Docs','추가 항목']},
   {name:'single',form:{questions:[{header:'Scope',question:'Choose a scope?',multiSelect:false,options:[{label:'One',description:'First'},{label:'Both',description:'Second'}]}]},
     answers:[{id:'claude-0',optionIndex:1}],expected:['Both']},
+  {name:'long-korean',form:{questions:[{header:'작업 범위',
+    question:"'Generate in Parts'(모델을 부위별로 나눠서 생성)를 앱에도 실제로 되게 만들까요? 지금은 버튼만 있고 준비 중이라 눌리지 않습니다. 기능을 활성화하려면 플러그인을 갱신하고 프로젝트에서 다시 테스트해야 합니다. 부위별 모드를 켜면 몇 가지 선택 항목은 함께 쓸 수 없어서 자동으로 꺼지고, 생성 결과를 확인하려면 검토 과정도 필요합니다.",
+    options:[{label:'네, 되게 만들어 주세요',description:'연결 코드 수정 후 다시 설치하고 새 환경에서 동작을 확인합니다.'},
+      {label:'만들되 검증은 나중에',description:'코드만 고치고 로컬 빌드까지만 확인합니다.'},
+      {label:'지금은 준비 중으로 두기',description:'화면만 유지하고 기능 구현은 나중에 진행합니다.'}],multiSelect:false}]},
+    answers:[{id:'claude-0',optionIndex:0}],expected:['네, 되게 만들어 주세요']},
 ];
 async function exercise(root){
   const binary=process.env.ACEDIA_CLAUDE_BINARY;
@@ -120,6 +126,7 @@ async function exercise(root){
     const current=()=>monitor.read({id:'fixture',tool:'claude',root:config,transcriptPath,sessionId});
     const responder=new QuestionResponder({entry:()=>entry,current,snapshot:()=>screen.viewportText()});
     for(phase=0;phase<cases.length;phase++){
+      if(cases[phase].name==='long-korean') { child.resize(76, 24); screen.resize(76, 24); }
       child.write(`Ask fixture questions ${phase}.`);await pause(300);child.write('\r');
       await until(()=>!!claudeQuestionFrame(screen.viewportText()),cases[phase].name+' form');
       const transcripts=(await fs.readdir(config,{recursive:true})).filter(file=>/[0-9a-f-]{36}\.jsonl$/i.test(file));
@@ -141,7 +148,7 @@ async function exercise(root){
     await fs.writeFile(path.join(directory,'screen.txt'),screen.viewportText());await fs.writeFile(path.join(directory,'raw.txt'),raw);
     if(debugTranscript)await fs.copyFile(debugTranscript,path.join(directory,'transcript.jsonl'));throw error;
   }finally{
-    if(handoff&&child&&!childExited&&deliveryComposerReady(launchEntry)){
+    if(child&&!childExited&&deliveryComposerReady(launchEntry)){
       await submitPtyMessage({ptyProcess:child,message:'/exit'}).catch(()=>{});
       for(let i=0;i<20&&!childExited;i++)await pause(100);
     }
