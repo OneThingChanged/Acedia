@@ -105,6 +105,8 @@ Newest first. A record's own `status` says whether that version was published.
 
 ### Standard EXE
 
+* [Acedia 1.8.2.57](release-1-8-2-57.md) - Remote의 Claude 질문 답변과 웹 멀티계정 관리.
+
 * [Acedia 1.8.2.55](release-1-8-2-55.md) - Android의 Remote 다운로드 인증 및 Claude 사용량 새로고침 수정.
 * [Acedia 1.8.2.53](release-1-8-2-53.md) - Active 목록에서 작업 중인 하위 세션이 있는 그룹을 상단에 표시.
 * [Acedia 1.8.2.52](release-1-8-2-52.md) - 로컬 HTML 링크 Ctrl+클릭과 미리보기의 폴더에서 보기.

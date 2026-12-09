@@ -1,5 +1,9 @@
 # OKF Update Log
 
+## 2026-12-09
+
+* **1.8.2.57 EXE release**. Published from product commit `090370b`. Remote can register Claude profiles, bind accounts to new sessions, and submit answers to wrapped questions and the current Claude review screen. Packaged checks and public update download verification passed. [Release record](release-1-8-2-57.md)
+
 ## 2026-12-08
 
 * **1.8.2.55 EXE and Android release**. Published from product commit `be5505d`. Android downloads retain login cookies on mounted Remote paths. Refreshing Claude usage clears inactive limits and the status bar selects a current quota for the same account. Windows and Android tests, packaged checks, and public download verification passed. [Release record](release-1-8-2-55.md)
