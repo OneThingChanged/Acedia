@@ -85,6 +85,7 @@ describe("Remote original document downloads", () => {
     const source = Buffer.from(`{"older":"${"x".repeat(27 * 1024 * 1024)}"}\r\n${recent}`);
     fs.writeFileSync(file, source);
     fs.writeFileSync(path.join(project, "docs", "small.jsonl"), recent);
+    fs.writeFileSync(path.join(project, "docs", "events.ndjson"), recent);
     const headers = login => ({ "cf-connecting-ip": "203.0.113.5", ...(login ? { cookie: `${service.cookieName()}=${service.sign(login)}` } : {}) });
     const read = (filename, login) => fetch(`${url}/api/docs/read?${new URLSearchParams({ projectId: "p1", path: filename })}`, { headers: headers(login) });
 
@@ -97,6 +98,9 @@ describe("Remote original document downloads", () => {
     expect((await read(file, null)).status).toBe(401);
     expect((await read(file, "guest")).status).toBe(403);
     expect((await read("docs/small.jsonl", "guest")).status).toBe(403);
+    expect((await read("docs/events.ndjson", "guest")).status).toBe(403);
+    expect((await download("docs/events.ndjson", { headers: headers("guest") })).status).toBe(403);
+    expect((await download("docs/events.ndjson", { headers: headers("owner") })).status).toBe(200);
     for (const [login, kind] of [["owner", "text"], ["guest", null]]) {
       const folder = await fetch(`${url}/api/files/folder?projectId=p1&path=docs`, { headers: headers(login) });
       expect(folder.status).toBe(200);
@@ -219,6 +223,24 @@ describe("Remote original document downloads", () => {
       expect(Buffer.from(await response.arrayBuffer())).toEqual(source);
       expect(response.headers.get("content-disposition")).toContain(`filename="source.${extension}"`);
     }
+  });
+
+  it.each(["remote", "local"])("opens and downloads CSV, log, and configuration files with their original bytes on %s", async channel => {
+    const { project, url, download } = await fixture(channel);
+    const source = Buffer.from("이름,값\r\n테스트,1\r\n");
+    const names = ["집계 결과.csv", "result.tsv", "build.log", "service.conf", "app.properties", "changes.patch"];
+    for (const name of names) {
+      fs.writeFileSync(path.join(project, "docs", name), source);
+      const preview = await fetch(`${url}/api/docs/read?${new URLSearchParams({ projectId: "p1", path: `docs/${name}` })}`);
+      expect(preview.status).toBe(200);
+      expect(await preview.json()).toMatchObject({ name, kind: "text", content: source.toString() });
+      const result = await download(`docs/${name}`);
+      expect(result.status).toBe(200);
+      expect(result.headers.get("content-disposition")).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`);
+      expect(Buffer.from(await result.arrayBuffer())).toEqual(source);
+    }
+    const folder = await fetch(`${url}/api/files/folder?projectId=p1&path=docs`).then(response => response.json());
+    for (const name of names) expect(folder.entries.find(file => file.name === name)?.kind).toBe("text");
   });
 
   it("downloads large and empty documents even when the preview size limit is exceeded", async () => {

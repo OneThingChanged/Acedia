@@ -7,11 +7,34 @@ const PASTED_TEXT_ATTACHMENT_BYTES = 4 * 1024;
 const imageTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"]);
 const zipTypes = new Set(["application/zip", "application/x-zip-compressed", "application/x-zip"]);
 const genericTextTypes = new Set(["", "application/octet-stream", "text/plain"]);
-const markdownTypes = new Set(["text/markdown", "text/x-markdown"]);
-const htmlTypes = new Set(["text/html", "application/xhtml+xml"]);
+const textFormats = [
+  [[".txt", ".log"], "text/plain"],
+  [[".md", ".markdown"], "text/markdown", "text/x-markdown"],
+  [[".html", ".htm"], "text/html", "application/xhtml+xml"],
+  [[".json", ".jsonc"], "application/json", "text/json", "application/jsonc"],
+  [[".jsonl", ".ndjson"], "application/x-ndjson", "application/ndjson", "application/jsonl", "application/json"],
+  [[".csv"], "text/csv", "application/csv", "application/vnd.ms-excel"],
+  [[".tsv"], "text/tab-separated-values", "text/tsv"],
+  [[".yaml", ".yml"], "application/yaml", "text/yaml", "application/x-yaml", "text/x-yaml"],
+  [[".toml"], "application/toml", "text/toml", "application/x-toml"],
+  [[".xml"], "application/xml", "text/xml"],
+  [[".ini", ".cfg", ".conf", ".properties"], "text/plain", "application/x-ini", "text/x-ini", "text/x-properties"],
+  [[".sql"], "application/sql", "text/x-sql"],
+  [[".diff", ".patch"], "text/x-diff", "text/x-patch"],
+];
+const textExtensions = new Map(textFormats.flatMap(([extensions, ...types]) => extensions.map(extension => [extension, types])));
+const textTypes = new Set(textFormats.map(([, type]) => type));
+
+export const REMOTE_ATTACHMENT_ACCEPT = [...imageTypes, ".zip", ...zipTypes,
+  ...textExtensions.keys(), ...textTypes].join(",");
+
+export function remoteTextAttachmentExtension(name) {
+  const extension = String(name || "").trim().match(/\.[a-z0-9]+$/i)?.[0].toLowerCase();
+  return textExtensions.has(extension) ? extension : "";
+}
 
 export function remoteAttachmentIsText(type) {
-  return type === "text/plain" || type === "text/markdown" || type === "text/html";
+  return textTypes.has(type);
 }
 
 export function shouldAttachPastedText(text, availableCharacters = Infinity) {
@@ -25,9 +48,8 @@ export function remoteAttachmentType(file) {
   // Browsers can report ZIPs with an empty or generic MIME type. The host
   // verifies the actual bytes before storing a file with this classification.
   if (zipTypes.has(type) || /\.zip$/i.test(name)) return "application/zip";
-  if (/\.txt$/i.test(name) && genericTextTypes.has(type)) return "text/plain";
-  if (/\.(?:md|markdown)$/i.test(name) && (genericTextTypes.has(type) || markdownTypes.has(type))) return "text/markdown";
-  if (/\.html?$/i.test(name) && (genericTextTypes.has(type) || htmlTypes.has(type))) return "text/html";
+  const text = textExtensions.get(remoteTextAttachmentExtension(name));
+  if (text) return genericTextTypes.has(type) || text.includes(type) ? text[0] : "";
   return imageTypes.has(type) ? type : "";
 }
 

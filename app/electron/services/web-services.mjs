@@ -3,7 +3,7 @@ import { assertTunnelConfigured, validGitHubOwner } from "../shared/tunnel-confi
 import { parseRemoteAddress, remotePath, remoteRequestPath } from '../shared/remote-address.mjs';
 import { LanAccess, createLanAccessKey, dashboardClient, dashboardSameOrigin, isLanAccessKey, normalizeLanNetworks } from "./lan-access.mjs";
 import { RemoteSubmissions } from "./remote-submissions.mjs";
-import { MAX_REMOTE_ZIP_BYTES, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentIsText, remoteAttachmentSizeError } from "../shared/remote-attachments.mjs";
+import { MAX_REMOTE_ZIP_BYTES, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentIsText, remoteAttachmentSizeError, remoteTextAttachmentExtension } from "../shared/remote-attachments.mjs";
 import { sendJson } from "./remote-http.mjs";
 import { serveRemoteWorkspaceApi, remoteSubmitOptions } from './remote-workspace-api.mjs';
 import { serveRemoteDocumentApi, RemoteDocumentError, sendRemoteHtmlPreview } from "./remote-documents.mjs";
@@ -131,9 +131,6 @@ function validRemoteText(buffer) {
 }
 
 const REMOTE_ATTACHMENT_TYPES = new Map([
-  ["text/plain", { extension: ".txt", signature: validRemoteText }],
-  ["text/markdown", { extension: ".md", signature: validRemoteText }],
-  ["text/html", { extension: ".html", signature: validRemoteText }],
   ["image/png", { extension: ".png", signature: (buffer) => buffer.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) }],
   ["image/jpeg", { extension: ".jpg", signature: (buffer) => buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff }],
   ["image/gif", { extension: ".gif", signature: (buffer) => ["GIF87a", "GIF89a"].includes(buffer.subarray(0, 6).toString("ascii")) }],
@@ -733,9 +730,11 @@ async function saveRemoteAttachment(request, baseDir) {
   const match = String(body.data || "").match(/^data:([^;,]*)(?:;charset=[^;,]+)?;base64,([a-z0-9+/]*={0,2})$/i);
   const mime = match ? remoteAttachmentType({ name, type: match[1] }) : "";
   const encoded = match?.[2] || "";
-  const attachmentType = REMOTE_ATTACHMENT_TYPES.get(mime);
+  const attachmentType = remoteAttachmentIsText(mime)
+    ? { extension: remoteTextAttachmentExtension(name), signature: validRemoteText }
+    : REMOTE_ATTACHMENT_TYPES.get(mime);
   if (!id || !attachmentType || declaredType !== mime || encoded.length % 4 !== 0) {
-    throw new RemoteDocumentError(415, "PNG, JPEG, GIF, WebP, BMP 이미지, TXT, MD, HTML 또는 ZIP 파일만 첨부할 수 있습니다.");
+    throw new RemoteDocumentError(415, "지원되는 이미지, 텍스트 문서 또는 ZIP 파일을 첨부해 주세요.");
   }
   const maxBytes = remoteAttachmentMaxBytes(mime);
   const sizeError = remoteAttachmentSizeError(mime);

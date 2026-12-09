@@ -347,7 +347,7 @@ the extracted modules have these responsibilities:
 | `remote-pwa/chat-render.js` | User/assistant turns, tool details and diffs |
 | `remote-pwa/chat-history.js` | Pure sequence deduplication, ordering and overlapping-page merging |
 | `remote-pwa/i18n.js`, `remote-pwa/translations.js` | App-language messages, trusted initial-shell bindings and locale-aware usage dates |
-| `shared/remote-attachments.mjs` (served as `/pwa/attachments.js`) | Shared image/TXT/MD/HTML/ZIP MIME classification, per-file limits, long-paste detection and quoted attachment-path messages |
+| `shared/remote-attachments.mjs` (served as `/pwa/attachments.js`) | Shared image, text document and ZIP format classification, file picker filters, size limits, long-paste detection and attachment paths |
 | `services/remote-documents.mjs` | Project-root checks, bounded document/image reads, original file downloads, HTML capabilities and one shared document API dispatcher |
 | `services/remote-http.mjs` | JSON headers, body length and response serialization |
 | `services/web-services.mjs` | Server lifecycle, authentication, session APIs, static asset allowlist and tunnel orchestration |

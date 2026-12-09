@@ -5,8 +5,8 @@ import { text } from "./dom.js";
 function escapeHtml(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
-const CHAT_FILE_PATH_RE = /(?:\/?[A-Za-z]:[\\/])?(?:\.{1,2}[\\/])?(?:[^\s"'<>|:*?()[\]{},;]+[\\/])*[^\s"'<>|:*?()[\]{},;]+\.(?:zip|pdf|docx?|dotx|xlsx?|xltx|pptx?|ppsx?|potx|odt|ods|odp|rtf|hwpx?|mp4|webm|md|markdown|html?|json[cl]?|png|jpe?g|gif|webp|bmp|svg|ico|txt|tsx?|jsx?|mjs|cjs|py|rs|go|cpp|hpp|cc|cs|c|h|java|kt|swift|css|scss|ya?ml|toml|xml|ini|sql|sh|ps1|bat|cmd|cmake)(?![a-z0-9]|\.[a-z0-9])(?::\d+(?::\d+)?)?/gi;
-const CODE_FILE = /\.(?:txt|ts|tsx|js|jsx|mjs|cjs|py|rs|go|c|h|cpp|hpp|cc|cs|java|kt|swift|css|scss|jsonc|yaml|yml|toml|xml|ini|sql|sh|ps1|bat|cmd|cmake)$/i;
+const CHAT_FILE_PATH_RE = /(?:\/?[A-Za-z]:[\\/])?(?:\.{1,2}[\\/])?(?:[^\s"'<>|:*?()[\]{},;]+[\\/])*[^\s"'<>|:*?()[\]{},;]+\.(?:zip|pdf|docx?|dotx|xlsx?|xltx|pptx?|ppsx?|potx|odt|ods|odp|rtf|hwpx?|mp4|webm|md|markdown|html?|json[cl]?|ndjson|png|jpe?g|gif|webp|bmp|svg|ico|txt|log|csv|tsv|tsx?|jsx?|mjs|cjs|py|rs|go|cpp|hpp|cc|cs|c|h|java|kt|swift|css|scss|ya?ml|toml|xml|ini|cfg|conf|properties|sql|diff|patch|sh|ps1|bat|cmd|cmake)(?![a-z0-9]|\.[a-z0-9])(?::\d+(?::\d+)?)?/gi;
+const CODE_FILE = /\.(?:txt|log|csv|tsv|ndjson|ts|tsx|js|jsx|mjs|cjs|py|rs|go|c|h|cpp|hpp|cc|cs|java|kt|swift|css|scss|jsonc|yaml|yml|toml|xml|ini|cfg|conf|properties|sql|diff|patch|sh|ps1|bat|cmd|cmake)$/i;
 
 function localHostingUrl(value) {
   try {

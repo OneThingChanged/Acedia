@@ -260,18 +260,20 @@ after selection so the conversation is visible.
 ### Composer attachments
 
 The shared composer accepts PNG, JPEG, GIF, WebP and BMP images up to **8 MiB**,
-plain text (`.txt`), Markdown (`.md`, `.markdown`) and HTML (`.html`, `.htm`)
-documents up to **8 MiB**, and ZIP archives up to **32 MiB**, with **four files**
+text documents up to **8 MiB**, and ZIP archives up to **32 MiB**, with **four files**
 per draft. Selection, file drop and browser-provided clipboard files use the same
 upload path. Pasted text of 4 KiB or more, or text that would not fit in the
 remaining input, is attached as `pasted-text.txt` instead of being inserted into
-the composer. Images show thumbnails; documents and archives show
-TXT/MD/HTML/ZIP badges and their original names.
+the composer. Images show thumbnails. Documents and archives show their original names.
+
+Supported text formats include TXT, Markdown, HTML, JSON, JSONC, JSONL, NDJSON,
+CSV, TSV, YAML, TOML, XML, INI, CFG, CONF, PROPERTIES, SQL, LOG, DIFF and PATCH.
 Empty, generic and common browser MIME aliases are normalized using supported
 extensions. Text documents must contain valid UTF-8 or BOM-marked UTF-16; empty
 documents are accepted and original bytes are preserved. The host verifies image
 and ZIP signatures, text encoding and size, then saves the original bytes under a
-generated filename in its private `remote-attachments` directory. Uploading HTML
+generated filename in its private `remote-attachments` directory. Text files keep
+their format extension in the path passed to the session. Uploading HTML
 does not execute it, and ZIPs are not extracted. Image paths retain the image
 section of the message; document and ZIP paths are sent in a separate file
 section to the selected session. Uploading keeps Send disabled. Failed

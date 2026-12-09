@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { remotePath } from '../shared/remote-address.mjs';
+import { remoteTextAttachmentExtension } from '../shared/remote-attachments.mjs';
 import fs from "node:fs";
 import { promises as fsPromises } from "node:fs";
 import path from "node:path";
@@ -39,7 +40,8 @@ const REMOTE_DOCUMENT_SKIPPED_DIRS = new Set([
   "target",
 ]);
 const MAX_REMOTE_DOCUMENT_FILES = 500;
-const REMOTE_TEXT_FILE = /\.(?:json|jsonc|txt|ts|tsx|js|jsx|mjs|cjs|py|rs|go|c|h|cpp|hpp|cc|cs|java|kt|swift|css|scss|yaml|yml|toml|xml|ini|sql|sh|ps1|bat|cmd|cmake)$/i;
+const REMOTE_CODE_FILE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|rs|go|c|h|cpp|hpp|cc|cs|java|kt|swift|css|scss|sh|ps1|bat|cmd|cmake)$/i;
+const REMOTE_JSON_LINES_EXTENSIONS = new Set(['.jsonl', '.ndjson']);
 const REMOTE_ARCHIVE_EXTENSIONS = new Set(['.zip']);
 // These files are transferred as attachments, never decoded as preview text.
 const REMOTE_DOWNLOAD_ONLY_EXTENSIONS = new Set([
@@ -318,9 +320,13 @@ async function resolveRemoteProjectFile(snapshot, projectId, requestedPath, agen
 }
 
 function isRemoteJsonLines(extension, ownerFileAccess) {
-  if (extension !== '.jsonl') return false;
+  if (!REMOTE_JSON_LINES_EXTENSIONS.has(extension)) return false;
   if (!ownerFileAccess) throw new RemoteDocumentError(403, 'JSONL 로그는 Remote 소유자만 열거나 다운로드할 수 있습니다.');
   return true;
+}
+
+function isRemoteTextFile(extension) {
+  return REMOTE_CODE_FILE.test(extension) || Boolean(remoteTextAttachmentExtension(extension));
 }
 
 async function readRemoteJsonLines(resolved) {
@@ -357,7 +363,7 @@ async function readRemoteDocument(snapshot, projectId, requestedPath, agentId, o
   );
   const extension = path.extname(resolved).toLowerCase();
   const jsonLines = isRemoteJsonLines(extension, ownerFileAccess);
-  const kind = REMOTE_DOCUMENT_EXTENSIONS.get(extension) || (jsonLines || REMOTE_TEXT_FILE.test(resolved) ? "text" : null);
+  const kind = REMOTE_DOCUMENT_EXTENSIONS.get(extension) || (jsonLines || isRemoteTextFile(extension) ? "text" : null);
   if (!kind || kind === "video") throw new RemoteDocumentError(415, "Markdown, HTML, JSON 또는 코드·텍스트 파일만 열 수 있습니다.");
   if (!jsonLines && stats.size > MAX_REMOTE_DOCUMENT_BYTES) {
     throw new RemoteDocumentError(413, "2MB보다 큰 문서는 Remote에서 열 수 없습니다.");
@@ -377,7 +383,7 @@ async function readRemoteDocument(snapshot, projectId, requestedPath, agentId, o
 async function sendRemoteDocumentDownload(request, response, ownerFileAccess, ...args) {
   const { resolved, stats } = await resolveRemoteProjectFile(...args);
   const extension = path.extname(resolved).toLowerCase();
-  if (!isRemoteJsonLines(extension, ownerFileAccess) && !REMOTE_DOCUMENT_EXTENSIONS.has(extension) && !REMOTE_IMAGE_EXTENSIONS.has(extension) && !REMOTE_TEXT_FILE.test(resolved) && !REMOTE_ARCHIVE_EXTENSIONS.has(extension) && !REMOTE_DOWNLOAD_ONLY_EXTENSIONS.has(extension)) {
+  if (!isRemoteJsonLines(extension, ownerFileAccess) && !REMOTE_DOCUMENT_EXTENSIONS.has(extension) && !REMOTE_IMAGE_EXTENSIONS.has(extension) && !isRemoteTextFile(extension) && !REMOTE_ARCHIVE_EXTENSIONS.has(extension) && !REMOTE_DOWNLOAD_ONLY_EXTENSIONS.has(extension)) {
     throw new RemoteDocumentError(415, "지원하지 않는 다운로드 형식입니다.");
   }
   const name = path.basename(resolved);
@@ -824,7 +830,7 @@ async function listRemoteFolder(state, projectId, requestedPath, agentId, ownerF
     if (entry.isSymbolicLink() || (!entry.isDirectory() && !entry.isFile()) || REMOTE_DOCUMENT_SKIPPED_DIRS.has(entry.name.toLowerCase())) continue;
     if (entries.length === MAX_REMOTE_DOCUMENT_FILES) { truncated = true; break; }
     const extension = path.extname(entry.name).toLowerCase();
-    const isText = REMOTE_TEXT_FILE.test(entry.name) || (ownerFileAccess && extension === '.jsonl');
+    const isText = REMOTE_JSON_LINES_EXTENSIONS.has(extension) ? ownerFileAccess : isRemoteTextFile(extension);
     const kind = entry.isDirectory() ? 'folder' : REMOTE_DOCUMENT_EXTENSIONS.get(extension) || (REMOTE_IMAGE_EXTENSIONS.has(extension) ? 'image' : isText ? 'text' : REMOTE_ARCHIVE_EXTENSIONS.has(extension) ? 'archive' : REMOTE_DOWNLOAD_ONLY_EXTENSIONS.has(extension) ? 'download' : null);
     entries.push({ name: entry.name, path: path.join(resolved, entry.name), kind });
   }

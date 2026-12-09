@@ -113,7 +113,7 @@ describe("Remote chat file links", () => {
   });
 
   it('opens complete code extensions and file URLs without truncating a path', () => {
-    for (const extension of ['ts', 'tsx', 'cpp', 'hpp', 'css', 'cmake', 'jsonc', 'yaml']) {
+    for (const extension of ['ts', 'tsx', 'cpp', 'hpp', 'css', 'cmake', 'jsonc', 'yaml', 'ndjson', 'csv', 'tsv', 'log', 'conf', 'properties', 'patch']) {
       const file = `G:/Project/source/main.${extension}`;
       expect(links.inlineMd(`${file}:42`, agent)).toContain(`data-chat-file-path="${file}"`);
       expect(links.chatFileKind(file)).toBe('text');

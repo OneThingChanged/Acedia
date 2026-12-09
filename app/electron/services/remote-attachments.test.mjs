@@ -80,6 +80,32 @@ it.each(["Remote", "Dashboard"])("%s uploads TXT, MD, HTML and a 9 MiB ZIP and d
   for (const item of uploaded) expect(message).toContain(`"${item.path}"`);
 }, 30000);
 
+it.each(["Remote", "Dashboard"])("%s delivers JSON and text data files without changing their bytes or file extensions", async kind => {
+  const f = await fixture(kind);
+  const uploaded = [];
+  for (const [name, bytes, type, dataType] of [
+    ["환경 설정.JSON", Buffer.from('\ufeff{"이름":"검증"}\r\n'), "application/json", "application/octet-stream"],
+    ["작업 내역.jsonl", Buffer.from('{"작업":"완료"}\r\n'), "", "application/json"],
+    ["집계 결과.csv", Buffer.from("이름,개수\r\n값,3\r\n"), "application/vnd.ms-excel", "text/csv"],
+    ["서버 설정.yaml", Buffer.from("\ufeffmode: 테스트\r\n", "utf16le"), "text/x-yaml", "application/yaml"],
+  ]) {
+    const response = await f.upload(name, bytes, type, dataType);
+    expect(response.status).toBe(201);
+    const item = await response.json();
+    expect(item.name).toBe(name);
+    expect(path.extname(item.path)).toBe(path.extname(name).toLowerCase());
+    expect(fs.readFileSync(item.path)).toEqual(bytes);
+    uploaded.push(item);
+  }
+  const message = remoteAttachmentMessage("", uploaded);
+  expect(message).toBe(`첨부 파일:\n${uploaded.map(item => `"${item.path}"`).join("\n")}`);
+  const request = { id: "fixture", requestId: `${Date.now()}-0123456789abcdef`, message };
+  expect((await f.post("/api/session/submit", request)).status).toBe(200);
+  expect(f.submissions).toEqual([{ id: "fixture", message }]);
+  expect((await f.upload("invalid.json", Buffer.from([0xff, 0x80]), "application/json")).status).toBe(415);
+  expect((await f.upload("spoof.json", Buffer.from("example"), "application/json", "text/html")).status).toBe(415);
+});
+
 it.each(["Remote", "Dashboard"])("%s preserves BOM/empty documents and rejects invalid text, oversize files and unauthorized uploads", async kind => {
   const f = await fixture(kind);
   for (const bytes of [Buffer.alloc(0), Buffer.from("\ufeff# UTF-8 한글"), Buffer.from("\ufeff# UTF-16 한글", "utf16le")]) {

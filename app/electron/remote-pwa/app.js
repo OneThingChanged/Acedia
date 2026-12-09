@@ -26,7 +26,7 @@ import { CHAT_TURNS_PER_PAGE, CHAT_CACHED_TURNS, CHAT_CACHED_SESSIONS, selectCha
 import { parseChatPrompt, promptSignature, questionDetails as parseQuestionDetails } from "./chat-prompt.js";
 import { questionForm } from './question-form.js';
 import { isSleepingSession, matchesSessionFilter, normalizeSessionFilter, sessionFilterCounts, resolveSessionWorkStatus, childSessionVisibilityState } from "./session-state.js";
-import { MAX_REMOTE_ATTACHMENTS as MAX_ATTACHMENTS, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentMessage, remoteAttachmentIsText, remoteAttachmentSizeError, shouldAttachPastedText } from "./attachments.js";
+import { MAX_REMOTE_ATTACHMENTS as MAX_ATTACHMENTS, REMOTE_ATTACHMENT_ACCEPT, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentMessage, remoteAttachmentIsText, remoteAttachmentSizeError, remoteTextAttachmentExtension, shouldAttachPastedText } from "./attachments.js";
 
 bindShellTranslations(document);
 
@@ -3781,7 +3781,7 @@ function updateComposerSendState() {
       ? initializingTerminal
         ? t("세션 초기화가 끝나면 첨부할 수 있습니다")
         : t("비활성 세션은 채팅 모드에서 활성화할 수 있습니다")
-    : t("이미지, TXT, MD, HTML 또는 ZIP 첨부 · 클립보드 붙여넣기 · 드래그 앤 드롭 지원");
+    : t("이미지, 텍스트 문서 또는 ZIP 첨부 · 클립보드 붙여넣기 · 드래그 앤 드롭 지원");
 }
 
 function resizeComposerInput() {
@@ -3812,8 +3812,10 @@ function renderComposerAttachments() {
   ui.composerAttachments.hidden = attachments.length === 0;
   attachments.forEach((attachment) => {
     const item = make("div", `composer-attachment${attachment.error ? " error" : ""}`);
+    const extension = remoteTextAttachmentExtension(attachment.name).slice(1);
+    const badge = extension && extension.length <= 5 ? extension : ATTACHMENT_EXTENSIONS.get(attachment.type) || "file";
     const icon = attachment.type.startsWith("image/") ? document.createElement("img")
-      : make("span", "composer-attachment-file", (ATTACHMENT_EXTENSIONS.get(attachment.type) || "file").toUpperCase());
+      : make("span", "composer-attachment-file", badge.toUpperCase());
     if (attachment.preview) { icon.src = attachment.preview; icon.alt = ""; }
     else if (icon.tagName === "IMG") icon.hidden = true;
     else icon.setAttribute("aria-hidden", "true");
@@ -3926,7 +3928,7 @@ function addAttachments(files, { source = "picker" } = {}) {
     }
     const type = remoteAttachmentType(file);
     if (!type) {
-      showToast(t("{0}: 이미지, TXT, MD, HTML 또는 ZIP 파일만 첨부할 수 있습니다.", [file.name]));
+      showToast(t("{0}: 지원되는 이미지, 텍스트 문서 또는 ZIP 파일을 첨부해 주세요.", [file.name]));
       continue;
     }
     if ((!file.size && !remoteAttachmentIsText(type)) || file.size > remoteAttachmentMaxBytes(type)) {
@@ -3941,7 +3943,7 @@ function addAttachments(files, { source = "picker" } = {}) {
       path: "",
       uploading: true,
       error: "",
-      retryFile: type === "text/plain" || source === "annotation" ? file : null,
+      retryFile: remoteAttachmentIsText(type) || source === "annotation" ? file : null,
     };
     draft.push(attachment);
     added += 1;
@@ -6468,6 +6470,7 @@ ui.browserViewport?.addEventListener("wheel", (event) => {
   });
 }, { passive: false });
 ui.composerForm.addEventListener("submit", (event) => { event.preventDefault(); void sendSelectedMessage(); });
+ui.attachmentInput.accept = REMOTE_ATTACHMENT_ACCEPT;
 ui.attachmentButton.addEventListener("click", () => ui.attachmentInput.click());
 ui.attachmentInput.addEventListener("change", () => {
   addAttachments([...ui.attachmentInput.files]);
