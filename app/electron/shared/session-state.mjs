@@ -25,11 +25,16 @@ export function matchesSessionFilter(agent, value) {
     : !sleeping && ['running', 'starting', 'recovering'].includes(runtimeStatus(agent));
 }
 
-export function sessionFilterCounts(agents) {
+export function matchesSessionWorkFilter(agent, value) {
+  const filter = normalizeSessionFilter(value);
+  return matchesSessionFilter(agent, filter) && (filter !== 'active' || childSessionVisibilityState(agent) === null);
+}
+
+export function sessionFilterCounts(agents, matches = matchesSessionFilter) {
   const counts = { all: agents.length, active: 0, sleeping: 0 };
   for (const agent of agents) {
-    if (matchesSessionFilter(agent, 'sleeping')) counts.sleeping++;
-    else if (matchesSessionFilter(agent, 'active')) counts.active++;
+    if (matches(agent, 'sleeping')) counts.sleeping++;
+    else if (matches(agent, 'active')) counts.active++;
   }
   return counts;
 }

@@ -6,7 +6,7 @@ import { RemoteSubmissions } from "./remote-submissions.mjs";
 import { MAX_REMOTE_ZIP_BYTES, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentIsText, remoteAttachmentSizeError, remoteTextAttachmentExtension } from "../shared/remote-attachments.mjs";
 import { sendJson } from "./remote-http.mjs";
 import { serveRemoteWorkspaceApi, remoteSubmitOptions } from './remote-workspace-api.mjs';
-import { serveRemoteDocumentApi, RemoteDocumentError, sendRemoteHtmlPreview } from "./remote-documents.mjs";
+import { serveRemoteDocumentApi, RemoteDocumentError, RemoteVideoResults, sendRemoteHtmlPreview } from "./remote-documents.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { promises as fsPromises } from "node:fs";
@@ -840,6 +840,7 @@ export class LocalDashboardService {
     this.server = null;
     this.port = null;
     this.htmlPreviews = new Map();
+    this.videoResults = new RemoteVideoResults();
     this.usageRefreshAt = 0;
     this.allowLan = allowLan;
     this.lanAccess = lanAccess;
@@ -1217,7 +1218,9 @@ export class LocalDashboardService {
           try { options = chatPageOptions(url); }
           catch (error) { sendJson(response, 400, { error: error.message, blocks: [] }); return; }
             try {
-              sendJson(response, 200, (await p.chatProvider?.(id, options)) ?? { blocks: [], missing: true });
+              const result = (await p.chatProvider?.(id, options)) ?? { blocks: [], missing: true };
+              this.videoResults.remember(this.snapshot(), id, result);
+              sendJson(response, 200, result);
             } catch (error) {
               sendJson(response, 500, { error: error.message, blocks: [] });
             }
@@ -1228,7 +1231,7 @@ export class LocalDashboardService {
             return;
           }
           if (await serveRemoteDocumentApi(request, response, url, {
-            snapshot: () => this.snapshot(), previews: this.htmlPreviews,
+            snapshot: () => this.snapshot(), previews: this.htmlPreviews, videoResults: this.videoResults,
             ownerFileAccess: this.lanAccess.classify(request, this.port, this.lanActive, this.config.lanAllowedNetworks || []) === 'local',
             mutationAllowed: () => this.isLocalOrigin(request), trashDocument: this.trashDocument,
           })) return;
@@ -1265,6 +1268,7 @@ export class LocalDashboardService {
     this.lanActive = false;
     this.lanAccess.reset();
     this.htmlPreviews.clear();
+    this.videoResults.clear();
     this.hosting.tickets.clear();
     if (server) {
       server.closeAllConnections?.();
@@ -1319,6 +1323,7 @@ export class RemoteDashboardService {
     this.states = new Map();
     this.mobileAuthTickets = new Map();
     this.htmlPreviews = new Map();
+    this.videoResults = new RemoteVideoResults();
     this.secret = crypto.randomBytes(32);
     this.config = { client_id: "", owner: "", tunnel_token: "", public_hostname: "", server_port: 18800, client_secret: "", auto_start: false, auto_start_tunnel: false };
     this.access = { pending: [], approved: [] };
@@ -2135,6 +2140,7 @@ export class RemoteDashboardService {
           catch (error) { sendJson(response, 400, { error: error.message, blocks: [] }); return; }
           try {
             const result = (await this.chatProvider?.(id, options)) ?? { blocks: [], missing: true };
+            this.videoResults.remember({ agents: this.agents, view: this.view }, id, result);
             sendJson(response, 200, result);
           } catch (error) {
             sendJson(response, 500, { error: error.message, blocks: [] });
@@ -2142,7 +2148,7 @@ export class RemoteDashboardService {
           return;
         }
         if (await serveRemoteDocumentApi(request, response, url, {
-          snapshot: () => ({ agents: this.agents, view: this.view }), previews: this.htmlPreviews,
+          snapshot: () => ({ agents: this.agents, view: this.view }), previews: this.htmlPreviews, videoResults: this.videoResults,
           ownerFileAccess: usageAccess.canManageAccounts,
           mutationAllowed: () => this.isSameOrigin(request), trashDocument: this.trashDocument,
         })) return;
@@ -2162,6 +2168,7 @@ export class RemoteDashboardService {
     if (this.startPromise) await this.startPromise.catch(() => {});
     const server = this.server; this.server = null; this.port = null;
     this.htmlPreviews.clear();
+    this.videoResults.clear();
     this.hosting.tickets.clear();
     this.deviceMonitorService.close();
     if (server) {

@@ -25,7 +25,7 @@ import { mergeChatPages, rawChatKey } from "./chat-history.js";
 import { CHAT_TURNS_PER_PAGE, CHAT_CACHED_TURNS, CHAT_CACHED_SESSIONS, selectChatTurns, touchChatCache } from './chat-pagination.js';
 import { parseChatPrompt, promptSignature, questionDetails as parseQuestionDetails } from "./chat-prompt.js";
 import { questionForm } from './question-form.js';
-import { isSleepingSession, matchesSessionFilter, normalizeSessionFilter, sessionFilterCounts, resolveSessionWorkStatus, childSessionVisibilityState } from "./session-state.js";
+import { isSleepingSession, matchesSessionWorkFilter, normalizeSessionFilter, sessionFilterCounts, resolveSessionWorkStatus, childSessionVisibilityState } from "./session-state.js";
 import { MAX_REMOTE_ATTACHMENTS as MAX_ATTACHMENTS, REMOTE_ATTACHMENT_ACCEPT, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentMessage, remoteAttachmentIsText, remoteAttachmentSizeError, remoteTextAttachmentExtension, remoteImageTag, replaceRemoteImageTags, shouldAttachPastedText } from "./attachments.js";
 
 bindShellTranslations(document);
@@ -797,7 +797,7 @@ function renderSessionFamilyTrail(agent) {
 function visibleAgents(catalog = navigationAgents()) {
   const query = ui.searchInput.value.trim().toLowerCase();
   return catalog.filter((agent) => {
-    return (!!query || matchesSessionFilter(agent, activeFilter)) && matchesQuery(agent, query);
+    return (!!query || matchesSessionWorkFilter(agent, activeFilter)) && matchesQuery(agent, query);
   });
 }
 
@@ -919,7 +919,7 @@ function renderNavigation() {
   sessionModelEditor.update();
   syncChildSessionVisibility();
   const catalog = navigationAgents();
-  const counts = sessionFilterCounts(catalog);
+  const counts = sessionFilterCounts(catalog, matchesSessionWorkFilter);
   for (const button of ui.filters.querySelectorAll("[data-filter]")) {
     const filter = button.dataset.filter;
     button.querySelector(".session-filter-count").textContent = String(counts[filter]);
@@ -1055,7 +1055,8 @@ function renderNavigation() {
     subtitle.title = parent ? `${t('상위 세션')}: ${parent.name || parent.id}\n${preview}` : preview;
     const statusLabel = row.querySelector('.session-status');
     statusLabel.hidden = status !== 'background' && (completedUnread.has(agent.id) || status === 'done');
-    statusLabel.textContent = statusLabel.hidden ? '' : status === 'background' && agent.hook?.background_count
+    const contextualIdle = activeFilter === 'active' && !query && status === 'idle' && !childSessionVisibility.idle && families.children.has(agent.id);
+    statusLabel.textContent = statusLabel.hidden ? '' : contextualIdle ? t('상위 세션') : status === 'background' && agent.hook?.background_count
       ? t('백그라운드 {0}개 대기', [agent.hook.background_count]) : STATUS[status].label;
     statusLabel.title = statusLabel.textContent;
   }
@@ -1076,7 +1077,7 @@ function renderMonitor() {
   const statuses = activeFilter === "all"
     ? STATUS_ORDER
     : activeFilter === "active"
-      ? STATUS_ORDER.filter((status) => !["offline", "sleeping"].includes(status))
+      ? STATUS_ORDER.filter((status) => !["idle", "offline", "sleeping"].includes(status))
       : [activeFilter];
   const filterLabel = FILTER_LABELS[activeFilter] || STATUS[activeFilter].label;
   ui.monitorTitle.textContent = filterLabel;
@@ -1087,7 +1088,7 @@ function renderMonitor() {
   const fragment = document.createDocumentFragment();
   for (const status of statuses) {
     const agents = sortedAgents().filter((agent) => displayStatusOf(agent) === status
-      && matchesSessionFilter(agent, activeFilter) && matchesQuery(agent, query));
+      && matchesSessionWorkFilter(agent, activeFilter) && matchesQuery(agent, query));
     const lane = make("section", "status-lane");
     lane.dataset.status = status;
     const head = make("div", "lane-head");

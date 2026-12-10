@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { expect, it, vi } from 'vitest';
 import { buildSessionFamilies, normalizeChildSessionVisibility } from './session-tree.js';
-import { matchesSessionFilter, sessionFilterCounts, childSessionVisibilityState } from '../shared/session-state.mjs';
+import { matchesSessionWorkFilter, sessionFilterCounts, childSessionVisibilityState } from '../shared/session-state.mjs';
 import { remoteAgentStatus, remoteAgentView } from '../../src/lib/remoteSessionProjection.ts';
 
 const source = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
@@ -54,18 +54,18 @@ function fixture(visibility = { idle: false, stopped: false, sleeping: false }) 
   }
   ui.searchInput = { value: '' };
   const stored = new Map(), storage = { getItem: key => stored.get(key) ?? null, setItem: vi.fn((key, value) => stored.set(key, value)) };
-  const context = vm.createContext({ ui, make, buildSessionFamilies, normalizeChildSessionVisibility, childSessionVisibilityState, sessionFilterCounts, text: value => String(value || ''),
+  const context = vm.createContext({ ui, make, buildSessionFamilies, normalizeChildSessionVisibility, childSessionVisibilityState, sessionFilterCounts, matchesSessionWorkFilter, text: value => String(value || ''),
     childSessionVisibility: normalizeChildSessionVisibility(visibility), CHILD_SESSION_VISIBILITY_KEY: 'multiagent.remote.childSessionVisibility.v1',
     t: (value, values = []) => value.replace(/\{(\d+)\}/g, (_, index) => String(values[index])), getLanguage: () => 'ko',
     sessionModelEditor: { update() {} }, navigationAgents: catalog,
-    visibleAgents: all => all.filter(a => ui.searchInput.value ? a.name.includes(ui.searchInput.value) : matchesSessionFilter(a, context.activeFilter)),
+    visibleAgents: all => all.filter(a => ui.searchInput.value ? a.name.includes(ui.searchInput.value) : matchesSessionWorkFilter(a, context.activeFilter)),
     screenGroups: () => [], agentMap: () => new Map(catalog().map(a => [a.id, a])), projectName: () => 'RnDHub',
     remoteState: { view: { projects: [{ id: 'p', name: 'RnDHub' }] } }, activeFilter: 'active', selection: { type: 'session', id: 'worker' },
     sessionFamilyRevealKey: '', sessionFamilyTrailKey: '', sessionNavigationStructureKey: '', projectFolds: new Set(), sessionFamilyFolds: new Set(),
     rememberSessionFamilyFolds: vi.fn(), completedUnread: new Set(), selectSession: vi.fn(), closeRemoteSession: vi.fn(),
     providerLogo: () => make('svg'), outputPreview: () => 'terminal output',
-    displayStatusOf: a => a.deferredStart ? 'sleeping' : a.runtimeStatus === 'running' ? 'working' : 'offline',
-    STATUS: { sleeping: { label: 'Sleeping' }, working: { label: 'Working' }, offline: { label: 'Offline' } },
+    displayStatusOf: a => a.deferredStart ? 'sleeping' : a.runtimeStatus === 'running' ? a.status : 'offline',
+    STATUS: { sleeping: { label: 'Sleeping' }, working: { label: 'Working' }, idle: { label: 'Idle' }, offline: { label: 'Offline' } },
     document: { createDocumentFragment: () => make('fragment') }, localStorage: storage,
   });
   vm.runInContext(['loadChildSessionVisibility', 'isChildSessionVisible', 'syncChildSessionVisibility', 'bindChildSessionVisibility', 'sessionFamilyAncestors', 'renderSessionFamilyTrail', 'renderNavigation'].map(implementation).join('\n'), context);
@@ -106,6 +106,18 @@ it('finds hidden children in search and reapplies saved visibility when search c
   Object.assign(all[3], { deferredStart: false, resumeEligible: true, runtimeStatus: 'running', status: 'working' });
   context.renderNavigation(); expect(ids()).toContain('sibling');
   all[3].status = 'idle'; context.renderNavigation(); expect(ids()).not.toContain('sibling');
+});
+
+it('hides idle roots in Active and labels an idle parent retained by a working child', () => {
+  const { all, ui, context } = fixture();
+  all[0].runtimeStatus = 'running';
+  all.push({ id: 'idle-root', name: 'Idle root', projectId: 'p', aiToolId: 'codex', status: 'idle', runtimeStatus: 'running' });
+  context.renderNavigation();
+  const rows = () => ui.sessionList.querySelectorAll('.session-row');
+  expect(rows().map(row => row.dataset.agentId)).toEqual(['manager', 'middle', 'worker']);
+  expect(rows()[0].querySelector('.session-status').textContent).toBe('상위 세션');
+  context.activeFilter = 'all'; context.renderNavigation();
+  expect(rows().some(row => row.dataset.agentId === 'idle-root')).toBe(true);
 });
 
 it('applies child preferences in All/Sleeping and recovers from invalid or inaccessible local storage', () => {

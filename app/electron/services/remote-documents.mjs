@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { sendJson } from "./remote-http.mjs";
+import { conversationFileAssociations } from "./chat-files.mjs";
 
 const REMOTE_DOCUMENT_EXTENSIONS = new Map([
   [".mp4", "video"],
@@ -380,8 +381,7 @@ async function readRemoteDocument(snapshot, projectId, requestedPath, agentId, o
   };
 }
 
-async function sendRemoteDocumentDownload(request, response, ownerFileAccess, ...args) {
-  const { resolved, stats } = await resolveRemoteProjectFile(...args);
+async function sendRemoteDocumentDownload(request, response, ownerFileAccess, { resolved, stats }) {
   const extension = path.extname(resolved).toLowerCase();
   if (!isRemoteJsonLines(extension, ownerFileAccess) && !REMOTE_DOCUMENT_EXTENSIONS.has(extension) && !REMOTE_IMAGE_EXTENSIONS.has(extension) && !isRemoteTextFile(extension) && !REMOTE_ARCHIVE_EXTENSIONS.has(extension) && !REMOTE_DOWNLOAD_ONLY_EXTENSIONS.has(extension)) {
     throw new RemoteDocumentError(415, "지원하지 않는 다운로드 형식입니다.");
@@ -792,6 +792,60 @@ function sendRemoteDocumentError(response, error) {
 
 const DOCUMENT_ROUTES = new Set(["/api/docs", "/api/docs/read", "/api/docs/download", "/api/docs/preview", "/api/docs/path", "/api/docs/file", "/api/files/folder", "/api/files/image", "/api/files/asset", "/api/files/video"]);
 
+function videoResultSession(state, id) {
+  const agent = documentAgents(state).find(agent => agent.id === id);
+  if (!agent || agent.sshHostId || !path.isAbsolute(agent.folder || "")) return null;
+  const project = documentProjects(state).find(project => project.id === agent.projectId);
+  return project && !project.sshHostId ? agent : null;
+}
+
+function videoResultKey(file) {
+  const resolved = path.resolve(file);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+export class RemoteVideoResults {
+  sessions = new Map();
+
+  remember(state, id, chat) {
+    const response = (chat.blocks || []).filter(block => block.role === 'assistant' && block.kind === 'text' && /\.(?:mp4|webm)\b/i.test(block.text));
+    if (!response.length) return;
+    const agent = videoResultSession(state, id);
+    if (!agent) return;
+    // A live transcript tail can arrive before the store assigns block sequences.
+    const messages = response.map((block, sequence) => ({ ...block, sequence }));
+    const files = conversationFileAssociations(messages, { projectPath: agent.folder })
+      .map(file => file.path).filter(file => videoType(file) && isInsideDocumentRoot(agent.folder, file));
+    if (!files.length) return;
+    const existing = this.sessions.get(id);
+    const paths = existing?.folder === agent.folder && existing.projectId === agent.projectId ? existing.paths : new Set();
+    for (const file of files) paths.add(videoResultKey(file));
+    while (paths.size > 128) paths.delete(paths.values().next().value);
+    this.sessions.delete(id);
+    this.sessions.set(id, { folder: agent.folder, projectId: agent.projectId, paths });
+    if (this.sessions.size > 256) this.sessions.delete(this.sessions.keys().next().value);
+  }
+
+  async resolve(state, projectId, requestedPath, agentId) {
+    const file = normalizeRemoteRequestedPath(requestedPath);
+    if (!path.isAbsolute(file) || !videoType(file)) return null;
+    const known = this.sessions.get(agentId);
+    if (!known || known.projectId !== projectId || !known.paths.has(videoResultKey(file))) return null;
+    const agent = videoResultSession(state, agentId);
+    if (!agent || agent.projectId !== projectId || agent.folder !== known.folder) return null;
+    try {
+      const [root, resolved] = await Promise.all([fsPromises.realpath(agent.folder), fsPromises.realpath(file)]);
+      if (!isInsideDocumentRoot(root, resolved) || !videoType(resolved)) return null;
+      const stats = await fsPromises.stat(resolved);
+      return stats.isFile() ? { resolved, stats } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  clear() { this.sessions.clear(); }
+}
+
 function ownerFileSnapshot(state, projectId, requestedPath, ownerFileAccess) {
   const raw = normalizeRemoteRequestedPath(requestedPath);
   if (!ownerFileAccess || !(path.isAbsolute(raw) || path.win32.isAbsolute(raw))) return state;
@@ -839,7 +893,7 @@ async function listRemoteFolder(state, projectId, requestedPath, agentId, ownerF
 }
 
 // Caller owns authentication. Capability URLs retain their separate token gate.
-export async function serveRemoteDocumentApi(request, response, url, { snapshot, previews, mutationAllowed, trashDocument, ownerFileAccess = false }) {
+export async function serveRemoteDocumentApi(request, response, url, { snapshot, previews, videoResults, mutationAllowed, trashDocument, ownerFileAccess = false }) {
   if (!DOCUMENT_ROUTES.has(url.pathname) ||
       (url.pathname === "/api/docs/file" && request.method !== "DELETE") ||
       (request.method !== "GET" && !(request.method === "HEAD" && ["/api/files/video", "/api/docs/download"].includes(url.pathname)) &&
@@ -857,6 +911,16 @@ export async function serveRemoteDocumentApi(request, response, url, { snapshot,
     const state = ['/api/docs', '/api/docs/path'].includes(url.pathname) ? originalState
       : ownerFileSnapshot(originalState, url.searchParams.get('projectId'), url.searchParams.get('path'), ownerFileAccess);
     const args = [state, url.searchParams.get("projectId"), url.searchParams.get("path"), url.searchParams.get("agentId")];
+    const resolveMedia = async () => {
+      try { return await resolveRemoteProjectFile(...args); }
+      catch (error) {
+        if (error.status === 403) {
+          const result = await videoResults?.resolve(originalState, ...args.slice(1));
+          if (result) return result;
+        }
+        throw error;
+      }
+    };
     switch (url.pathname) {
       case "/api/docs": sendJson(response, 200, await listRemoteDocuments(state, args[1])); break;
       case "/api/files/folder": sendJson(response, 200, await listRemoteFolder(...args, ownerFileAccess), { "cache-control": "no-store" }); break;
@@ -866,7 +930,7 @@ export async function serveRemoteDocumentApi(request, response, url, { snapshot,
         break;
       }
       case "/api/docs/read": sendJson(response, 200, await readRemoteDocument(...args, ownerFileAccess), { "cache-control": "no-store" }); break;
-      case "/api/docs/download": await sendRemoteDocumentDownload(request, response, ownerFileAccess, ...args); break;
+      case "/api/docs/download": await sendRemoteDocumentDownload(request, response, ownerFileAccess, await resolveMedia()); break;
       case "/api/docs/preview": {
         const location = remotePath(await issueRemoteHtmlPreview(previews, ...args), request.acediaBasePath);
         if (url.searchParams.get("format") === "json") {
@@ -875,7 +939,7 @@ export async function serveRemoteDocumentApi(request, response, url, { snapshot,
         break;
       }
       case "/api/files/video": {
-        const { resolved, stats } = await resolveRemoteProjectFile(...args);
+        const { resolved, stats } = await resolveMedia();
         const type = videoType(resolved);
         if (!type) throw new RemoteDocumentError(415, "Unsupported video format.");
         await sendVideo(request, response, resolved, stats, type);

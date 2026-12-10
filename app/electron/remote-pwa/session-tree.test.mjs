@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { buildSessionFamilies, normalizeChildSessionVisibility } from './session-tree.js';
+import { childSessionVisibilityState, matchesSessionWorkFilter, sessionFilterCounts } from '../shared/session-state.mjs';
 
 const agent = (id, parent, extra = {}) => ({ id, name: id, projectId: 'p',
   ...(parent ? { sessionHierarchy: { parentId: parent } } : {}), ...extra });
@@ -23,6 +24,25 @@ it('filters child states after inherited expansion and retains only necessary hi
   expect(ids(tree.children.get('idle'))).toEqual(['worker']);
   expect(JSON.stringify(all)).toBe(original);
   expect(ids(buildSessionFamilies(all, all, { isChildVisible: () => false }).agents)).toEqual(['manager']);
+});
+
+it('omits independent idle terminals from Remote Active and keeps the parent of visible work', () => {
+  const idle = { runtimeStatus: 'running', status: 'idle' };
+  const all = [agent('idle-root', null, idle), agent('manager', null, idle),
+    agent('worker', 'manager', { ...idle, hook: { event: 'working' } }),
+    agent('idle-child', 'manager', idle),
+    agent('question', null, { ...idle, hook: { event: 'waiting', interactive_question: 'Confirm?' } }),
+    agent('completed', null, { ...idle, hook: { event: 'done' } }),
+    agent('sleep', null, { deferredStart: true, resumeEligible: true })];
+  const selected = all.filter(item => matchesSessionWorkFilter(item, 'active'));
+  const tree = buildSessionFamilies(selected, all, {
+    includeDescendants: true, showInactiveChildren: true,
+    isChildVisible: item => childSessionVisibilityState(item) !== 'idle',
+  });
+  expect(ids(selected)).toEqual(['worker', 'question', 'completed']);
+  expect(ids(tree.agents)).toEqual(['manager', 'worker', 'question', 'completed']);
+  expect(sessionFilterCounts(all, matchesSessionWorkFilter)).toEqual({ all: 7, active: 3, sleeping: 1 });
+  expect(matchesSessionWorkFilter(all[0], 'all')).toBe(true);
 });
 
 it('uses the editable parent and builds multiple levels without duplicating sessions', () => {

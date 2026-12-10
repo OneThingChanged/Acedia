@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { LocalDashboardService, RemoteDashboardService } from "./web-services.mjs";
 
@@ -15,7 +16,7 @@ afterEach(async () => {
   }
 });
 
-async function fixture(channel = "remote", publicHostname = "") {
+async function fixture(channel = "remote", publicHostname = "", chatProvider) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "acedia-document-download-"));
   roots.push(root);
   const project = path.join(root, "project");
@@ -37,10 +38,10 @@ async function fixture(channel = "remote", publicHostname = "") {
   };
   let service;
   if (channel === "local") {
-    service = new LocalDashboardService({ title: "Test", defaultPort: 0, baseDir: root, configName: "dashboard.json", providers: {} });
+    service = new LocalDashboardService({ title: "Test", defaultPort: 0, baseDir: root, configName: "dashboard.json", providers: { chatProvider } });
     service.sync({ view });
   } else {
-    service = new RemoteDashboardService({ baseDir: root });
+    service = new RemoteDashboardService({ baseDir: root, chatProvider });
     service.config.server_port = 0;
     service.config.public_hostname = publicHostname;
     service.syncView(view);
@@ -48,10 +49,65 @@ async function fixture(channel = "remote", publicHostname = "") {
   services.push(service);
   const { url } = await service.start();
   const download = (requestedPath, options, extra = {}) => fetch(`${url}/api/docs/download?${new URLSearchParams({ projectId: "p1", path: requestedPath, ...extra })}`, options);
-  return { root, project, other, outside, source, name, url, download, service };
+  return { root, project, other, outside, source, name, url, download, service, view };
 }
 
 describe("Remote original document downloads", () => {
+  it.each(["remote", "local"])("streams a chat-linked video in the session workspace without granting other paths on %s", async channel => {
+    const blocks = [];
+    const { root, outside, url, service, view } = await fixture(channel, "", id => ({ blocks: id === "a1" ? blocks : [] }));
+    view.agents[0].folder = outside;
+    let headers;
+    if (channel === "remote") {
+      service.config.owner = "owner";
+      service.access.approved = ["guest"];
+      service.syncView(view);
+      headers = { "cf-connecting-ip": "203.0.113.5", cookie: `${service.cookieName()}=${service.sign("guest")}` };
+    } else {
+      service.sync({ view });
+      // Exercise the LAN role over loopback without listening on a test LAN.
+      service.allowLan = true;
+      service.lanAccess.classify = () => "lan";
+      service.lanAccess.authenticated = request => request.headers.cookie === "fixture=allowed";
+      headers = { cookie: "fixture=allowed" };
+    }
+    const filename = path.join(outside, "프로젝트 영상.mp4");
+    const unshared = path.join(outside, "unshared.mp4");
+    const external = path.join(root, "external.mp4");
+    const bytes = Buffer.from("fixture video bytes");
+    for (const file of [filename, unshared, external]) fs.writeFileSync(file, bytes);
+    fs.symlinkSync(root, path.join(outside, "escape"), process.platform === "win32" ? "junction" : "dir");
+    const alias = path.join(outside, "escape", "external.mp4");
+    const link = file => `[영상](${pathToFileURL(file).href})`;
+    blocks.push(
+      { role: "assistant", kind: "text", text: [filename, external, alias].map(link).join("\n") },
+      { role: "user", kind: "text", sequence: 2, text: link(unshared) },
+    );
+    const request = (route, file, options = {}) => fetch(`${url}${route}?${new URLSearchParams({
+      projectId: "p1", agentId: "a1", path: file, ...options.query,
+    })}`, { method: options.method, headers: options.headers ?? headers });
+    expect((await request("/api/files/video", filename, { method: "HEAD" })).status).toBe(403);
+    expect((await fetch(`${url}/api/chat?id=a1`, { headers })).status).toBe(200);
+    const video = await request("/api/files/video", filename, { method: "HEAD" });
+    expect(video.status).toBe(200);
+    expect(video.headers.get("content-type")).toBe("video/mp4");
+    const range = await request("/api/files/video", filename, { headers: { ...headers, range: "bytes=0-3" } });
+    expect(range.status).toBe(206);
+    expect(Buffer.from(await range.arrayBuffer())).toEqual(bytes.subarray(0, 4));
+    const download = await request("/api/docs/download", filename);
+    expect(download.status).toBe(200);
+    expect(Buffer.from(await download.arrayBuffer())).toEqual(bytes);
+    expect(download.headers.get("content-disposition")).toContain(encodeURIComponent(path.basename(filename)));
+    for (const file of [unshared, external, alias]) {
+      expect((await request("/api/files/video", file, { method: "HEAD" })).status).toBe(403);
+      expect((await request("/api/docs/download", file, { method: "HEAD" })).status).toBe(403);
+    }
+    expect((await request("/api/docs/download", filename, { query: { agentId: "unknown" } })).status).toBe(403);
+    expect((await request("/api/docs/download", filename, { query: { projectId: "p2" } })).status).toBe(403);
+    const unauthenticated = channel === "remote" ? { "cf-connecting-ip": headers["cf-connecting-ip"] } : {};
+    expect((await request("/api/files/video", filename, { headers: unauthenticated })).status).toBe(401);
+  });
+
   it("requires the mounted login cookie on the video download after an authenticated HEAD", async () => {
     const { project, download, service } = await fixture("remote", "agent.example.com/acedia");
     service.config.owner = "owner";

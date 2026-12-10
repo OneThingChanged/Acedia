@@ -109,11 +109,13 @@ public-download evidence are tracked in [1.8.2.12](release-1-8-2-12.md).
 
 ## Session filters
 
-Dashboard and Remote use the desktop sidebar's **All / Active / Sleeping**
-categories. Each button shows the count across all configured sessions, even
-while searching. Active includes running, starting and recovering processes,
-including sessions working, waiting for answers/permission, or finished with a
-live process. Sleeping means `deferredStart === true` and `resumeEligible === true`:
+Dashboard and Remote offer **All / Active / Sleeping**. Each button shows the
+count across all configured sessions, even while searching. Active includes
+working sessions, questions and approvals, background waits, completions with a
+live process, and startup or recovery. Idle sessions are available in All.
+The child visibility preferences can reveal idle children, and a parent needed
+to show active descendants remains in the tree as context. Sleeping means
+`deferredStart === true` and `resumeEligible === true`:
 a restored or suspended session that can start or resume and has a steady blue
 dot. Never-started, explicitly deactivated, exited and unreachable sessions
 remain in All.[^session-filters][^session-filter-tests]

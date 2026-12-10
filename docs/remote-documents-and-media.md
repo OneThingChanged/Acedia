@@ -125,6 +125,12 @@ the registered project/Unreal workspace boundary. No project is created by openi
 result folder, and external result access does not widen deletion or listed-document
 path actions. HTML previews retain isolated, expiring capability URLs.
 
+An MP4 or WebM linked in a session's assistant response can also stream and
+download from that session's registered local working folder. Remote validates
+the session, project and resolved file before serving the bytes. This lets the
+same chat link work from a separate task workspace without copying the video
+or sharing adjacent files.
+
 2026-10-07 source checks cover owner/non-owner/unauthenticated requests, external folder
 listing and images, deletion rejection, missing paths, and real Electron folder browsing,
 parent navigation and image display at desktop and mobile sizes with fixture files.
