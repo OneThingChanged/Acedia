@@ -73,13 +73,13 @@ function renderAssistantTurn(run, agent = null, artifacts = [], owner = {}) {
   role.append(providerLogo(agent?.aiToolId), document.createTextNode(providerLabel(agent?.aiToolId)));
   turn.appendChild(role);
 
-  const tools = [];
+  const work = [];
   const pendingCalls = [];
   const bodyNodes = [];
   for (const block of run) {
     if (block.kind === "tool-call") {
       const call = { callId:block.callId, name: block.name, input: block.input, summary: block.summary, diff: block.diff || null, output: null, isError: false, deferredSequences: block.deferred ? [block.sequence] : [] };
-      pendingCalls.push(call); tools.push(call);
+      pendingCalls.push(call); work.push(call);
     } else if (block.kind === "tool-result") {
       const index = block.callId ? pendingCalls.findIndex(call => call.callId === block.callId) : pendingCalls.findIndex(call => !call.callId);
       const pendingCall = index >= 0 ? pendingCalls.splice(index,1)[0] : null;
@@ -87,16 +87,10 @@ function renderAssistantTurn(run, agent = null, artifacts = [], owner = {}) {
         pendingCall.output = block.output; pendingCall.isError = block.isError; if (block.deferred) pendingCall.deferredSequences.push(block.sequence);
         if (!pendingCall.diff && block.diff) pendingCall.diff = block.diff;
       } else {
-        tools.push({ name: "result", input: null, output: block.output, isError: block.isError, diff: block.diff || null, deferredSequences: block.deferred ? [block.sequence] : [] });
+        work.push({ name: "result", input: null, output: block.output, isError: block.isError, diff: block.diff || null, deferredSequences: block.deferred ? [block.sequence] : [] });
       }
-    } else if (block.kind === "reasoning") {
-      const d = make("details", "chat-work");
-      d.append(make("summary", "", t("추론")));
-      const wrap = make("div", "chat-tools");
-      const pre = make("pre", "", block.text);
-      wrap.appendChild(pre);
-      d.appendChild(wrap);
-      bodyNodes.push(d);
+    } else if (block.kind === "reasoning" && block.text?.trim()) {
+      work.push(block);
     } else if (block.kind === "text") {
       const md = make("div", "chat-md");
       md.innerHTML = mdToHtml(block.text, agent, turnFiles);
@@ -106,13 +100,24 @@ function renderAssistantTurn(run, agent = null, artifacts = [], owner = {}) {
     }
   }
 
-  if (tools.length) {
+  for (const node of bodyNodes) turn.appendChild(node);
+  const files = renderFiles(turnFiles, agent); if (files) turn.append(files);
+  if (work.length) {
     const group = make("details", "chat-work");
-    group.append(make("summary", "", t("작업 · 툴 {0}개", [tools.length])));
+    const summary = make("summary", "", t("작업 상세"));
+    const failed = work.filter(item => item.isError).length;
+    if (failed) summary.append(make("span", "chat-work-error", t("오류 {0}", [failed])));
+    group.append(summary);
     const list = make("div", "chat-tools");
     group.addEventListener('toggle', () => {
       if (!group.open || list.children.length) return;
-      for (const tool of tools) {
+      for (const tool of work) {
+        if (tool.kind === "reasoning") {
+          const item = make("details", "chat-tool");
+          item.append(make("summary", "", t("추론")), make("pre", "", tool.text));
+          list.append(item);
+          continue;
+        }
         const label = toolLabel(tool), item = make('details', 'chat-tool'), summary = make('summary', '');
         summary.append(make('span', 'k', '$'), make('span', 'cmd', label.arg ? label.name + ' · ' + label.arg : label.name));
         item.append(summary);
@@ -145,8 +150,6 @@ function renderAssistantTurn(run, agent = null, artifacts = [], owner = {}) {
     group.appendChild(list);
     turn.appendChild(group);
   }
-  for (const node of bodyNodes) turn.appendChild(node);
-  const files = renderFiles(turnFiles, agent); if (files) turn.append(files);
   return turn;
 }
 

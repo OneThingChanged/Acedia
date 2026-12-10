@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { renderChatUser } from './chat-render.js';
+import { renderAssistantTurn, renderChatUser } from './chat-render.js';
 import { setLanguage } from './i18n.js';
 
 afterEach(() => { vi.unstubAllGlobals(); setLanguage('en'); });
 class Element {
   constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.attributes = {}; }
   append(...nodes) { this.children.push(...nodes); }
+  appendChild(node) { this.children.push(node); }
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(key, value) { this.listeners[key] = value; }
 }
@@ -38,4 +39,33 @@ it('provides a clear fallback when the original mailbox record is unavailable', 
   expect(node.children[0].children).toHaveLength(2);
   expect(node.children[2].textContent).toBe('The stored message body is unavailable.');
   expect(node.children[3].children[2].textContent).toBe('original reference');
+});
+
+it('keeps one collapsed work details row and opens the records in their original order', () => {
+  vi.stubGlobal('document', { createElement: tag => new Element(tag), createTextNode: text => text });
+  const node = renderAssistantTurn([
+    { kind: 'text', text: 'Checking now.' },
+    { kind: 'reasoning', text: 'First summary' },
+    { kind: 'tool-call', name: 'check', callId: 'check-1' },
+    { kind: 'tool-result', callId: 'check-1', output: 'Failed check', isError: true },
+    { kind: 'reasoning', text: 'Second summary' },
+    { kind: 'text', text: 'Check finished.' },
+  ]);
+  const [, start, finish, group] = node.children;
+  expect(node.children).toHaveLength(4);
+  expect(start.innerHTML).toContain('Checking now.');
+  expect(finish.innerHTML).toContain('Check finished.');
+  expect(group.tagName).toBe('details');
+  expect(group.open).toBeUndefined();
+  expect(group.children[0].textContent).toBe('Work details');
+  expect(group.children[0].children[0].textContent).toBe('Errors 1');
+  const list = group.children[1];
+  expect(list.children).toHaveLength(0);
+  group.open = true;
+  group.listeners.toggle();
+  expect(list.children.map(item => item.children[1].textContent)).toEqual([
+    'First summary',
+    'Failed check',
+    'Second summary',
+  ]);
 });

@@ -294,24 +294,26 @@ export function groupAssistantBlocks(run: ChatBlock[]): AssistantSegment[] {
   return segments.filter((segment) => segment.kind !== "tools" || segment.tools.length > 0);
 }
 
-function ToolGroup({ tools, owner }: { tools: ToolPair[]; owner?: ToolOwner }) {
+function AssistantWork({ segments, owner }: { segments: AssistantSegment[]; owner?: ToolOwner }) {
   const { text } = useAppLanguage();
   const [open, setOpen] = useState(false);
-  const failed = tools.filter((tool) => tool.isError).length;
-  const finished = tools.filter((tool) => tool.completed).length;
+  const failed = segments.reduce((total, segment) => segment.kind === "tools"
+    ? total + segment.tools.filter(tool => tool.isError).length
+    : total, 0);
   return (
     <details className="chat-work chat-work-tools" onToggle={event => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
       <summary>
-        <span>{text(`작업 ${tools.length}개`, `Tasks ${tools.length}`)}</span>
-        <span className={`chat-work-meta ${failed ? "err" : ""}`}>
-          {failed
-            ? text(`오류 ${failed}`, `Errors ${failed}`)
-            : finished === tools.length
-              ? text("완료", "Complete")
-              : text("진행 중", "In progress")}
-        </span>
+        <span>{text("작업 내역", "Work details")}</span>
+        {failed > 0 && <span className="chat-work-meta err">{text(`오류 ${failed}`, `Errors ${failed}`)}</span>}
       </summary>
-      {open && <div className="chat-tools">{tools.map((tool, index) => <ToolDetails key={index} tool={tool} owner={owner} />)}</div>}
+      {open && <div className="chat-tools">
+        {segments.map((segment, index) => segment.kind === "tools"
+          ? segment.tools.map((tool, toolIndex) => <ToolDetails key={`tool-${index}-${toolIndex}`} tool={tool} owner={owner} />)
+          : <details key={`reasoning-${segment.sourceIndex}`} className="chat-tool">
+              <summary>{text("추론", "Reasoning")}</summary>
+              <pre className="chat-reason">{segment.block.text}</pre>
+            </details>)}
+      </div>}
     </details>
   );
 }
@@ -324,9 +326,10 @@ function assistantLabel(tool?: string) {
   return "Assistant";
 }
 
-const AssistantTurn = memo(function AssistantTurn({ run, files, tool, owner, onOpenPath, onQuote, onSendReview, folder }: { run: ChatBlock[]; files: ConversationArtifact[]; tool?: string; owner?: ToolOwner; folder?: string; onOpenPath?: ImagePathOpener; onQuote?: (message: string) => void; onSendReview?: (message: string) => boolean }) {
+export const AssistantTurn = memo(function AssistantTurn({ run, files, tool, owner, onOpenPath, onQuote, onSendReview, folder }: { run: ChatBlock[]; files: ConversationArtifact[]; tool?: string; owner?: ToolOwner; folder?: string; onOpenPath?: ImagePathOpener; onQuote?: (message: string) => void; onSendReview?: (message: string) => boolean }) {
   const { text } = useAppLanguage();
   const segments = groupAssistantBlocks(run);
+  const work = segments.filter(segment => segment.kind === "tools" || (segment.block.kind === "reasoning" && segment.block.text?.trim()));
   const answer = run.filter(block => block.kind === "text").map(block => block.text || "").filter(Boolean).join("\n\n");
   const root = useRef<HTMLDivElement>(null);
   return (
@@ -334,19 +337,9 @@ const AssistantTurn = memo(function AssistantTurn({ run, files, tool, owner, onO
       <div className="chat-role">
         <span className="chat-av" aria-hidden="true"><img src="app-icon.png" alt="" /></span> {assistantLabel(tool)}<span className="chat-role-meta">· Acedia</span>
       </div>
-      {segments.map((segment, index) => {
-        if (segment.kind === "tools") {
-          return <ToolGroup key={`tools-${index}`} tools={segment.tools} owner={owner} />;
-        }
+      {segments.map(segment => {
+        if (segment.kind === "tools") return null;
         const { block, sourceIndex } = segment;
-        if (block.kind === "reasoning") {
-          return (
-            <details key={`r${sourceIndex}`} className="chat-work">
-              <summary>{text("추론", "Reasoning")}</summary>
-              <pre className="chat-reason">{block.text}</pre>
-            </details>
-          );
-        }
         if (block.kind === "text") {
           return (
             <div key={`t${sourceIndex}`} className="chat-md">
@@ -362,6 +355,7 @@ const AssistantTurn = memo(function AssistantTurn({ run, files, tool, owner, onO
         return null;
       })}
       <ChatFiles files={files} folder={folder} onOpenPath={onOpenPath} onSendReview={onSendReview} />
+      {work.length > 0 && <AssistantWork segments={work} owner={owner} />}
       {answer && <div className="chat-message-actions"><ChatCopyButton value={answer} label={text("답변 복사", "Copy response")} />{onQuote && <button type="button" className="chat-copy-button chat-quote-button" title={text("답변 인용", "Quote response")} aria-label={text("답변 인용", "Quote response")} onClick={() => { const selection = window.getSelection(); onQuote(selection?.toString().trim() && root.current?.contains(selection.anchorNode) && root.current?.contains(selection.focusNode) ? selection.toString().trim() : answer); }}><ChatIcon name="quote" /></button>}</div>}
     </div>
   );

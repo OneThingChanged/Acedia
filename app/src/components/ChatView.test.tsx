@@ -1,6 +1,7 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ChatBlock } from "../platform/ipcContract";
-import { groupAssistantBlocks } from "./ChatView";
+import { AssistantTurn, groupAssistantBlocks } from "./ChatView";
 
 describe("groupAssistantBlocks", () => {
   it("requires a tool result before a proposed file diff counts as finished", () => {
@@ -61,4 +62,31 @@ describe("groupAssistantBlocks", () => {
       tools: [{ name: "result", output: "late result" }],
     });
   });
+});
+
+it("keeps the conversation readable while the work details are collapsed", () => {
+  const run: ChatBlock[] = [
+    { role: "assistant", kind: "text", text: "먼저 확인하겠습니다." },
+    { role: "assistant", kind: "reasoning", text: "첫 추론 요약" },
+    { role: "assistant", kind: "tool-call", name: "read" },
+    { role: "tool", kind: "tool-result", output: "파일 내용" },
+    { role: "assistant", kind: "reasoning", text: "두 번째 추론 요약" },
+    { role: "assistant", kind: "tool-call", name: "check" },
+    { role: "tool", kind: "tool-result", output: "검사 실패", isError: true },
+    { role: "assistant", kind: "text", text: "확인했습니다." },
+  ];
+
+  const html = renderToStaticMarkup(<AssistantTurn run={run} files={[]} />);
+  expect(html.match(/<details[^>]*>/g)).toEqual(['<details class="chat-work chat-work-tools">']);
+  expect(html).toMatch(/먼저 확인하겠습니다\..*확인했습니다\..*작업 내역.*오류 1/);
+  expect(html).not.toMatch(/추론 요약|파일 내용|검사 실패/);
+});
+
+it("does not add an empty work details row to a reply", () => {
+  const run: ChatBlock[] = [
+    { role: "assistant", kind: "reasoning", text: " " },
+    { role: "assistant", kind: "text", text: "안녕하세요." },
+  ];
+  const html = renderToStaticMarkup(<AssistantTurn run={run} files={[]} />);
+  expect(html).not.toContain("<details");
 });

@@ -128,6 +128,7 @@ export const messages = [
   ['작업 중 추가 입력 · Tab', 'Steer during work · Tab'],
   ['완료 후 예약 · Tab', 'Queue after completion · Tab'],
   ['작업 상세', 'Work details'],
+  ['오류 {0}', 'Errors {0}'],
   ['수정된 파일', 'Changed files'],
   ['관련 파일', 'Related files'],
   ['모든 파일 보기', 'View all files'],

@@ -1332,6 +1332,7 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
 .chat-work > summary::-webkit-details-marker { display: none; }
 .chat-work > summary::before { content: "▸"; color: var(--muted); }
 .chat-work[open] > summary::before { content: "▾"; }
+.chat-work-error { color: var(--red); }
 .chat-tools { border-top: 1px solid rgba(255,255,255,.06); padding: 6px; display: flex; flex-direction: column; gap: 6px; }
 .chat-tool { border: 1px solid rgba(255,255,255,.06); border-radius: 8px; background: #06121a; overflow: hidden; }
 .chat-tool > summary { list-style: none; padding: 7px 10px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: var(--font-small); }
