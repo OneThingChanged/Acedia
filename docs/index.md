@@ -105,6 +105,8 @@ Newest first. A record's own `status` says whether that version was published.
 
 ### Standard EXE
 
+* [Acedia 1.8.2.60](release-1-8-2-60.md) - Remote 영상 전달, Active 유휴 세션 필터, 텍스트 첨부와 본문 이미지 태그.
+
 * [Acedia 1.8.2.57](release-1-8-2-57.md) - Remote의 Claude 질문 답변과 웹 멀티계정 관리.
 
 * [Acedia 1.8.2.55](release-1-8-2-55.md) - Android의 Remote 다운로드 인증 및 Claude 사용량 새로고침 수정.

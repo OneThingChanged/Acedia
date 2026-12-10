@@ -1,5 +1,9 @@
 # OKF Update Log
 
+## 2026-12-10
+
+* **1.8.2.60 EXE release**. Published from product commit `5962fcc`. Remote serves linked videos from the session's working folder, hides standalone idle sessions from Active, and supports more text attachments and inline image tags. Windows tests, packaged checks, and public update download verification passed. [Release record](release-1-8-2-60.md)
+
 ## 2026-12-09
 
 * **1.8.2.57 EXE release**. Published from product commit `090370b`. Remote can register Claude profiles, bind accounts to new sessions, and submit answers to wrapped questions and the current Claude review screen. Packaged checks and public update download verification passed. [Release record](release-1-8-2-57.md)
