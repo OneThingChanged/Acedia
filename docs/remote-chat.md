@@ -274,9 +274,12 @@ documents are accepted and original bytes are preserved. The host verifies image
 and ZIP signatures, text encoding and size, then saves the original bytes under a
 generated filename in its private `remote-attachments` directory. Text files keep
 their format extension in the path passed to the session. Uploading HTML
-does not execute it, and ZIPs are not extracted. Image paths retain the image
-section of the message; document and ZIP paths are sent in a separate file
-section to the selected session. Uploading keeps Send disabled. Failed
+does not execute it, and ZIPs are not extracted. Attaching an image inserts a
+numbered tag such as `[Image1]` at the draft cursor. The tag on its attachment
+can be clicked to insert it again. The first occurrence of each tag carries
+the image's host path in the submitted message. Images without a tag in the
+draft are referenced at the end. Document and ZIP paths use the file section.
+Uploading keeps Send disabled. Failed
 uploads remain removable, and unsupported or oversized files show an error.
 SSH sessions retain their existing attachment restriction.[^remote-attachments][^remote-client][^web-services]
 

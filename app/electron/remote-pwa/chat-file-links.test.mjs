@@ -9,6 +9,16 @@ const appScript = fs.readFileSync(fileURLToPath(new URL("./app.js", import.meta.
 describe("Remote chat file links", () => {
   const agent = { id: "agent-1", projectId: "project-1" };
 
+  it('renders an inline image tag at the original position and keeps its host path as the preview target', () => {
+    const source = '첫 [Image1] "C:/첨부 이미지/one.png" 그리고 [Image2] "C:/첨부 이미지/two.jpg" 비교';
+    const html = links.inlineMd(source, agent);
+    expect(html).toContain('data-chat-file-path="C:/첨부 이미지/one.png"');
+    expect(html).toContain('data-chat-file-kind="image"');
+    expect(html).toContain('>[Image1]</button> 그리고 <button');
+    expect(html).toContain('>[Image2]</button> 비교');
+    expect(links.inlineMd('[Image1] "example.json"', agent)).not.toContain('>[Image1]</button>');
+  });
+
   it("recognizes JSONL log paths as text previews", () => {
     const path = "G:/AI/.codex/sessions/rollout-example.JSONL";
     for (const message of [path, `\`${path}\``, `[작업 로그](${path})`]) {

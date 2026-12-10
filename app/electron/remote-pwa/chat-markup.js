@@ -96,6 +96,10 @@ function inlineMd(text, agent = null, files = []) {
       ? stash(chatFileMarkup(code, code, agent, { code: true, files }))
       : stash(`<code>${escapeHtml(code)}</code>`)
   ));
+  source = source.replace(/(\[Image[ \t]*#?[ \t]*[1-9]\d*\])[ \t]+"([^"\r\n]+)"/gi, (match, tag, path) =>
+    agent?.id && agent?.projectId && chatFileKind(path) === "image"
+      ? stash(chatFileMarkup(path, tag, agent, { files }))
+      : match);
   source = source.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (match, label, rawTarget) => {
     const target = String(rawTarget).trim().replace(/^<|>$/g, "");
     if (/^https?:\/\//i.test(target)) {

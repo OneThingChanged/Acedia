@@ -603,6 +603,7 @@ export const messages = [
   ["드롭한 이미지 {0}개를 첨부했습니다.","Attached {0} dropped images."],
   ["첨부 파일","Attached files","附件","附件","添付ファイル","Archivos adjuntos"],
   ["이미지, 텍스트 문서 또는 ZIP 첨부","Attach images, text documents, or ZIP files"],
+  ["본문에 {0} 삽입","Insert {0} into the message"],
   ["이미지, 텍스트 문서 또는 ZIP 첨부 · 클립보드 붙여넣기 · 드래그 앤 드롭 지원","Attach images, text documents, or ZIP files · Paste or drag and drop"],
   ["SSH 세션은 파일 첨부를 지원하지 않습니다","File attachments are unavailable for SSH sessions"],
   ["SSH 세션에는 로컬 파일을 첨부할 수 없습니다.","Local files cannot be attached to SSH sessions."],

@@ -50,6 +50,19 @@ it("sends documents and archives as file paths alongside image paths, omitting f
     { path: "C:/자료/화면.png", type: "image/png" },
     { path: "C:/자료/실패.md", type: "text/markdown", error: "failed" },
   ];
-  expect(remoteAttachmentMessage("확인해줘", attachments)).toBe('확인해줘\n\n첨부 이미지:\n"C:/자료/화면.png"\n\n첨부 파일:\n"C:/자료/보고서.md"\n"C:/자료/페이지.html"\n"C:/자료/묶음.zip"');
+  expect(remoteAttachmentMessage("확인해줘", attachments)).toBe('확인해줘\n\n[Image1] "C:/자료/화면.png"\n\n첨부 파일:\n"C:/자료/보고서.md"\n"C:/자료/페이지.html"\n"C:/자료/묶음.zip"');
   expect(remoteAttachmentMessage("", attachments.slice(0, 1))).toBe('첨부 파일:\n"C:/자료/보고서.md"');
+});
+
+it("resolves tags at their first position and keeps image numbers stable after removing an attachment", () => {
+  const attachments = [
+    { imageNumber: 1, path: 'C:/첫 장.png', type: 'image/png' },
+    { path: 'C:/별도 문서.json', type: 'application/json' },
+    { imageNumber: 3, path: 'C:/세 번째.jpg', type: 'image/jpeg' },
+    { imageNumber: 4, path: 'C:/추가.webp', type: 'image/webp' },
+  ];
+  expect(remoteAttachmentMessage('먼저 [Image #3] 그리고 [Image1]을 비교, [Image1]은 참고. [Image2]는 설명용.', attachments)).toBe(
+    '먼저 [Image #3] "C:/세 번째.jpg" 그리고 [Image1] "C:/첫 장.png"을 비교, [Image1]은 참고. [Image2]는 설명용.\n\n[Image4] "C:/추가.webp"\n\n첨부 파일:\n"C:/별도 문서.json"');
+  expect(remoteAttachmentMessage('', [attachments[0]])).toBe('[Image1] "C:/첫 장.png"');
+  expect(remoteAttachmentMessage('[Image1]은 지난번 예시', [])).toBe('[Image1]은 지난번 예시');
 });

@@ -63,13 +63,32 @@ export function remoteAttachmentSizeError(type) {
     : remoteAttachmentIsText(type) ? "문서 파일은 8MB 이하여야 합니다." : "이미지는 8MB 이하여야 합니다.";
 }
 
+export function remoteImageTag(number) {
+  return `[Image${number}]`;
+}
+
+export function replaceRemoteImageTags(message, replace) {
+  return message.replace(/\[Image[ \t]*#?[ \t]*([1-9]\d*)\]/gi, (tag, number) => replace(tag, Number(number)));
+}
+
 export function remoteAttachmentMessage(message, attachments) {
-  const images = [], files = [];
+  const images = new Map(), files = [];
+  let imageCount = 0;
   for (const attachment of attachments) {
+    const image = String(attachment.type).startsWith("image/");
+    if (image) imageCount += 1;
     if (!attachment.path || attachment.error) continue;
     const quoted = `"${String(attachment.path).replaceAll('"', '\\"')}"`;
-    (String(attachment.type).startsWith("image/") ? images : files).push(quoted);
+    if (image) images.set(attachment.imageNumber ?? imageCount, quoted);
+    else files.push(quoted);
   }
-  return [message, images.length ? `첨부 이미지:\n${images.join("\n")}` : "",
+  const body = replaceRemoteImageTags(message, (tag, number) => {
+    const image = images.get(number);
+    if (!image) return tag;
+    images.delete(number);
+    return `${tag} ${image}`;
+  });
+  const unplaced = [...images].map(([number, image]) => `${remoteImageTag(number)} ${image}`).join("\n");
+  return [body, unplaced,
     files.length ? `첨부 파일:\n${files.join("\n")}` : ""].filter(Boolean).join("\n\n");
 }

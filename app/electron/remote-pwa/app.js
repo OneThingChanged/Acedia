@@ -26,7 +26,7 @@ import { CHAT_TURNS_PER_PAGE, CHAT_CACHED_TURNS, CHAT_CACHED_SESSIONS, selectCha
 import { parseChatPrompt, promptSignature, questionDetails as parseQuestionDetails } from "./chat-prompt.js";
 import { questionForm } from './question-form.js';
 import { isSleepingSession, matchesSessionFilter, normalizeSessionFilter, sessionFilterCounts, resolveSessionWorkStatus, childSessionVisibilityState } from "./session-state.js";
-import { MAX_REMOTE_ATTACHMENTS as MAX_ATTACHMENTS, REMOTE_ATTACHMENT_ACCEPT, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentMessage, remoteAttachmentIsText, remoteAttachmentSizeError, remoteTextAttachmentExtension, shouldAttachPastedText } from "./attachments.js";
+import { MAX_REMOTE_ATTACHMENTS as MAX_ATTACHMENTS, REMOTE_ATTACHMENT_ACCEPT, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentMessage, remoteAttachmentIsText, remoteAttachmentSizeError, remoteTextAttachmentExtension, remoteImageTag, replaceRemoteImageTags, shouldAttachPastedText } from "./attachments.js";
 
 bindShellTranslations(document);
 
@@ -3805,6 +3805,17 @@ function resizeComposerInput() {
   restoreChatScroll(chatScroll);
 }
 
+function insertComposerImageTags(numbers, focus = false) {
+  if (!numbers.length) return;
+  const input = ui.messageInput;
+  const caret = input.selectionEnd ?? input.value.length;
+  const leftSpace = caret && /\S/.test(input.value[caret - 1]) ? " " : "";
+  const rightSpace = /\S/.test(input.value[caret] ?? "") ? " " : "";
+  input.setRangeText(leftSpace + numbers.map(remoteImageTag).join(" ") + rightSpace, caret, caret, "end");
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  if (focus) input.focus();
+}
+
 function renderComposerAttachments() {
   const chatScroll = captureChatScroll();
   const attachments = currentAttachments();
@@ -3835,10 +3846,24 @@ function renderComposerAttachments() {
       if (index >= 0) {
         if (draft[index].preview) URL.revokeObjectURL(draft[index].preview);
         draft.splice(index, 1);
+        if (attachment.imageNumber) {
+          const input = ui.messageInput;
+          input.value = replaceRemoteImageTags(input.value, (tag, number) => number === attachment.imageNumber ? "" : tag);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }
       }
       renderComposerAttachments();
     });
-    item.append(icon, meta);
+    item.append(icon);
+    if (attachment.imageNumber) {
+      const tag = make("button", "composer-image-tag", remoteImageTag(attachment.imageNumber));
+      tag.type = "button";
+      tag.title = t("본문에 {0} 삽입", [tag.textContent]);
+      tag.setAttribute("aria-label", tag.title);
+      tag.addEventListener("click", () => insertComposerImageTags([attachment.imageNumber], true));
+      item.append(tag);
+    }
+    item.append(meta);
     if (attachment.error && attachment.retryFile) {
       const retry = make("button", "composer-attachment-remove", "↻");
       retry.type = "button";
@@ -3920,6 +3945,10 @@ function addAttachments(files, { source = "picker" } = {}) {
     return 0;
   }
   const draft = currentAttachments();
+  const tags = [];
+  const referenced = new Set();
+  replaceRemoteImageTags(ui.messageInput.value, (tag, number) => { referenced.add(number); return tag; });
+  let imageNumber = Math.max(0, ...draft.map(item => item.imageNumber ?? 0));
   let added = 0;
   for (const [index, file] of files.entries()) {
     if (draft.length >= MAX_ATTACHMENTS) {
@@ -3935,20 +3964,24 @@ function addAttachments(files, { source = "picker" } = {}) {
       showToast(`${file.name}: ${t(remoteAttachmentSizeError(type))}`);
       continue;
     }
+    const image = type.startsWith("image/");
     const attachment = {
       token: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`,
       name: attachmentFileName(file, source, index),
       type,
-      preview: type.startsWith("image/") ? URL.createObjectURL(file) : "",
+      preview: image ? URL.createObjectURL(file) : "",
+      imageNumber: image ? ++imageNumber : null,
       path: "",
       uploading: true,
       error: "",
-      retryFile: remoteAttachmentIsText(type) || source === "annotation" ? file : null,
+      retryFile: remoteAttachmentIsText(type) || image ? file : null,
     };
     draft.push(attachment);
+    if (image && !referenced.has(imageNumber)) tags.push(imageNumber);
     added += 1;
     void uploadAttachment(agent.id, attachment, file);
   }
+  insertComposerImageTags(tags);
   renderComposerAttachments();
   return added;
 }
@@ -4123,6 +4156,18 @@ function clearAcceptedComposer(agentId, snapshot) {
   }
   const attachments = attachmentDrafts.get(agentId) || [];
   const accepted = snapshot ? snapshot.attachments : attachments;
+  if (!unchanged && currentDraft) {
+    const sentImages = new Set(accepted.map(attachment => attachment.imageNumber).filter(Boolean));
+    const draft = replaceRemoteImageTags(currentDraft, (tag, number) => sentImages.has(number) ? "" : tag);
+    if (draft !== currentDraft) {
+      sessionDrafts.set(agentId, draft);
+      if (composerAgentId === agentId) {
+        ui.messageInput.value = draft;
+        resizeComposerInput();
+        refreshComposerAc();
+      }
+    }
+  }
   accepted.forEach((attachment) => { if (attachment.preview) URL.revokeObjectURL(attachment.preview); });
   attachmentDrafts.set(agentId, attachments.filter(attachment => !accepted.includes(attachment)));
   if (selectedAgent()?.id === agentId) renderComposerAttachments();

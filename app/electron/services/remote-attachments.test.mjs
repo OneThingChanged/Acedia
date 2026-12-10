@@ -5,7 +5,7 @@ import vm from "node:vm";
 import { crc32 } from "node:zlib";
 import { afterEach, expect, it } from "vitest";
 import { LocalDashboardService, RemoteDashboardService } from "./web-services.mjs";
-import { remoteAttachmentMessage, shouldAttachPastedText } from "../shared/remote-attachments.mjs";
+import { remoteAttachmentType, remoteAttachmentSizeError, remoteAttachmentMaxBytes, remoteAttachmentIsText, remoteTextAttachmentExtension, remoteImageTag, replaceRemoteImageTags, remoteAttachmentMessage, shouldAttachPastedText } from "../shared/remote-attachments.mjs";
 
 const services = [], roots = [];
 afterEach(async () => {
@@ -106,6 +106,18 @@ it.each(["Remote", "Dashboard"])("%s delivers JSON and text data files without c
   expect((await f.upload("spoof.json", Buffer.from("example"), "application/json", "text/html")).status).toBe(415);
 });
 
+it.each(["Remote", "Dashboard"])("%s delivers both image paths at their specified positions in one session submission", async kind => {
+  const f = await fixture(kind);
+  const image = Buffer.from("89504e470d0a1a0a", "hex");
+  const first = await f.upload("첫 번째.png", image, "image/png").then(response => response.json());
+  const second = await f.upload("두 번째.png", image, "image/png").then(response => response.json());
+  const message = remoteAttachmentMessage("먼저 [Image2] 그리고 [Image1]을 비교해줘", [first, second]);
+  const request = { id: "fixture", requestId: `${Date.now()}-0123456789abcdef`, message };
+  expect((await f.post("/api/session/submit", request)).status).toBe(200);
+  expect((await f.post("/api/session/submit", request)).status).toBe(200);
+  expect(f.submissions).toEqual([{ id: "fixture", message: `먼저 [Image2] "${second.path}" 그리고 [Image1] "${first.path}"을 비교해줘` }]);
+});
+
 it.each(["Remote", "Dashboard"])("%s preserves BOM/empty documents and rejects invalid text, oversize files and unauthorized uploads", async kind => {
   const f = await fixture(kind);
   for (const bytes of [Buffer.alloc(0), Buffer.from("\ufeff# UTF-8 한글"), Buffer.from("\ufeff# UTF-16 한글", "utf16le")]) {
@@ -159,4 +171,52 @@ it("turns the full Remote paste into a TXT attachment before the textarea trunca
   expect(attached[0].name).toBe("pasted-text.txt");
   expect(attached[0].type).toBe("text/plain");
   expect(await attached[0].text()).toBe(text);
+});
+
+it("inserts image tags at the cursor, skips documents, and keeps the remaining tag assigned after removal", () => {
+  const source = fs.readFileSync(new URL("../remote-pwa/app.js", import.meta.url), "utf8");
+  const between = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
+  const element = (name, _class, textContent = "") => ({
+    tagName: name.toUpperCase(), textContent, listeners: {}, children: [],
+    append(...children) { this.children.push(...children); },
+    appendChild(child) { this.append(child); },
+    replaceChildren() { this.children = []; },
+    setAttribute() {},
+    addEventListener(type, handler) { this.listeners[type] = handler; },
+  });
+  const input = {
+    value: "먼저 확인해줘", selectionEnd: 2, focused: false,
+    setRangeText(text, start, end) {
+      this.value = this.value.slice(0, start) + text + this.value.slice(end);
+      this.selectionEnd = start + text.length;
+    },
+    dispatchEvent() {},
+    focus() { this.focused = true; },
+  };
+  const draft = [], composerAttachments = element("div");
+  const context = {
+    ui: { messageInput: input, composerAttachments }, Event, crypto,
+    make: element, document: { createElement: element },
+    URL: { createObjectURL: file => file.name, revokeObjectURL() {} },
+    selectedAgent: () => ({ id: "a" }), currentAttachments: () => draft, sessionViewMode: "chat",
+    t: value => value, showToast: () => {}, captureChatScroll: () => null, restoreChatScroll: () => {},
+    updateComposerSendState: () => {}, uploadAttachment: () => {},
+    remoteAttachmentType, remoteAttachmentSizeError, remoteAttachmentMaxBytes, remoteAttachmentIsText,
+    remoteTextAttachmentExtension, remoteImageTag, replaceRemoteImageTags,
+    MAX_ATTACHMENTS: 4, ATTACHMENT_EXTENSIONS: new Map(),
+  };
+  vm.runInNewContext(between("function insertComposerImageTags", "function readFileDataUrl")
+    + between("function attachmentFileName", "function clipboardAttachmentFiles"), context);
+  const png = name => new File(["png"], name, { type: "image/png" });
+  context.addAttachments([png("one.png"), new File(["{}"], "data.json"), png("two.png")]);
+  expect(input.value).toBe("먼저 [Image1] [Image2] 확인해줘");
+  expect(draft.map(item => item.imageNumber)).toEqual([1, null, 2]);
+  composerAttachments.children[0].children.at(-1).listeners.click();
+  expect(input.value).not.toContain("[Image1]");
+  expect(input.value).toContain("[Image2]");
+  expect(draft.at(-1).imageNumber).toBe(2);
+  input.selectionEnd = input.value.length;
+  composerAttachments.children.at(-1).children[1].listeners.click();
+  expect(input.value).toMatch(/확인해줘 \[Image2\]$/);
+  expect(input.focused).toBe(true);
 });

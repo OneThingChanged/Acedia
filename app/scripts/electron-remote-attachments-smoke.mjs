@@ -123,7 +123,7 @@ async function exercise(BrowserWindow, directory, kind, width) {
     assert.equal(submissions.length, 1);
     const image = uploaded.find(file => file.type === "image/png");
     const zips = [large, uploaded.find(file => file.name === "드롭 자료.zip")];
-    assert.deepEqual(submissions[0], { id: agent.id, message: `첨부 이미지:\n"${image.path}"\n\n첨부 파일:\n${zips.map(file => `"${file.path}"`).join("\n")}` });
+    assert.deepEqual(submissions[0], { id: agent.id, message: `[Image1] "${image.path}"\n\n첨부 파일:\n${zips.map(file => `"${file.path}"`).join("\n")}` });
     assert.equal(errors.length, 0, errors.join("\n"));
     console.log(`REMOTE_ZIP_ATTACHMENT_OK ${kind} ${width}px (9MB ZIP, picker, drop, paste, MIME normalization, PNG preview, limits, spoof rejection, file-only submit)`);
   } finally { if (!win.isDestroyed()) win.destroy(); await web.stop(); }
