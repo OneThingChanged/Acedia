@@ -4186,16 +4186,43 @@ const agentActivated = (agent) => !agentInitializing(agent) && statusOf(agent) !
   && (!agent?.runtimeStatus || agent.runtimeStatus === "running");
 const agentReady = (agent) => agentActivated(agent) && !agentBusy(agent) && !blockingPrompt(agent);
 
-function renderComposerQueue() {
+let renderedComposerQueue = null;
+let composerQueueRefreshPending = false;
+
+function composerQueueHasSelection(el) {
+  const selection = document.getSelection();
+  if (!selection || selection.isCollapsed) return false;
+  for (let i = 0; i < selection.rangeCount; i++) {
+    if (selection.getRangeAt(i).intersectsNode(el)) return true;
+  }
+  return false;
+}
+
+function renderComposerQueue({ preserveSelection = true } = {}) {
   const el = ui.composerQueue;
   if (!el) return;
+  const agent = selectedAgent();
+  const agentId = agent?.id ?? null;
+  const queue = queueForAgent(agentId, { create: false });
+  const error = queue.length ? sessionQueueErrors.get(agentId) : undefined;
+  const language = getLanguage();
+  const sameAgent = renderedComposerQueue?.agentId === agentId;
+  if (sameAgent && renderedComposerQueue.language === language && renderedComposerQueue.error === error
+    && renderedComposerQueue.entries.length === queue.length
+    && queue.every((message, index) => message === renderedComposerQueue.entries[index])) {
+    composerQueueRefreshPending = false;
+    return;
+  }
+  if (preserveSelection && sameAgent && composerQueueHasSelection(el)) {
+    composerQueueRefreshPending = true;
+    return;
+  }
+  composerQueueRefreshPending = false;
+  renderedComposerQueue = { agentId, error, language, entries: queue.slice() };
   const chatScroll = captureChatScroll();
   el.replaceChildren();
-  const agent = selectedAgent();
-  const queue = queueForAgent(agent?.id, { create: false });
   if (!agent || !queue.length) { el.hidden = true; restoreChatScroll(chatScroll); return; }
   el.hidden = false;
-  const error = sessionQueueErrors.get(agent.id);
   const head = make("div", "composer-queue-head", error === 'conversation-changed'
     ? t('대화가 변경되었습니다. 예약 내용을 확인하고 다시 보내세요.') : error === 'closed'
     ? t('세션을 닫아 예약 전송을 멈췄습니다.') : error === "outcome-unknown"
@@ -4206,13 +4233,17 @@ function renderComposerQueue() {
       ? t("예약 대기열 {0} · 세션 시작이 지연되고 있습니다. 실행되면 자동 전송합니다.", [queue.length])
       : t("예약 대기열 {0} · 이 세션이 준비되면 순서대로 전송", [queue.length]));
   if (error) {
+    const firstMessage = queue[0];
     const retry = make("button", "composer-queue-retry", error === "outcome-unknown"
       ? t("대화 확인 후 다시 보내기") : ['send-failed', 'composer-not-ready'].includes(error) ? t("전송 다시 확인") : t("세션 다시 활성화"));
     retry.type = "button";
     retry.addEventListener("click", () => {
+      const currentAgent = selectedAgent();
+      if (currentAgent?.id !== agentId || sessionQueues.get(agentId) !== queue
+        || queue[0] !== firstMessage || sessionQueueErrors.get(agentId) !== error) return;
       if (error === 'conversation-changed') {
         if (!window.confirm(t('변경된 대화에 예약 메시지를 보내시겠습니까?'))) return;
-        queue.forEach(entry => { entry.sessionId = conversationId(agent); });
+        queue.forEach(entry => { entry.sessionId = conversationId(currentAgent); });
       }
       if (error === "outcome-unknown") {
         if (!window.confirm(t("대화 기록에 이 메시지가 없고 터미널 입력란이 비어 있는지 확인했나요? 새 요청으로 다시 보내면 중복될 수 있습니다."))) return;
@@ -4231,13 +4262,15 @@ function renderComposerQueue() {
     }
   }
   el.appendChild(head);
-  queue.forEach((message, index) => {
+  queue.forEach(message => {
     const row = make("div", "composer-queue-item");
     row.appendChild(make("span", "composer-queue-text", message.text));
     const cancel = make("button", "composer-queue-cancel", "×");
     cancel.type = "button";
     cancel.title = t("예약 취소");
     cancel.addEventListener("click", () => {
+      const index = queue.indexOf(message);
+      if (index < 0 || sessionQueues.get(agent.id) !== queue) return;
       uncertainSubmissions.delete(message.requestId);
       blockedSubmissions.delete(message.requestId);
       queue.splice(index, 1);
@@ -4246,13 +4279,17 @@ function renderComposerQueue() {
         sessionQueueErrors.delete(agent.id);
         queueInputGate.clear(agent.id);
       }
-      renderComposerQueue();
+      renderComposerQueue({ preserveSelection: false });
     });
     row.appendChild(cancel);
     el.appendChild(row);
   });
   restoreChatScroll(chatScroll);
 }
+
+document.addEventListener("selectionchange", () => {
+  if (composerQueueRefreshPending) renderComposerQueue();
+});
 
 async function drainQueues() {
   if (drainingQueues || !nativePageActive) return;

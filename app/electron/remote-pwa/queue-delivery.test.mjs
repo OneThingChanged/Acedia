@@ -61,6 +61,85 @@ describe('Remote queue source without browser automation', () => {
   });
 });
 
+describe('Remote composer queue selection', () => {
+  function view() {
+    const node = (textContent = '') => ({
+      textContent, children: [], listeners: {},
+      append(...children) { this.children.push(...children); },
+      appendChild(child) { this.children.push(child); },
+      addEventListener(name, callback) { this.listeners[name] = callback; },
+    });
+    const mount = node();
+    mount.replaceChildren = vi.fn(() => { mount.children = []; });
+    const entries = ['첫 요청', '두 번째 요청'].map((text, index) => ({ text, requestId: `request-${index}` }));
+    const agent = { id: 'current' }, other = { id: 'other' };
+    let currentAgent = agent, selection = null;
+    const handlers = {};
+    const sessionQueues = new Map([[agent.id, entries], [other.id, [{ text: '다른 세션 요청' }]]]);
+    const context = {
+      ui: { composerQueue: mount }, selectedAgent: () => currentAgent, getLanguage: () => 'ko',
+      queueForAgent: id => sessionQueues.get(id) || [], sessionQueues, sessionQueueErrors: new Map(),
+      t: text => text, make: (_tag, _class, value) => node(value),
+      captureChatScroll: vi.fn(), restoreChatScroll: vi.fn(), queueInputGate: { clear: vi.fn() },
+      blockedSubmissions: new Set(), uncertainSubmissions: new Set(),
+      document: { getSelection: () => selection, addEventListener: (name, callback) => { handlers[name] = callback; } },
+    };
+    const source = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+    vm.runInNewContext(source.slice(source.indexOf('let renderedComposerQueue ='), source.indexOf('async function drainQueues()')), context);
+    const render = () => context.renderComposerQueue();
+    render();
+    return {
+      mount, entries, render, context,
+      select(inQueue = true) {
+        selection = { isCollapsed: false, rangeCount: 1, getRangeAt: () => ({ intersectsNode: el => inQueue && el === mount }) };
+        handlers.selectionchange();
+      },
+      switchSession() { currentAgent = other; render(); },
+    };
+  }
+
+  it('leaves the text nodes and scroll position alone on repeated state polls', () => {
+    const f = view();
+    const displayedText = f.mount.children[1].children[0];
+    f.render();
+    f.select();
+    f.render();
+    f.render();
+    expect(f.mount.children[1].children[0]).toBe(displayedText);
+    expect(f.mount.replaceChildren).toHaveBeenCalledOnce();
+    expect(f.context.restoreChatScroll).toHaveBeenCalledOnce();
+  });
+
+  it('paints the latest queue only once the selection moves outside it', () => {
+    const f = view();
+    const selectedRow = f.mount.children[1];
+    f.select();
+    f.entries.shift();
+    f.render();
+    f.entries.push({ text: '새 요청' });
+    f.render();
+    expect(f.mount.children[1]).toBe(selectedRow);
+    f.select(false);
+    expect(f.mount.children.slice(1).map(row => row.children[0].textContent)).toEqual(['두 번째 요청', '새 요청']);
+    expect(f.mount.replaceChildren).toHaveBeenCalledTimes(2);
+  });
+
+  it('resolves cancel buttons against the live entries and switches sessions immediately', () => {
+    const f = view();
+    const [first, second] = f.mount.children.slice(1);
+    f.select();
+    f.entries.shift();
+    f.entries.push({ text: '새 요청' });
+    f.render();
+    first.children[1].listeners.click();
+    expect(f.entries.map(entry => entry.text)).toEqual(['두 번째 요청', '새 요청']);
+    second.children[1].listeners.click();
+    expect(f.entries.map(entry => entry.text)).toEqual(['새 요청']);
+    f.switchSession();
+    expect(f.mount.children[1].children[0].textContent).toBe('다른 세션 요청');
+  });
+});
+
 describe('Remote Claude delivery mode', () => {
   function composer() {
     const agent = { id: 'claude', aiToolId: 'claude', status: 'working' };
