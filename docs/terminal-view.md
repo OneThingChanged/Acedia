@@ -63,6 +63,9 @@ Qwen 0.25.1 draft and cursor movement without sending a model request. The teste
 68 PTY chunks became 31 output segments, with the same final terminal content.
 Existing Qwen processes acquire the launch setting after session Restart; the
 release publication is tracked in [1.8.1.82](release-1-8-1-82.md).
+Since 1.8.2.65, Windows local Qwen sessions in the alternate screen also group
+ConPTY's intermediate resize output with Qwen's next synchronized screen erase.
+The host releases any buffered bytes after 250 ms if the repaint does not arrive.
 
 ## Highlighted path boundaries
 

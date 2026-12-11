@@ -45,6 +45,62 @@ it('releases a missing frame end within the watchdog, bounds memory and cancels 
   } finally { filter.dispose(); vi.useRealTimers(); }
 });
 
+it('keeps the previous Qwen viewport visible until the first complete ConPTY resize repaint', async () => {
+  const dimensions = { cols: 80, rows: 14 };
+  const baseline = createTerminal(dimensions.cols, dimensions.rows);
+  const terminal = createTerminal(dimensions.cols, dimensions.rows);
+  const filter = new SynchronizedTerminalFilter({ resizeDimensions: dimensions });
+  const firstScreen = '\x1b[?1049h\x1b[12;1HType your message';
+  const intermediate = '\x1b[8;1HType your message';
+  const redraw = '\x1b[?2026h\x1b[2J\x1b[H\x1b[?2026h한글 응답\x1b[?2026l\x1b[8;1HType your message\x1b[?2026l';
+  const promptCount = view => bufferLines(view, 0, view.rows).filter(row => row.includes('Type your message')).length;
+  try {
+    await writeTerminal(baseline, firstScreen + intermediate);
+    expect(promptCount(baseline)).toBe(2);
+
+    await pushToTerminal(filter, terminal, firstScreen);
+    filter.resize(80, 10);
+    expect(await pushToTerminal(filter, terminal, intermediate)).toBe('');
+    expect(promptCount(terminal)).toBe(1);
+    expect(bufferLines(terminal, 11, 1)[0]).toContain('Type your message');
+    const output = await pushToTerminal(filter, terminal, redraw);
+    expect(output).toBe('\x1b[?2026h' + intermediate + '\x1b[2J\x1b[H한글 응답\x1b[8;1HType your message\x1b[?2026l');
+    expect(promptCount(terminal)).toBe(1);
+    expect(bufferLines(terminal, 0, 1)[0]).toContain('한글 응답');
+  } finally {
+    filter.dispose();
+    baseline.dispose();
+    terminal.dispose();
+  }
+});
+
+it('forwards Qwen output when a resize does not produce a synchronized full repaint', () => {
+  vi.useFakeTimers();
+  const filter = new SynchronizedTerminalFilter({ resizeDimensions: { cols: 80, rows: 14 } });
+  const release = vi.fn();
+  filter.setOutputSink(release);
+  try {
+    filter.resize(80, 12);
+    expect(filter.push('normal screen')).toBe('normal screen');
+    filter.push('\x1b[?1049h');
+    filter.resize(80, 12);
+    expect(filter.push('same size')).toBe('same size');
+    const openFrame = '\x1b[?2026h\x1b[2Jexisting frame';
+    expect(filter.push(openFrame)).toBe('');
+    filter.resize(80, 10);
+    const transition = '\x1b[?2026ltransitional viewport';
+    expect(filter.push(transition)).toBe('');
+    const partial = '\x1b[?2026hpartial update\x1b[?2026l';
+    expect(filter.push(partial)).toBe('');
+    vi.advanceTimersByTime(250);
+    expect(release).toHaveBeenCalledExactlyOnceWith(openFrame + transition + partial);
+    expect(filter.push('next')).toBe('next');
+  } finally {
+    filter.dispose();
+    vi.useRealTimers();
+  }
+});
+
 function createTerminal(cols = 20, rows = 4) {
   return new Terminal({ cols, rows, scrollback: 100, allowProposedApi: true });
 }

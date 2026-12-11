@@ -5,6 +5,7 @@ const ERASE_VIEWPORT = `${ESC}[2J`;
 const ERASE_SCROLLBACK = `${ESC}[3J`;
 const SYNC_OUTPUT_START = `${ESC}[?2026h`;
 const SYNC_OUTPUT_END = `${ESC}[?2026l`;
+const RESIZE_REPAINT_TIMEOUT_MS = 250;
 const DEFAULT_ROWS = 30;
 const DEFAULT_COLS = 120;
 const SHADOW_SCROLLBACK = 5000;
@@ -394,7 +395,7 @@ export class CodexScrollbackFilter {
  * A bounded watchdog releases malformed frames instead of freezing a session.
  */
 export class SynchronizedTerminalFilter {
-  constructor({ maxCharacters = 512 * 1024, timeoutMs = 100 } = {}) {
+  constructor({ maxCharacters = 512 * 1024, timeoutMs = 100, resizeDimensions = null } = {}) {
     this.maxCharacters = maxCharacters;
     this.timeoutMs = timeoutMs;
     this.pending = '';
@@ -404,6 +405,9 @@ export class SynchronizedTerminalFilter {
     this.timer = null;
     this.sink = null;
     this.disposed = false;
+    this.resizeDimensions = resizeDimensions;
+    this.alternateScreen = false;
+    this.resizeStart = null;
   }
 
   setOutputSink(sink) { this.sink = sink; }
@@ -415,7 +419,7 @@ export class SynchronizedTerminalFilter {
     const output = [];
     let cursor = 0;
     const accept = value => {
-      if (this.depth) { this.frame.push(value); this.frameLength += value.length; }
+      if (this.depth || this.resizeStart !== null) { this.frame.push(value); this.frameLength += value.length; }
       else output.push(value);
     };
     while (cursor < input.length) {
@@ -424,36 +428,59 @@ export class SynchronizedTerminalFilter {
       accept(input.slice(cursor, escape));
       const sequence = readEscapeSequence(input, escape);
       if (!sequence?.complete) { this.pending = input.slice(escape); break; }
+      if (sequence.value === `${ESC}[?1049h`) this.alternateScreen = true;
+      if (sequence.value === `${ESC}[?1049l`) this.alternateScreen = false;
       if (sequence.value === SYNC_OUTPUT_START) {
         this.depth += 1;
         accept(sequence.value);
       } else if (sequence.value === SYNC_OUTPUT_END && this.depth) {
         accept(sequence.value);
         this.depth -= 1;
-        if (!this.depth) output.push(this.#drain(false));
+        if (!this.depth) {
+          if (this.resizeStart === null) output.push(this.#drain(false));
+          else if (this.frame.includes(ERASE_VIEWPORT, this.resizeStart)) output.push(this.#drain(false, true));
+        }
       } else accept(sequence.value);
       cursor = sequence.end;
     }
     if (this.frameLength + this.pending.length > this.maxCharacters) output.push(this.finish());
-    if ((this.depth || this.pending) && !this.timer && this.sink) {
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        if (!this.disposed) this.sink?.(this.finish());
-      }, this.timeoutMs);
-      this.timer.unref?.();
-    } else if (!this.depth && !this.pending) this.#clearTimer();
+    if (this.depth || this.pending || this.resizeStart !== null) this.#scheduleTimer();
+    else this.#clearTimer();
     return output.join('');
   }
 
+  #scheduleTimer() {
+    if (!this.timer && this.sink) {
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        if (!this.disposed) this.sink?.(this.finish());
+      }, this.resizeStart === null ? this.timeoutMs : RESIZE_REPAINT_TIMEOUT_MS);
+      this.timer.unref?.();
+    }
+  }
+
   #clearTimer() { if (this.timer) clearTimeout(this.timer); this.timer = null; }
-  #drain(recover) {
-    const value = this.frame.join('') + this.pending + (recover && this.depth ? SYNC_OUTPUT_END : '');
+  #drain(recover, wrapResize = false) {
+    const parts = wrapResize
+      ? this.frame.filter(part => part !== SYNC_OUTPUT_START && part !== SYNC_OUTPUT_END)
+      : this.frame;
+    const value = parts.join('') + this.pending + (recover && this.depth ? SYNC_OUTPUT_END : '');
     this.frame = []; this.frameLength = 0; this.pending = ''; this.depth = 0;
+    this.resizeStart = null;
     this.#clearTimer();
-    return value;
+    return wrapResize ? SYNC_OUTPUT_START + value + SYNC_OUTPUT_END : value;
   }
   finish() { return this.#drain(true); }
-  resize() {}
+  resize(cols, rows) {
+    if (!this.resizeDimensions || (cols === this.resizeDimensions.cols && rows === this.resizeDimensions.rows)) return;
+    this.resizeDimensions = { cols, rows };
+    if (!this.alternateScreen || this.resizeStart !== null) return;
+    // ConPTY can publish an unbracketed transitional viewport after a resize.
+    // Keep it in the same paint as Qwen's next synchronized full-screen erase.
+    this.resizeStart = this.frame.length;
+    this.#clearTimer();
+    this.#scheduleTimer();
+  }
   dispose() { this.#clearTimer(); this.disposed = true; this.frame = []; this.pending = ''; this.sink = null; }
 }
 

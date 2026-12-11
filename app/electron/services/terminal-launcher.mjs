@@ -261,7 +261,9 @@ export function createTerminalLauncher({
     const outputFilter =
       aiToolId === "codex"
         ? new CodexScrollbackFilter(ptyRows, ptyCols)
-        : aiToolId === 'qwen' ? new SynchronizedTerminalFilter()
+        : aiToolId === 'qwen' ? new SynchronizedTerminalFilter({
+          resizeDimensions: !ssh && platform === 'win32' ? { cols: ptyCols, rows: ptyRows } : null,
+        })
           : aiToolId === 'claude' && !ssh ? new TrackedTerminalFilter(ptyRows, ptyCols) : new PassThroughTerminalFilter();
     let processHandle;
     const agyLaunchId = !ssh && aiToolId === "agy" ? randomUUID() : "";

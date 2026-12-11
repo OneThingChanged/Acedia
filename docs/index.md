@@ -105,6 +105,8 @@ Newest first. A record's own `status` says whether that version was published.
 
 ### Standard EXE
 
+* [Acedia 1.8.2.65](release-1-8-2-65.md) - 로컬 Qwen Dangerous 모드의 npm 설치 확인 자동 승인.
+
 * [Acedia 1.8.2.64](release-1-8-2-64.md) - Qwen 세션별 로컬 모델 연결과 즉시 채팅 전송의 터미널 초안 처리.
 
 * [Acedia 1.8.2.62](release-1-8-2-62.md) - Remote와 Dashboard 예약 대기열의 텍스트 선택 유지.
