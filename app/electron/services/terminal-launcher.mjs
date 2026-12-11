@@ -163,8 +163,14 @@ export function createTerminalLauncher({
       // Our desktop and Remote xterm 6 renderers support DEC 2026; let the CLI
       // bracket erase/repaint writes so intermediate empty frames stay hidden.
       // Preserve explicit opt-outs and avoid advertising a remote SSH terminal.
-      if (!ssh && aiToolId === 'qwen' && launchEnvironment.QWEN_CODE_SYNCHRONIZED_OUTPUT === undefined) {
-        launchEnvironment.QWEN_CODE_SYNCHRONIZED_OUTPUT = '1';
+      if (!ssh && aiToolId === 'qwen') {
+        launchEnvironment.QWEN_CODE_SYNCHRONIZED_OUTPUT ??= '1';
+        const [command, ...cliArgs] = splitGeneratedCommand(asString(args.initCommand));
+        // Qwen's --yolo covers tool permissions. npm handles its own install prompt.
+        if (command === 'qwen' && cliArgs.includes('--yolo')
+          && !Object.keys(launchEnvironment).some(key => key.toLowerCase() === 'npm_config_yes')) {
+          launchEnvironment.npm_config_yes = 'true';
+        }
       }
       const modelArgs = ["codex", "claude"].includes(aiToolId) ? sessionModelArgs(args.modelSettings, args.launchOptions, aiToolId) : [];
       const referenceArgs = referenceFolderArgs(args.sessionReferenceFolders, aiToolId, Boolean(ssh));

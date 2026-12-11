@@ -98,6 +98,23 @@ describe("terminal launch lifecycle", () => {
     expect(f.dependencies.spawnProcess.mock.calls[2][2].env).not.toHaveProperty('QWEN_CODE_SYNCHRONIZED_OUTPUT');
     expect(f.dependencies.baseEnv).not.toHaveProperty('QWEN_CODE_SYNCHRONIZED_OUTPUT');
   });
+  it('defaults npm install confirmation to yes only for local Qwen Dangerous launches', async () => {
+    const f = fixture();
+    for (const [id, options] of Object.entries({
+      dangerous: { aiToolId: 'qwen', initCommand: 'qwen --yolo' },
+      normal: { aiToolId: 'qwen', initCommand: 'qwen' },
+      codex: { aiToolId: 'codex', initCommand: 'codex --yolo' },
+      ssh: { aiToolId: 'qwen', initCommand: 'qwen --yolo', ssh: { host: 'fixture.invalid', user: 'test', authMethod: 'key' } },
+      override: { aiToolId: 'qwen', initCommand: 'qwen --yolo',
+        launchOptions: { env: [{ name: 'NPM_CONFIG_YES', value: 'false' }] } },
+    })) {
+      await f.launch({ ...f.args, id, ...options });
+      const env = f.dependencies.spawnProcess.mock.lastCall[2].env;
+      expect(env.npm_config_yes).toBe(id === 'dangerous' ? 'true' : undefined);
+      if (id === 'override') expect(env.NPM_CONFIG_YES).toBe('false');
+    }
+    expect(f.dependencies.baseEnv).not.toHaveProperty('npm_config_yes');
+  });
   it('refreshes newly installed CLI paths before per-session environment overrides, preserving account isolation', async () => {
     const f = fixture(), refreshPath = vi.fn(env => ({ ...env, Path: env.Path + ';new-install' }));
     const launch = createTerminalLauncher({ ...f.dependencies, refreshPath, platform: 'win32', defaultShell: () => 'powershell.exe' });
