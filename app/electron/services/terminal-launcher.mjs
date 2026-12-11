@@ -7,6 +7,7 @@ import { selectedAccountId } from "./provider-accounts.mjs";
 import { normalizeSessionModel, sessionModelArgs } from "../shared/session-model.mjs";
 import { updateNativeSessionModel } from "./session-model-memory.mjs";
 import { normalizeLaunchOptions } from "../shared/launch-options.mjs";
+import { probeQwenLocalModel, qwenLocalModelLaunchArgs } from './qwen-local-model.mjs';
 import { codexRemoteTuiArgs } from "./account-pool-session.mjs";
 import { guiTerminalEnvironment } from "./dev-terminal-environment.mjs";
 import { refreshWindowsPath } from './executable-path.mjs';
@@ -87,6 +88,13 @@ export function createTerminalLauncher({
     let nativeModel;
     const ssh = args.ssh ? asObject(args.ssh) : null;
     if (ssh && args.launchOptions) throw new Error("Advanced launch settings are available for local sessions only.");
+    const launchOptions = normalizeLaunchOptions(args.launchOptions);
+    const localModel = launchOptions?.qwenLocalModel;
+    if (localModel && aiToolId !== 'qwen') throw new Error('로컬 모델 연결은 Qwen 세션에서 지원합니다.');
+    if (localModel) {
+      const status = await probeQwenLocalModel(localModel);
+      if (!status.ready) throw new Error(`Qwen 로컬 모델 연결 실패 (${status.reason}) · ${localModel.model} · ${localModel.baseUrl}`);
+    }
     let executable;
     let shellArgs;
     let reversePort = null;
@@ -150,6 +158,7 @@ export function createTerminalLauncher({
       }
       const ptyCols = asPositiveInt(args.cols, 120);
       const launchEnvironment = mergeLaunchEnvironment(ssh ? accountEnv : refreshPath(accountEnv), args.launchOptions, platform);
+      const localModelArgs = localModel ? qwenLocalModelLaunchArgs(localModel, launchEnvironment) : [];
       // Qwen does not recognize xterm-256color as synchronized-output capable.
       // Our desktop and Remote xterm 6 renderers support DEC 2026; let the CLI
       // bracket erase/repaint writes so intermediate empty frames stay hidden.
@@ -159,7 +168,6 @@ export function createTerminalLauncher({
       }
       const modelArgs = ["codex", "claude"].includes(aiToolId) ? sessionModelArgs(args.modelSettings, args.launchOptions, aiToolId) : [];
       const referenceArgs = referenceFolderArgs(args.sessionReferenceFolders, aiToolId, Boolean(ssh));
-      const launchOptions = normalizeLaunchOptions(args.launchOptions);
       const poolLaunch = !ssh && aiToolId === "codex" ? await accountPoolLaunch(id,
         args.codexPoolAccountId || null, args.poolResumeOwnerId || null, {
           defaultAccountId: args.codexPoolDefaultAccountId,
@@ -194,7 +202,8 @@ export function createTerminalLauncher({
       ], cwd) : null;
       const launchCommand = ssh ? "" : prepareLaunchCommand(nativeArgs ? "codex" : asString(args.initCommand).trim(), nativeArgs ? { ...launchOptions, args: [] } : args.launchOptions, {
         shell: executable, toolId: aiToolId, env: launchEnvironment, platform,
-        extraArgs: [...(nativeArgs ?? []), ...(poolLaunch?.args ?? []), ...(nativeArgs ? [] : [...modelArgs, ...referenceArgs]), ...instructionArgs, ...(initialPrompt ? [initialPrompt] : [])],
+        extraArgs: [...(nativeArgs ?? []), ...(poolLaunch?.args ?? []), ...(nativeArgs ? [] : [...modelArgs, ...referenceArgs]),
+          ...localModelArgs, ...instructionArgs, ...(initialPrompt ? [initialPrompt] : [])],
       });
       const ptyRows = asPositiveInt(args.rows, 30);
       const startupHookInventory = poolLaunch?.startupHookInventory;

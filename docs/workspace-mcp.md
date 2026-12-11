@@ -751,6 +751,9 @@ Codex 라우팅 계정**이며 Claude, SSH, 다른 작업창에 분리된 세션
 
 ## 기존 세션 Dangerous 설정
 
+같은 `acedia_session_settings` 도구에서 로컬 Qwen의 다음 시작용 모델 연결을
+읽고 저장할 수 있다. 용도와 요청 필드는 [Qwen 세션의 로컬 모델](qwen-local-model.md#로컬-api와-mcp)에 있다.
+
 [Standard EXE 1.8.1.87](release-1-8-1-87.md)부터 `acedia_session_settings`와 인증된
 `POST /integration/v1/workspace/session-settings`를 제공한다. 업데이트 배포본을 적용한 뒤
 호출하는 CLI를 다시 시작해야 새 MCP 도구를 사용할 수 있다. UI 자동화나 Computer Use는 필요하지 않다.

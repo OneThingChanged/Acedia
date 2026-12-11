@@ -24,7 +24,8 @@ import { remoteAgentStatus, remoteAgentView } from './lib/remoteSessionProjectio
 import { PixelOffice, PixelOfficeIcon } from './components/PixelOffice';
 import { loadRightPanelView, LS_RIGHT_PANEL_VIEW } from './lib/pixelOffice';
 import { normalizeBoardPosition, normalizeProjectHierarchy, removeProjectRelationships, resolveProjectSettings, updateProjectHierarchy } from "./lib/projectHierarchy";
-import { normalizeLaunchOptions } from "./lib/launchOptions";
+import { launchOptionsProblem, normalizeLaunchOptions } from "./lib/launchOptions";
+import { sameQwenLocalModel, type QwenLocalModel } from "../electron/shared/qwen-local-model.mjs";
 import { normalizeSessionModel, sessionModelArgs, type SessionModel } from "../electron/shared/session-model.mjs";
 import { switchProviderAccount } from "./lib/codexAccounts";
 import { makeAccountHandoff } from "./lib/accountHandoff";
@@ -1281,6 +1282,7 @@ function App() {
         sshHostId: a.sshHostId ?? null,
         dangerous: a.dangerous,
         modelSettings: a.modelSettings,
+        qwenLocalModel: a.aiToolId === 'qwen' ? a.launchOptions?.qwenLocalModel : undefined,
         sidebarArchived: a.sidebarArchived,
         sidebarShowInactiveChildren: a.sidebarShowInactiveChildren,
         sessionHierarchy: a.sessionHierarchy ? {
@@ -4141,7 +4143,9 @@ function App() {
         await complete({ ok: true });
       }).catch(async error => { await complete({ ok: false, error: String(error).slice(0, 1000), statusCode: [400, 404, 409, 503].includes(error?.statusCode) ? error.statusCode : 500 }); });
     }).then(track);
-    listen<{ requestId: string; id: string; aiToolId: string; dangerous: boolean; expectedDangerous: boolean }>('remote:session-launch-settings', event => {
+    listen<{ requestId: string; id: string; aiToolId: string } & (
+      { dangerous: boolean; expectedDangerous: boolean } | { qwenLocalModel: QwenLocalModel | null; expectedQwenLocalModel: QwenLocalModel | null }
+    )>('remote:session-launch-settings', event => {
       const payload = event.payload;
       if (cancelled || !payload?.requestId || !payload.id) return;
       const complete = (result: { ok: boolean; error?: string; statusCode?: 400 | 404 | 409 | 500 | 503 }) => invoke('complete_session_launch_settings', {
@@ -4152,17 +4156,29 @@ function App() {
         const agent = agentsRef.current.find(item => item.id === payload.id);
         if (!agent) { await complete({ ok: false, error: '세션을 찾을 수 없습니다.', statusCode: 404 }); return; }
         const project = projectsRef.current.find(item => item.id === agent.projectId);
-        if (agent.aiToolId !== payload.aiToolId || !toolForId(agent.aiToolId).dangerousFlag
+        if (agent.aiToolId !== payload.aiToolId
           || agent.sshHostId || project?.sshHostId || detachedAgentIdsRef.current.has(agent.id)) {
           await complete({ ok: false, error: '기본 작업창의 로컬 세션을 선택하세요.', statusCode: 409 }); return;
         }
-        if (typeof payload.dangerous !== 'boolean' || typeof payload.expectedDangerous !== 'boolean') {
-          await complete({ ok: false, error: '올바른 Dangerous 설정이 필요합니다.', statusCode: 400 }); return;
+        const conflict = { ok: false, error: '실행 옵션이 변경되었습니다. 다시 조회하세요.', statusCode: 409 } as const;
+        let patch: Partial<Agent>;
+        if ('qwenLocalModel' in payload) {
+          const current = agent.launchOptions?.qwenLocalModel;
+          if (agent.aiToolId !== 'qwen' || (!sameQwenLocalModel(current, payload.expectedQwenLocalModel)
+            && !sameQwenLocalModel(current, payload.qwenLocalModel))) { await complete(conflict); return; }
+          const options = { ...agent.launchOptions, qwenLocalModel: payload.qwenLocalModel };
+          if (launchOptionsProblem(options)) {
+            await complete({ ok: false, error: '로컬 모델 연결과 기존 고급 실행 설정을 확인하세요.', statusCode: 400 }); return;
+          }
+          patch = { launchOptions: normalizeLaunchOptions(options) };
+        } else {
+          if (!toolForId(agent.aiToolId).dangerousFlag || typeof payload.dangerous !== 'boolean' || typeof payload.expectedDangerous !== 'boolean') {
+            await complete({ ok: false, error: '올바른 Dangerous 설정이 필요합니다.', statusCode: 400 }); return;
+          }
+          if (agent.dangerous !== payload.expectedDangerous && agent.dangerous !== payload.dangerous) { await complete(conflict); return; }
+          patch = { dangerous: payload.dangerous };
         }
-        if (agent.dangerous !== payload.expectedDangerous && agent.dangerous !== payload.dangerous) {
-          await complete({ ok: false, error: '실행 옵션이 변경되었습니다. 다시 조회하세요.', statusCode: 409 }); return;
-        }
-        const next = agentsRef.current.map(item => item.id === agent.id ? { ...item, dangerous: payload.dangerous } : item);
+        const next = agentsRef.current.map(item => item.id === agent.id ? { ...item, ...patch } : item);
         const stored = mergeStoredByIdForWrite(next.map(storedAgentFromAgent),
           parseStoredArray<StoredAgent>(readLocalStorageValue(LS_AGENTS)), removedAgentIdsRef.current);
         const json = JSON.stringify(stored);

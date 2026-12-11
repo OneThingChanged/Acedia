@@ -51,6 +51,8 @@ export function AdvancedLaunchOptions({
     envReserved: text("계정 인증·터미널·앱 연결에 사용하는 환경변수는 변경할 수 없습니다.", "Account, terminal, and app integration environment variables are managed by the app."),
     envValue: text("환경변수 값에는 NUL 문자를 넣을 수 없습니다.", "Environment values cannot contain NUL characters."),
     envDuplicate: text("같은 이름의 환경변수가 있습니다. 중복 행을 삭제하거나 이름을 바꾸세요.", "Duplicate environment variable name. Rename it or remove the duplicate row."),
+    qwenLocalModel: text("이 PC의 OpenAI 호환 주소와 모델 ID를 입력하세요.", "Enter a loopback OpenAI-compatible URL and a model ID."),
+    qwenLocalModelArgs: text("로컬 모델 연결과 중복되는 모델·인증·프록시 인수를 제거하세요.", "Remove advanced arguments that override the local model connection."),
   };
   const change = (next: LaunchOptions, useCustom = custom) => {
     setDraft(next);
@@ -97,6 +99,25 @@ export function AdvancedLaunchOptions({
           {" · "}{text("환경변수 " + (normalized?.env.length ?? 0) + "개", (normalized?.env.length ?? 0) + " variables")}
         </span>
       </summary>
+      {toolId === 'qwen' && <section className="advanced-launch-section">
+        <div className="advanced-launch-heading">
+          <span>{text("모델 연결", "Model connection")}</span>
+          <div className="advanced-launch-mode" role="group" aria-label={text("모델 연결", "Model connection")}>
+            <button type="button" aria-pressed={!draft.qwenLocalModel}
+              onClick={() => change({ ...draft, qwenLocalModel: undefined })}>{text("기존 Qwen 설정", "Qwen settings")}</button>
+            <button type="button" aria-pressed={!!draft.qwenLocalModel}
+              onClick={() => change({ ...draft, qwenLocalModel: draft.qwenLocalModel ?? { baseUrl: "", model: "" } })}>{text("로컬 OpenAI 호환", "Local OpenAI-compatible")}</button>
+          </div>
+        </div>
+        {draft.qwenLocalModel && <div className="advanced-launch-list">
+          <label htmlFor={id + "-local-url"}>{text("서버 주소", "Server URL")}</label>
+          <input id={id + "-local-url"} placeholder="http://127.0.0.1:8080/v1" value={draft.qwenLocalModel.baseUrl} spellCheck={false} {...finish}
+            onChange={e => edit({ ...draft, qwenLocalModel: { ...draft.qwenLocalModel!, baseUrl: e.target.value } })} />
+          <label htmlFor={id + "-local-model"}>{text("모델 ID", "Model ID")}</label>
+          <input id={id + "-local-model"} value={draft.qwenLocalModel.model} spellCheck={false} {...finish}
+            onChange={e => edit({ ...draft, qwenLocalModel: { ...draft.qwenLocalModel!, model: e.target.value } })} />
+        </div>}
+      </section>}
       <section className="advanced-launch-section" {...settingTarget(settingsPrefix && settingsPrefix + ".executable")}>
         <div className="advanced-launch-heading">
           <label htmlFor={id + "-path"}>{text("CLI 실행 경로", "CLI executable path")}<SettingScope id={settingsPrefix && settingsPrefix + ".executable"} /></label>

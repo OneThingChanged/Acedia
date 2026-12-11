@@ -6,7 +6,10 @@ afterEach(() => { for (const instance of instances.splice(0)) instance.close(); 
 function fixture(extra = {}) {
   const agent = { id: 'target', aiToolId: 'codex', dangerous: false, ...extra };
   const active = new Set();
-  const dispatch = vi.fn(() => true), verifySaved = vi.fn(async item => { agent.dangerous = item.dangerous; });
+  const dispatch = vi.fn(() => true), verifySaved = vi.fn(async item => {
+    if (Object.hasOwn(item, 'qwenLocalModel')) agent.qwenLocalModel = item.qwenLocalModel;
+    else agent.dangerous = item.dangerous;
+  });
   const service = new SessionLaunchSettings({ agentFor: id => id === agent.id ? agent : null,
     active: id => active.has(id), dispatch, verifySaved, timeoutMs: 100 });
   instances.push(service);
@@ -33,6 +36,19 @@ it('saves next-start settings for an active target without claiming a live polic
   }
   const disabled = f.save(false, true); await f.service.complete({ ...f.dispatch.mock.calls[2][0], ok: true });
   expect(await disabled).toMatchObject({ dangerous: false, saved: true });
+});
+
+it('saves and removes a Qwen local model independently of Dangerous mode, with compare-and-set', async () => {
+  const f = fixture({ aiToolId: 'qwen', dangerous: true });
+  const model = { baseUrl: 'http://127.0.0.1:8080/v1', model: 'gguf-model' };
+  const set = (qwenLocalModel, expectedQwenLocalModel) => f.service.handle({ sessionId: 'target', qwenLocalModel, expectedQwenLocalModel });
+  const save = set(model, null);
+  await f.service.complete({ ...f.dispatch.mock.calls[0][0], ok: true });
+  expect(await save).toMatchObject({ qwenLocalModel: model, dangerous: true, saved: true });
+  await expect(set({ ...model, model: 'another' }, null)).rejects.toMatchObject({ statusCode: 409 });
+  const removal = set(null, model);
+  await f.service.complete({ ...f.dispatch.mock.calls[1][0], ok: true });
+  expect(await removal).toMatchObject({ qwenLocalModel: null, dangerous: true, saved: true });
 });
 it('rejects unsupported, SSH and detached targets and stale no-change requests', async () => {
   for (const extra of [{ aiToolId: 'none' }, { aiToolId: 'cline' }, { sshHostId: 'ssh' }, { detached: true }]) {

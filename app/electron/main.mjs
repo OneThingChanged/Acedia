@@ -90,6 +90,7 @@ import { CodexCapacityRetry, codexRetryPromptReady } from "./services/codex-capa
 import { RemoteSessionCreateBroker } from "./services/remote-session-create-broker.mjs";
 import { WorkspaceManagement } from "./services/workspace-management.mjs";
 import { SessionLaunchSettings } from "./services/session-launch-settings.mjs";
+import { normalizeQwenLocalModel, sameQwenLocalModel } from "./shared/qwen-local-model.mjs";
 import { SessionRouting } from "./services/session-routing.mjs";
 import { SessionRelocation } from "./services/session-relocation.mjs";
 import { SessionStart } from "./services/session-start.mjs";
@@ -1270,13 +1271,18 @@ const sessionLaunchSettings = new SessionLaunchSettings({
     const snapshot = await readStorageSnapshot();
     const agents = JSON.parse(snapshot?.values?.['multiagent.agents.v1'] || '[]');
     const saved = agents.find(item => item.id === payload.id);
-    if (!saved || saved.aiToolId !== payload.aiToolId || saved.dangerous !== payload.dangerous) {
+    const localModelChange = Object.hasOwn(payload, 'qwenLocalModel');
+    const matches = localModelChange ? sameQwenLocalModel(saved?.launchOptions?.qwenLocalModel, payload.qwenLocalModel)
+      : saved?.dangerous === payload.dangerous;
+    if (!saved || saved.aiToolId !== payload.aiToolId || !matches) {
       throw Object.assign(new Error('저장된 세션 실행 옵션을 확인하지 못했습니다. 다시 조회하세요.'), { statusCode: 409 });
     }
     // Make an immediate API read agree with the acknowledged disk snapshot,
     // without waiting for React's next monitor-sync effect.
     const state = monitorService.state;
-    state.agents = (state.agents || []).map(item => item.id === payload.id ? { ...item, dangerous: saved.dangerous } : item);
+    const patch = localModelChange ? { qwenLocalModel: normalizeQwenLocalModel(saved.launchOptions?.qwenLocalModel) }
+      : { dangerous: saved.dangerous };
+    state.agents = (state.agents || []).map(item => item.id === payload.id ? { ...item, ...patch } : item);
   },
 });
 const sessionRouting = new SessionRouting({

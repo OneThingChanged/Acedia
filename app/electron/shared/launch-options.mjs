@@ -1,3 +1,5 @@
+import { normalizeQwenLocalModel } from './qwen-local-model.mjs';
+
 const protectedNames = new Set([
   "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME",
   "CODEX_HOME", "CLAUDE_CONFIG_DIR", "QWEN_CODE_HOME",
@@ -24,10 +26,13 @@ export function normalizeLaunchOptions(raw) {
     .filter(x => x && typeof x.name === "string" && typeof x.value === "string")
     .map(x => ({ name: x.name.trim(), value: x.value }))
     .filter(x => x.name || x.value) : [];
-  return executable || args.length || env.length ? { executable, args: [...args], env } : undefined;
+  const qwenLocalModel = normalizeQwenLocalModel(raw.qwenLocalModel);
+  return executable || args.length || env.length || qwenLocalModel
+    ? { executable, args: [...args], env, ...(qwenLocalModel ? { qwenLocalModel } : {}) } : undefined;
 }
 
 export function launchOptionsProblem(raw) {
+  if (raw?.qwenLocalModel != null && !normalizeQwenLocalModel(raw.qwenLocalModel)) return "qwenLocalModel";
   const value = normalizeLaunchOptions(raw);
   if (!value) return null;
   if (value.executable && (!/^(?:[A-Za-z]:[\\/]|[\\/]{2}|\/)/.test(value.executable) || /[\x00-\x1f"]/.test(value.executable))) return "path";
@@ -37,6 +42,7 @@ export function launchOptionsProblem(raw) {
   if (value.args.some(x => /[\x00-\x1f]/.test(x))) return "args";
   const managedArgs = /^(?:resume$|--resume(?:=|$)|-r$|--id(?:=|$)|--remote(?:=|$)|--remote-auth-token-env(?:=|$)|--no-alt-screen(?:=|$)|--dangerously-skip-permissions(?:=|$)|--dangerously-bypass-approvals-and-sandbox(?:=|$)|--yolo(?:=|$))/;
   if (value.args.some(x => managedArgs.test(x) || /^(?:(?:-c|--config)[= ]*)?cli_auth_credentials_store\s*=/.test(x))) return "managedArgs";
+  if (value.qwenLocalModel && value.args.some(arg => /^(?:-m(?:$|=)|--(?:model|auth-type|openai-api-key|openai-base-url|advisor|fallback-model|proxy|telemetry)(?:$|=))/.test(arg))) return "qwenLocalModelArgs";
   const names = new Set();
   for (const item of value.env) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(item.name)) return "envName";
