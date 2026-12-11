@@ -1,7 +1,7 @@
 ---
 type: Feature
 title: Qwen 세션의 로컬 모델
-status: source
+status: stable
 last_updated: 2026-12-12
 ---
 

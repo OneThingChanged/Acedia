@@ -1,5 +1,9 @@
 # OKF Update Log
 
+## 2026-12-12
+
+* **1.8.2.64 EXE release**. Published from product commit `fbc384e`. Local Qwen sessions can select a model server and model ID. Immediate chat sends clear a verified draft in an idle local Codex or Claude terminal before sending. Windows tests, packaged checks, and public update download verification passed. [Release record](release-1-8-2-64.md)
+
 ## 2026-12-11
 
 * **1.8.2.62 EXE release**. Published from product commit `262cd75`. The Remote and Dashboard message queue preserves text selection during automatic refreshes. Windows tests, packaged checks, and public update download verification passed. [Release record](release-1-8-2-62.md)
