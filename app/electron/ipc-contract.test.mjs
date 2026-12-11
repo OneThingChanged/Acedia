@@ -105,10 +105,10 @@ describe("Electron IPC contract", () => {
     }
   });
   it("validates whole Chat submissions before any paste or Enter can reach a terminal", () => {
-    const args = { id: "session", sessionId: "native-conversation", message: "첫 줄\n둘째 줄" };
+    const args = { id: "session", sessionId: "native-conversation", message: "첫 줄\n둘째 줄", replaceDraft: true };
     expect(contract.assertInvokeRequest("submit_chat_message", args)).toEqual(args);
     for (const invalid of [{ ...args, id: "" }, { ...args, message: " " }, { ...args, message: 123 },
-      { ...args, message: "x".repeat(1024 * 1024 + 1) }, { ...args, sessionId: 123 }, { ...args, steering: "yes" }]) {
+      { ...args, message: "x".repeat(1024 * 1024 + 1) }, { ...args, sessionId: 123 }, { ...args, steering: "yes" }, { ...args, replaceDraft: "yes" }]) {
       expect(() => contract.assertInvokeRequest("submit_chat_message", invalid)).toThrow();
     }
   });

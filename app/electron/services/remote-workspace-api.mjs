@@ -8,7 +8,9 @@ const sessionId = value => {
 };
 export function remoteSubmitOptions(body) {
   if (body.steering != null && typeof body.steering !== 'boolean') throw fail('Invalid steering option');
-  return { steering: body.steering === true, ...(body.sessionId != null ? { sessionId: sessionId(body.sessionId) } : {}) };
+  if (body.replaceDraft !== undefined && typeof body.replaceDraft !== 'boolean') throw fail('Invalid terminal draft option');
+  return { steering: body.steering === true, ...(body.replaceDraft === true ? { replaceDraft: true } : {}),
+    ...(body.sessionId != null ? { sessionId: sessionId(body.sessionId) } : {}) };
 }
 
 // Both callers have already authenticated the request. Keep origin, size and

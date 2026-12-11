@@ -1297,7 +1297,8 @@ function renderLayoutNode(node, screen) {
         return;
       }
     }
-    const sent = await sendInput(activeAgent.id, message);
+    const replaceDraft = paneMode === "chat" && !["offline", "recovering", "starting"].includes(latestStatus);
+    const sent = await sendInput(activeAgent.id, message, { replaceDraft });
     if (sent) {
       input.value = "";
       screenDrafts.delete(activeAgent.id);
@@ -3690,7 +3691,7 @@ const queueInputGate = createQueueInputGate({ inspect: async (id, sessionId) => 
   if (!response.ok || data.id !== id) throw new Error('Input status unavailable');
   return data;
 } });
-async function sendInput(agentId, message, { quiet = false, requestId = submissionId(), steering = false, sessionId = conversationId(agentMap().get(agentId)) } = {}) {
+async function sendInput(agentId, message, { quiet = false, requestId = submissionId(), steering = false, replaceDraft = false, sessionId = conversationId(agentMap().get(agentId)) } = {}) {
   const text = message.trim();
   if (!agentId || !text) return false;
   blockedSubmissions.delete(requestId);
@@ -3701,7 +3702,7 @@ async function sendInput(agentId, message, { quiet = false, requestId = submissi
       method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: agentId, message: text, requestId, steering, sessionId }),
+      body: JSON.stringify({ id: agentId, message: text, requestId, steering, sessionId, ...(replaceDraft ? { replaceDraft: true } : {}) }),
     });
     if (!response.ok) {
       if (response.status === 409 && (result.outcome === "unknown" ||
@@ -4494,7 +4495,8 @@ async function sendSelectedMessage() {
     if (steering || (agentReady(agent) && !agentBusy(agent) && queue.length === 0 && cooled)) {
       ui.sendButton.disabled = true;
       sessionLastSendAt.set(agent.id, Date.now());
-      const sent = await sendInput(agent.id, outgoing, { requestId: entry.requestId, steering, sessionId: entry.sessionId });
+      const sent = await sendInput(agent.id, outgoing, { requestId: entry.requestId, steering, sessionId: entry.sessionId,
+        ...(sessionViewMode === "chat" && !steering ? { replaceDraft: true } : {}) });
       if (sent) {
         pendingSubmissions.delete(agent.id);
         clearAcceptedComposer(agent.id, snapshot);

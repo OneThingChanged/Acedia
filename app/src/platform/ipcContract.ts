@@ -569,7 +569,7 @@ export type RuntimeCommandContract = {
     result: { conversationId: string; sequence: number; block: ChatBlock } | null;
   };
   submit_chat_message: {
-    args: { id: string; sessionId?: string; message: string; steering?: boolean };
+    args: { id: string; sessionId?: string; message: string; steering?: boolean; replaceDraft?: boolean };
     result: boolean;
   };
   conversation_storage_get: {

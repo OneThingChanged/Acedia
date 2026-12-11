@@ -992,7 +992,7 @@ export function ChatView({
   // The host serializes paste + Enter after the TUI has settled. An optimistic
   // echo is not a persisted user message until that submission succeeds.
   const dispatch = useCallback(
-    async (value: string, continuing = false) => {
+    async (value: string, continuing = false, replaceDraft = false) => {
       if (submissionInFlight.current?.key === storeKey) return;
       const submission = { key: storeKey, sessionId };
       submissionInFlight.current = submission;
@@ -1003,7 +1003,7 @@ export function ChatView({
       setStoppedKey(null);
       if (value.trim() !== "/clear") setPending((p) => [...p, value]);
       try {
-        const sent = await invoke("submit_chat_message", { id: agentId, sessionId, message: value, steering: continuing });
+        const sent = await invoke("submit_chat_message", { id: agentId, sessionId, message: value, steering: continuing, ...(replaceDraft ? { replaceDraft: true } : {}) });
         if (!sent) throw new Error("The session did not accept this message.");
         if (currentStoreKey.current !== submission.key) return;
         if (value.trim() === "/clear") {
@@ -1061,7 +1061,7 @@ export function ChatView({
     const liveStartup = canReadStartupPrompt && parseTerminalStartupPrompt(readTerminalScreen!(), "codex");
     const ready = alive && !initializing && !prompt && !liveStartup && !failedSubmission;
     const delivery: SendMode = ready && supportsSteering && mode === "now" ? "now" : "queue";
-    if (ready && cooled && submissionInFlight.current?.key !== storeKey && ((delivery === "now" && !queue.some(item => item.mode === "now")) || (!busy && queue.length === 0))) void dispatch(value, busy);
+    if (ready && cooled && submissionInFlight.current?.key !== storeKey && ((delivery === "now" && !queue.some(item => item.mode === "now")) || (!busy && queue.length === 0))) void dispatch(value, busy, !busy);
     else mutateQueue(q => {
       const item = { text: value, mode: delivery };
       // A short input cooldown must not change a requested steer into a

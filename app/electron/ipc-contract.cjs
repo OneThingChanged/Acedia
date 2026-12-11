@@ -740,6 +740,7 @@ function assertInvokeRequest(command, rawArgs) {
         throw new TypeError("Chat conversation id is invalid");
       }
       if (args.steering !== undefined && typeof args.steering !== "boolean") throw new TypeError("Chat steering must be boolean");
+      if (args.replaceDraft !== undefined && typeof args.replaceDraft !== "boolean") throw new TypeError("Chat terminal draft replacement must be boolean");
       break;
     case "resize_pty":
       assertId(args);

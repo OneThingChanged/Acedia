@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createChatMessageSubmitter } from './chat-message-submission.mjs';
 import { TerminalSessionService } from './terminal-session-service.mjs';
 import { PTY_SUBMIT_DELAY_MS } from './pty-submit.mjs';
+import { deliveryComposerReady } from './session-delivery.mjs';
+import { TrackedTerminalFilter } from './terminal-stream.mjs';
 
 const id = 'agent-a';
 const request = { id, sessionId: 'before', message: '계속 진행해줘', steering: false };
@@ -23,14 +25,14 @@ function fixture() {
   const dependencies = {
     terminalSessions, isClosing: () => state.closing,
     questionResponder: { isBusy: () => state.busy },
-    currentQuestion: vi.fn(async () => ({ question: state.question })),
+    currentQuestion: vi.fn(async () => ({ question: state.question, lifecycle: state.lifecycle })),
     getSessionId: () => state.sessionId,
     composerReady: () => state.ready,
     cancelRetry: vi.fn(),
     confirmReset: vi.fn(async () => { state.sessionId = 'after'; return 'after'; }),
     onReset: vi.fn(),
   };
-  return { state, entry, sessions, process, listeners, onInput, dependencies,
+  return { state, entry, sessions, process, listeners, onInput, dependencies, terminalSessions,
     submit: createChatMessageSubmitter(dependencies) };
 }
 
@@ -165,6 +167,78 @@ describe('host chat submission coordination', () => {
     expect(f.process.write.mock.calls.at(-1)).toEqual(['\r']);
     expect(f.onInput).toHaveBeenCalledTimes(2);
     expect(f.listeners.size).toBe(0);
+  });
+
+  it.each(['codex', 'claude'])('clears the verified %s input and waits for an empty composer before the manual send', async aiToolId => {
+    const f = fixture();
+    const filter = new TrackedTerminalFilter(12, 90);
+    f.entry.aiToolId = aiToolId;
+    f.entry.filter = filter;
+    f.dependencies.composerReady = deliveryComposerReady;
+    f.state.lifecycle = 'idle';
+    const submit = createChatMessageSubmitter(f.dependencies);
+    const separator = '────────────────────';
+    const paint = (draft) => new Promise(resolve => filter.shadow.write('\x1b[2J\x1b[H' + (aiToolId === 'claude'
+      ? `${separator}\r\n❯ ${draft}\r\n${separator}\r\n  ? for shortcuts`
+      : `› ${draft}`), resolve));
+    try {
+      const painted = paint('old draft');
+      await vi.advanceTimersByTimeAsync(20);
+      await painted;
+      const send = submit({ ...request, replaceDraft: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.process.write.mock.calls).toEqual([['\x03']]);
+      await vi.advanceTimersByTimeAsync(150);
+      expect(f.process.write.mock.calls).toEqual([['\x03']]);
+      const cleared = paint('');
+      await vi.advanceTimersByTimeAsync(20);
+      await cleared;
+      await vi.advanceTimersByTimeAsync(PTY_SUBMIT_DELAY_MS + 100);
+      expect(await send).toBe(true);
+      expect(f.process.write.mock.calls).toEqual([['\x03'], [request.message], ['\r']]);
+      expect(f.onInput).toHaveBeenCalledTimes(2);
+    } finally {
+      filter.dispose();
+    }
+  });
+
+  it.each(['working', 'steering', 'question', 'input-changed'])('preserves a verified draft on %s', async mode => {
+    const f = fixture();
+    const filter = new TrackedTerminalFilter(12, 90);
+    f.entry.filter = filter;
+    f.dependencies.composerReady = deliveryComposerReady;
+    const prior = new Promise(resolve => filter.shadow.write('› existing draft', resolve));
+    const submit = createChatMessageSubmitter(f.dependencies);
+    try {
+      await vi.advanceTimersByTimeAsync(20);
+      await prior;
+      if (mode === 'working') f.state.lifecycle = 'working';
+      if (mode === 'question') f.state.question = { async: false };
+      if (mode === 'input-changed') f.dependencies.currentQuestion.mockImplementationOnce(async () => {
+        f.terminalSessions.write(id, 'typed later');
+        return { lifecycle: 'idle' };
+      });
+      const send = submit({ ...request, steering: mode === 'steering', replaceDraft: true });
+      if (mode === 'question') expect(await send).toBe(false);
+      else await expect(send).rejects.toMatchObject({ outcome: 'not-sent' });
+      expect(f.process.write.mock.calls).toEqual(mode === 'input-changed' ? [['typed later']] : []);
+    } finally {
+      filter.dispose();
+    }
+  });
+
+  it('does not combine terminal keystrokes with a manual chat message even in the same millisecond', async () => {
+    const f = fixture();
+    const sent = f.submit({ ...request, replaceDraft: true });
+    const rejected = expect(sent).rejects.toThrow('submission outcome unknown');
+    await vi.advanceTimersByTimeAsync(0);
+    const pasteTime = f.entry.lastInputAt;
+    expect(f.process.write.mock.calls).toEqual([[request.message]]);
+    f.terminalSessions.write(id, 'typed after paste');
+    expect(f.entry.lastInputAt).toBe(pasteTime);
+    await vi.advanceTimersByTimeAsync(PTY_SUBMIT_DELAY_MS);
+    await rejected;
+    expect(f.process.write.mock.calls).toEqual([[request.message], ['typed after paste']]);
   });
 
   it('allows steering past an async question while working output keeps repainting', async () => {

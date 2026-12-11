@@ -184,6 +184,17 @@ describe('Remote Claude delivery mode', () => {
     expect(f.queue).toHaveLength(2);
   });
 
+  it('authorizes draft replacement only for an immediate send from Chat', async () => {
+    const f = composer();
+    f.agent.status = 'done';
+    f.queue.length = 0;
+    f.context.agentReady = () => true;
+    await f.context.sendSelectedMessage();
+    expect(f.context.sendInput).toHaveBeenCalledExactlyOnceWith('claude', '진행 중 추가 요청', {
+      requestId: 'submission', sessionId: 'conversation', steering: false, replaceDraft: true,
+    });
+  });
+
   it.each(['blocking question', 'initialization', 'Claude command', 'SSH', 'other provider'])('retains completion delivery for %s', async state => {
     const f = composer();
     f.click();

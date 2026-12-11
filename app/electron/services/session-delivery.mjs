@@ -40,12 +40,12 @@ export function deliverySummary(message) {
 }
 
 function deliveryComposerState(entry, { allowWorking = false, detectDraft = false } = {}) {
-  const screen = entry.filter.viewportText?.() || '';
+  const screen = entry.filter?.viewportText?.() || '';
   const claude = entry.aiToolId === 'claude';
   if (parseTerminalStartupPrompt(screen, claude ? 'claude' : 'codex')) return false;
   if (!allowWorking && /esc to interrupt|Queued follow-up inputs|shift\+.*answer/i.test(screen)) return false;
   if (claude && /waiting for .*background|Enter to (?:select|confirm)|Esc to cancel/i.test(screen)) return false;
-  const buffer = entry.filter.shadow?.buffer.active;
+  const buffer = entry.filter?.shadow?.buffer.active;
   let row = buffer?.cursorY, end = row;
   if (claude && buffer) {
     // Ink parks the hardware cursor on the status row. Its empty framed input

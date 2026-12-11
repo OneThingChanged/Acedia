@@ -66,6 +66,7 @@ export class TerminalSessionService {
     entry.released = false;
     entry.startedAt = Date.now();
     entry.lastInputAt = entry.lastOutputAt = entry.lastViewedAt = entry.startedAt;
+    entry.inputRevision = 0;
     entry.firstMessageInput = entry.firstMessageSubmitted = false;
     const bellParser = new TerminalBellParser();
     entry.outputChunks = [];
@@ -185,6 +186,7 @@ export class TerminalSessionService {
     const value = String(data ?? "");
     this.onInput(id, value);
     entry.lastInputAt = Date.now();
+    entry.inputRevision = (entry.inputRevision || 0) + 1;
     entry.process.write(value);
   }
 

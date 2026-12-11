@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalDashboardService, RemoteDashboardService, TunnelService } from "./web-services.mjs";
 import { AsyncQuestionNotifier } from "./active-questions.mjs";
 
@@ -1478,6 +1478,29 @@ describe("Electron dashboard server", () => {
     expect((await post("/api/session/submit", request)).status).toBe(200);
     expect(submissions).toEqual([{ id: body.id, message }]);
   }, 30000);
+
+  it.each(["Remote", "Dashboard"])("%s forwards a boolean draft replacement only on the authorized submission", async (kind) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "multiagent-remote-draft-submit-"));
+    roots.push(root);
+    const submitPty = vi.fn(async () => true);
+    const service = kind === "Remote"
+      ? new RemoteDashboardService({ baseDir: root, submitPty })
+      : new LocalDashboardService({ baseDir: root, defaultPort: 0, configName: "draft-submit-test.json", providers: { submitPty } });
+    if (kind === "Remote") service.config.server_port = 0;
+    services.push(service);
+    const { url } = await service.start();
+    const send = replaceDraft => fetch(url + "/api/session/submit", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: new URL(url).origin },
+      body: JSON.stringify({ id: "agent", message: "채팅 메시지", sessionId: "session",
+        requestId: `${Date.now()}-0123456789abcdef`, replaceDraft }),
+    });
+    expect((await send("true")).status).toBe(400);
+    expect((await send(true)).status).toBe(200);
+    expect(submitPty).toHaveBeenCalledExactlyOnceWith("agent", "채팅 메시지", {
+      sessionId: "session", steering: false, replaceDraft: true,
+    });
+  });
 
   it("serves the full Remote PWA + chat/input from the local Dashboard when providers are given", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "multiagent-dash-pwa-"));
