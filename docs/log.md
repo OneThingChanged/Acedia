@@ -2,6 +2,8 @@
 
 ## 2026-12-11
 
+* **1.8.2.62 EXE release**. Published from product commit `262cd75`. The Remote and Dashboard message queue preserves text selection during automatic refreshes. Windows tests, packaged checks, and public update download verification passed. [Release record](release-1-8-2-62.md)
+
 * **1.8.2.61 EXE release**. Published from product commit `a15544e`. Desktop and Remote chat group reasoning summaries and tool activity into one collapsed section per reply. Windows tests, packaged checks, and public update download verification passed. [Release record](release-1-8-2-61.md)
 
 ## 2026-12-10
