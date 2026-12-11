@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
 import { ImageContextMenu } from "./ImageContextMenu";
@@ -55,16 +55,26 @@ function FileRow({ file, folder, expanded, onOpen }: { file: ConversationArtifac
   </button>{menu && <ImageContextMenu {...menu} onClose={() => setMenu(null)} onCopy={() => copyImagePath(file.path, folder)} onOpen={() => onOpen(file)} onReveal={() => onOpen(file, true)} />}</>;
 }
 
-function FileGroups({ files, totalFiles = files, folder, expanded, onOpen }: { files: ConversationArtifact[]; totalFiles?: ConversationArtifact[]; folder?: string; expanded?: boolean; onOpen: (file: ConversationArtifact, reveal?: boolean) => void }) {
+function FileGroups({ files, totalFiles = files, folder, expanded, viewAllButton, onOpen }: { files: ConversationArtifact[]; totalFiles?: ConversationArtifact[]; folder?: string; expanded?: boolean; viewAllButton?: ReactNode; onOpen: (file: ConversationArtifact, reveal?: boolean) => void }) {
   const { text } = useAppLanguage();
-  return <>{(["output", "reference"] as const).map(usage => {
+  const groups = (["output", "reference"] as const).map(usage => {
     const group = files.filter(file => (file.usage ?? "reference") === usage);
     const count = totalFiles.filter(file => (file.usage ?? "reference") === usage).length;
-    return group.length > 0 && <section key={usage} className={`chat-file-group chat-files-${usage}`} aria-label={usage === "output" ? text("생성·수정 파일", "Created or modified files") : text("관련 파일", "Related files")}>
-      <div className="chat-artifacts-heading">{usage === "output" ? text("생성·수정 파일", "Created or modified files") : text("관련 파일", "Related files")} · {count}</div>
-      <div className="chat-artifact-list">{group.map(file => <FileRow key={file.path} file={file} folder={folder} expanded={expanded} onOpen={onOpen} />)}</div>
+    if (!count) return null;
+    const label = usage === "output" ? text("생성·수정 파일", "Created or modified files") : text("관련 파일", "Related files");
+    const className = `chat-file-group chat-files-${usage}`;
+    const list = group.length > 0 && <div className="chat-artifact-list">{group.map(file => <FileRow key={file.path} file={file} folder={folder} expanded={expanded} onOpen={onOpen} />)}</div>;
+    if (usage === "reference" && !expanded) return <details key={usage} className={className}>
+      <summary className="chat-artifacts-heading">{label} · {count}</summary>
+      {list}
+      {viewAllButton}
+    </details>;
+    return <section key={usage} className={className} aria-label={label}>
+      <div className="chat-artifacts-heading">{label} · {count}</div>
+      {list}
     </section>;
-  })}</>;
+  });
+  return <>{groups}{!totalFiles.some(file => file.usage !== "output") && viewAllButton}</>;
 }
 
 function FileDialog({ files, onOpen, onClose, error, changes, folder, selectedPath, notes, onNotes, onSendReview }: { files: ConversationArtifact[]; onOpen: (file: ConversationArtifact, reveal?: boolean) => void; onClose: () => void; error: string; changes?: boolean; folder?: string; selectedPath?: string; notes: Record<string, ReviewNote>; onNotes: (notes: Record<string, ReviewNote>) => void; onSendReview?: (message: string) => boolean }) {
@@ -177,14 +187,14 @@ export function ChatFiles({ files, folder, onOpenPath, onSendReview }: { files: 
   const changed = files.filter(isChangedDocument), previews = files.filter(file => !isChangedDocument(file));
   const counted = changed.length > 0 && changed.every(file => file.change?.additions != null);
   const showChanges = (path?: string) => { setSelectedPath(path); setError(""); setChangesOpen(true); };
+  const viewAllButton = previews.length > INLINE_FILES && <button type="button" className="chat-files-more" aria-haspopup="dialog" onClick={() => { setError(""); setOpen(true); }}>{text(`파일 ${previews.length}개 전체 보기`, `View all ${previews.length} files`)}<span>+{previews.length - INLINE_FILES}</span></button>;
   return <section ref={root} className="chat-artifacts" aria-label={text("이 답변의 파일", "Files from this response")}>
     {changed.length > 0 && <section className="chat-changes-card" aria-label={text("변경 파일", "Changed files")}>
       <header><ChatIcon name="file" /><div><strong>{text(`파일 ${changed.length}개 수정`, `Edited ${changed.length} files`)}</strong>{counted && <span className="chat-change-stats"><span>+{changed.reduce((sum, file) => sum + file.change!.additions!, 0)}</span><span>−{changed.reduce((sum, file) => sum + file.change!.deletions!, 0)}</span></span>}</div><button type="button" className="chat-changes-view" onClick={() => showChanges(changed[0]?.path)} aria-haspopup="dialog">{text("변경 보기", "View changes")}</button></header>
       {changed.slice(0, INLINE_FILES).map(file => <button type="button" className="chat-change-row" key={file.path} title={file.path} onClick={() => showChanges(file.path)}><span>{displayPath(file.path, folder)}</span><ChangeStats file={file} /></button>)}
       {changed.length > INLINE_FILES && <button type="button" className="chat-changes-more" aria-haspopup="dialog" onClick={() => showChanges()}>{text(`${changed.length - INLINE_FILES}개 파일 더 보기`, `Show ${changed.length - INLINE_FILES} more files`)}<ChatIcon name="chevron" /></button>}
     </section>}
-    <FileGroups files={previews.slice(0, INLINE_FILES)} totalFiles={previews} folder={folder} onOpen={(file, reveal) => { void openFile(file, reveal); }} />
-    {previews.length > INLINE_FILES && <button type="button" className="chat-files-more" aria-haspopup="dialog" onClick={() => { setError(""); setOpen(true); }}>{text(`파일 ${previews.length}개 전체 보기`, `View all ${previews.length} files`)}<span>+{previews.length - INLINE_FILES}</span></button>}
+    <FileGroups files={previews.slice(0, INLINE_FILES)} totalFiles={previews} folder={folder} viewAllButton={viewAllButton} onOpen={(file, reveal) => { void openFile(file, reveal); }} />
     {error && !open && <div className="chat-composer-error" role="alert">{error}</div>}
     {(open || changesOpen) && createPortal(<FileDialog files={changesOpen ? changed : previews} changes={changesOpen} folder={folder} selectedPath={selectedPath} error={error} notes={notes} onNotes={setNotes} onSendReview={onSendReview} onClose={close} onOpen={(file, reveal) => { void openFile(file, reveal); }} />, root.current?.closest(".app") || document.body)}
   </section>;

@@ -3,6 +3,8 @@ import { t } from './i18n.js';
 import { make } from './dom.js';
 import { chatFileKind, cleanChatFilePath } from './chat-markup.js';
 const key = value => String(value).replace(/\\/g, '/').toLowerCase();
+const INLINE_FILES = 3;
+const isOutput = file => file.usage === 'output' || Boolean(file.change);
 export function filesForTurn(files, blocks) {
   const sequences = new Set(blocks.map(block => block.sequence));
   const unique = new Map();
@@ -44,18 +46,35 @@ export function fileButton(file, agent) {
 }
 export function renderFiles(files, agent) {
   if (!files.length) return null;
-  const box = make('section', 'chat-related-files');
-  box.append(make('small', '', `${t(files.some(file => file.change) ? '수정된 파일' : '관련 파일')} · ${files.length}`));
-  files.slice(0, 3).forEach(file => box.append(fileButton(file, agent)));
-  if (files.length > 3) {
+  const outputs = files.filter(isOutput);
+  const references = files.filter(file => !isOutput(file));
+  const groups = make('section', 'chat-file-groups');
+  const outputList = make('div', 'chat-related-files');
+  if (outputs.length) {
+    const label = t(outputs.some(file => file.change) ? '수정된 파일' : '생성·수정 파일');
+    outputList.append(make('small', '', `${label} · ${outputs.length}`));
+    outputs.slice(0, INLINE_FILES).forEach(file => outputList.append(fileButton(file, agent)));
+    groups.append(outputList);
+  }
+  const referenceList = make('div', 'chat-related-files');
+  if (references.length) {
+    const disclosure = make('details', 'chat-related-files-disclosure');
+    const summary = make('summary', '', `${t('관련 파일')} · ${references.length}`);
+    references.slice(0, Math.max(0, INLINE_FILES - outputs.length)).forEach(file => referenceList.append(fileButton(file, agent)));
+    disclosure.append(summary, referenceList);
+    groups.append(disclosure);
+  }
+  if (files.length > INLINE_FILES) {
     const more = make('button', 'small-button', t('모든 파일 보기')); more.type = 'button';
     more.addEventListener('click', () => {
       const dialog = document.getElementById('chatFilesDialog'), list = document.getElementById('chatFilesList'), input = document.getElementById('chatFilesSearch');
       const render = () => { list.replaceChildren(...files.filter(file => key(file.path).includes(key(input.value))).map(file => fileButton(file, agent))); };
       input.value = ''; input.oninput = render; render(); dialog.showModal(); input.focus();
-    }); box.append(more);
+    });
+    const list = references.length ? referenceList : outputList;
+    list.append(more);
   }
-  return box;
+  return groups;
 }
 const imageLoads = new Map();
 const imageSizes = new Map();

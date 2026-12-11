@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ChatBlock } from "../platform/ipcContract";
+import type { ChatBlock, ConversationArtifact } from "../platform/ipcContract";
 import { AssistantTurn, groupAssistantBlocks } from "./ChatView";
 
 describe("groupAssistantBlocks", () => {
@@ -80,6 +80,16 @@ it("keeps the conversation readable while the work details are collapsed", () =>
   expect(html.match(/<details[^>]*>/g)).toEqual(['<details class="chat-work chat-work-tools">']);
   expect(html).toMatch(/먼저 확인하겠습니다\..*확인했습니다\..*작업 내역.*오류 1/);
   expect(html).not.toMatch(/추론 요약|파일 내용|검사 실패/);
+});
+
+it("defaults related files to a closed disclosure even when output cards fill the preview", () => {
+  const files: ConversationArtifact[] = ["first.html", "second.html", "third.html", "reference.txt"].map((path, index) => ({
+    path, kind: index < 3 ? "html" : "txt", size: 1024, modifiedAt: 1,
+    usage: index < 3 ? "output" : "reference",
+  }));
+  const html = renderToStaticMarkup(<AssistantTurn run={[{ role: "assistant", kind: "text", text: "파일을 확인했습니다." }]} files={files} />);
+  expect(html).toMatch(/<section class="chat-file-group chat-files-output"[^>]*>.*first\.html.*third\.html<\/span>.*<\/section>/);
+  expect(html).toMatch(/<details class="chat-file-group chat-files-reference"><summary[^>]*>관련 파일 · 1<\/summary>.*파일 4개 전체 보기.*<\/details>/);
 });
 
 it("does not add an empty work details row to a reply", () => {

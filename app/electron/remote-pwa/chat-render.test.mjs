@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderAssistantTurn, renderChatUser } from './chat-render.js';
+import { renderFiles } from './chat-files.js';
 import { setLanguage } from './i18n.js';
 
 afterEach(() => { vi.unstubAllGlobals(); setLanguage('en'); });
 class Element {
-  constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.attributes = {}; }
+  constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.attributes = {}; this.dataset = {}; }
   append(...nodes) { this.children.push(...nodes); }
   appendChild(node) { this.children.push(node); }
   setAttribute(key, value) { this.attributes[key] = value; }
@@ -68,4 +69,23 @@ it('keeps one collapsed work details row and opens the records in their original
     'Failed check',
     'Second summary',
   ]);
+});
+
+it('shows output cards while related files and their full list start collapsed', () => {
+  vi.stubGlobal('document', { createElement: tag => new Element(tag) });
+  const files = [
+    { path: 'output.html', usage: 'output' },
+    { path: 'one.ts', usage: 'reference' },
+    { path: 'two.ts', usage: 'reference' },
+    { path: 'old-record.ts' },
+  ];
+  const [outputs, references] = renderFiles(files, { id: 'fixture' }).children;
+  expect(outputs.children[0].textContent).toBe('Created or modified files · 1');
+  expect(outputs.children[1].dataset.chatFilePath).toBe('output.html');
+  expect(references.tagName).toBe('details');
+  expect(references.open).toBeUndefined();
+  expect(references.children[0].textContent).toBe('Related files · 3');
+  const [first, second, more] = references.children[1].children;
+  expect([first.dataset.chatFilePath, second.dataset.chatFilePath]).toEqual(['one.ts', 'two.ts']);
+  expect(more.textContent).toBe('View all files');
 });

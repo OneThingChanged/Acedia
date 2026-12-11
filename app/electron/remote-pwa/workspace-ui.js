@@ -25,8 +25,12 @@ export function reconcileChat(container, fragment) {
     if (previous && previous.dataset.chatSignature === node.dataset.chatSignature) {
       return previous;
     } else if (previous) {
-      const details = [...previous.querySelectorAll('details')].map(detail => detail.open);
-      node.querySelectorAll('details').forEach((detail, index) => { detail.open = details[index] || false; });
+      const referenceSelector = '.chat-related-files-disclosure';
+      const otherDetails = `details:not(${referenceSelector})`;
+      const openStates = [...previous.querySelectorAll(otherDetails)].map(detail => detail.open);
+      node.querySelectorAll(otherDetails).forEach((detail, index) => { detail.open = openStates[index] || false; });
+      const related = node.querySelector(referenceSelector);
+      if (related) related.open = previous.querySelector(referenceSelector)?.open ?? false;
       // Preserve loaded image elements when only another part of a turn changes.
       node.querySelectorAll('[data-image-key]').forEach(image => {
         const saved = [...previous.querySelectorAll('[data-image-key]')].find(item => item.dataset.imageKey === image.dataset.imageKey);

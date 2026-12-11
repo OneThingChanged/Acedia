@@ -130,6 +130,7 @@ export const messages = [
   ['작업 상세', 'Work details'],
   ['오류 {0}', 'Errors {0}'],
   ['수정된 파일', 'Changed files'],
+  ['생성·수정 파일', 'Created or modified files'],
   ['관련 파일', 'Related files'],
   ['모든 파일 보기', 'View all files'],
   ['변경 보기', 'View changes'],

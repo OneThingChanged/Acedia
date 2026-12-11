@@ -318,7 +318,9 @@ request includes the reference as Markdown blockquote text. Conversation
 files appear below the assistant response that used them, with filename, type
 and size. Confirmed write/edit/patch or image-generation results are grouped as
 **Created or modified files**; existing paths read or mentioned in the response
-are **Related files**. A proposed or failed edit does not prove a saved result.
+are **Related files**. Related files start collapsed. Select the heading with
+the file count to show the cards and any **View all N files** button.
+A proposed or failed edit does not prove a saved result.
 Files whose creation cannot be confirmed remain related files. A later request
 does not repeat the previous answer's file cards. Cards use the workspace opener
 for document or image previews.[^chat-view][^chat-files][^chat-file-evidence][^pane-slot]

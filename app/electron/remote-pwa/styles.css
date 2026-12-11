@@ -1293,6 +1293,8 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
 .chat-image-button img { display: block; object-fit: contain; max-width: 100%; width: auto; max-height: 220px; }
 .chat-related-files { display: flex; flex-direction: column; gap: 7px; min-width: 0; margin: 10px 0; }
 .chat-related-files small { color: var(--muted); }
+.chat-related-files-disclosure > summary { width: fit-content; padding: 7px 0; color: var(--muted); cursor: pointer; font-size: var(--font-small); }
+.chat-related-files-disclosure > summary:hover { color: var(--text); }
 .chat-file-card { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); text-align: left; }
 .chat-file-card strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chat-file-card img { width: 80px; height: 58px; object-fit: contain; }
@@ -1838,6 +1840,7 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
   .app-shell[data-view="session"] .chat-user { max-width: 92%; font-size: 14px; }
   .app-shell[data-view="session"] .chat-md { font-size: 14px; line-height: 1.68; }
   .app-shell[data-view="session"] .chat-work > summary,
+  .app-shell[data-view="session"] .chat-related-files-disclosure > summary,
   .app-shell[data-view="session"] .chat-tool > summary { min-height: 42px; }
 
   .mobile-nav {

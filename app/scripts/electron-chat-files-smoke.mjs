@@ -45,6 +45,9 @@ async function exercise(win, directory) {
   await waitFor(win, "document.querySelector('.chat-md .chat-image-preview img')?.naturalWidth===1800");
   assert(await win.webContents.executeJavaScript("document.querySelectorAll('.chat-turn.assistant')[0].querySelector('.chat-artifacts') && !document.querySelectorAll('.chat-turn.assistant')[1].querySelector('.chat-artifacts') && ![...document.querySelector('.chat-thread').children].some(el=>el.matches('.chat-artifacts'))"), "Files followed a later request or appeared outside their answer");
   assert(await win.webContents.executeJavaScript("document.querySelector('.chat-files-output')?.textContent.includes('생성·수정 파일') && document.querySelector('.chat-files-reference')?.textContent.includes('관련 파일') && document.querySelector('.chat-files-more')?.textContent.includes('150')"), "Outputs, references or full file count missing");
+  await waitFor(win, "!document.querySelector('details.chat-files-reference').open && !document.querySelector('.chat-files-reference .chat-artifact').getClientRects().length && document.querySelector('.chat-files-output .chat-artifact').getClientRects().length");
+  await win.webContents.executeJavaScript("document.querySelector('.chat-files-reference > summary').click()");
+  await waitFor(win, "document.querySelector('details.chat-files-reference').open && document.querySelector('.chat-files-reference .chat-artifact').getClientRects().length");
   await win.webContents.executeJavaScript("window.savedChatImage=document.querySelector('.chat-md .chat-image-preview img');window.savedReadCount=window.questionFixture.resolvedPaths.length");
 
   for (const [width, theme] of [[1440, "soft"], [390, "soft"], [300, "light"]]) {
@@ -147,7 +150,7 @@ async function exercise(win, directory) {
   await new Promise(resolve=>setTimeout(resolve,450));
   assert(await win.webContents.executeJavaScript("window.questionFixture.chatReads.length===window.chatReadsBefore+1"), 'Coalesced refresh was lost');
   console.log('CHAT_CHANGES_UI_OK: 19 files, exact totals, 3 rows, popup diff, responsive, lazy tool contents, unrelated events, serialized refresh');
-  console.log("CHAT_FILES_UI_OK: image/frame bounds, aspect ratios, response ownership, 3/4 threshold, 150-file popup, search, preview, Esc/focus, pagination, image stability, session isolation");
+  console.log("CHAT_FILES_UI_OK: collapsed related files, image/frame bounds, aspect ratios, response ownership, 3/4 threshold, 150-file popup, search, preview, Esc/focus, pagination, image stability, session isolation");
 }
 
 if (process.versions.electron) {
