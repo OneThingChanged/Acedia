@@ -1,5 +1,9 @@
 # OKF Update Log
 
+## 2026-12-11
+
+* **1.8.2.61 EXE release**. Published from product commit `a15544e`. Desktop and Remote chat group reasoning summaries and tool activity into one collapsed section per reply. Windows tests, packaged checks, and public update download verification passed. [Release record](release-1-8-2-61.md)
+
 ## 2026-12-10
 
 * **1.8.2.60 EXE release**. Published from product commit `5962fcc`. Remote serves linked videos from the session's working folder, hides standalone idle sessions from Active, and supports more text attachments and inline image tags. Windows tests, packaged checks, and public update download verification passed. [Release record](release-1-8-2-60.md)
