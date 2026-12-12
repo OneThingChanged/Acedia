@@ -125,6 +125,28 @@ view. They do not create another catalog tab. When a pre-keyed legacy renderer
 has already leaked identical preview views, the next document open preserves
 the currently attached view and destroys the duplicates.[^browser-ui][^electron-main]
 
+Project-relative MP4 and WebM files support playback and seeking in the desktop
+HTML preview. To play an absolute `file://` video referenced directly in HTML
+or its inline scripts, register the exact project, documents, and video files
+in the host's `document-preview-media.json`. The Standard EXE and Store share
+this file under `%USERPROFILE%/.acedia/shared-v1/local`.
+
+```json
+[
+  {
+    "folder": "G:/Project",
+    "documents": ["docs/editing.html", "docs/comparison.html"],
+    "files": ["K:/Recordings/edition.mp4"],
+    "directories": ["K:/Project/Captures"]
+  }
+]
+```
+
+The `documents` paths are relative to `folder` and use forward slashes. Use
+absolute paths for `folder`, individual MP4 or WebM files, and optional video
+directories. Only video URLs present in the approved pages get temporary media
+links. Reopen the HTML tab to load configuration changes or renewed links.
+
 Electron native browser views render above normal React layers. When the image
 viewer or Settings opens, it acquires a shared native-view blocker; every
 embedded browser temporarily hides its `WebContentsView` and restores only the

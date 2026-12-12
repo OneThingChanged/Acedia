@@ -343,7 +343,6 @@ const terminalSessions = new TerminalSessionService({
 });
 /** @type {Map<string, string>} */
 const sshPasswords = new Map();
-const documentPreviewService = new DocumentPreviewService();
 const remotePorts = new Set();
 let desktopPetUpdate = {
   status: "idle",
@@ -712,6 +711,7 @@ const hookBaseDir = process.env.MULTIAGENT_LOCAL_DATA?.trim() || (sharedRoot ? p
   runtimeVariant.localDataDirectory
 ));
 const qwenLocalModelStartup = createQwenLocalModelStartup({ file: path.join(hookBaseDir, "qwen-local-model-startup.json") });
+const documentPreviewService = new DocumentPreviewService({ mediaRegistrationFile: path.join(hookBaseDir, "document-preview-media.json") });
 const conversationStoreManager = new ConversationStoreManager({
   configDir: app.getPath("userData"),
   defaultRoot: path.join(hookBaseDir, "conversation-store"),

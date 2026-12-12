@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { DocumentPreviewService, documentPreviewInternals } from "./document-preview-service.mjs";
 
 const services = [];
@@ -92,6 +93,65 @@ describe("DocumentPreviewService", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(service.isPreviewUrl(preview.url, preview.token)).toBe(false);
     expect((await fetch(preview.url)).status).toBe(404);
+  });
+
+  it("streams and seeks within project-relative videos", async () => {
+    const root = await fixture();
+    const service = new DocumentPreviewService(); services.push(service);
+    await fs.writeFile(path.join(root, "docs", "clip.webm"), "0123456789");
+    const { url } = await service.issue({ folder: root, relativePath: "docs/index.html" });
+    const clip = new URL("clip.webm", url);
+    const head = await fetch(clip, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("accept-ranges")).toBe("bytes");
+    expect(head.headers.get("content-type")).toBe("video/webm");
+    expect(head.headers.get("content-length")).toBe("10");
+    const response = await fetch(clip, { headers: { Range: "bytes=3-5" } });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 3-5/10");
+    expect(await response.text()).toBe("345");
+    const invalid = await fetch(clip, { headers: { Range: "bytes=10-" } });
+    expect(invalid.status).toBe(416);
+    expect(invalid.headers.get("content-range")).toBe("bytes */10");
+  });
+
+  it("rewrites only registered file URLs in approved HTML documents and keeps media tied to the preview token", async () => {
+    const root = await fixture();
+    const library = await fixture();
+    const captures = path.join(library, "captures");
+    await fs.mkdir(captures);
+    const clip = path.join(captures, "구간 #1.mp4");
+    const otherClip = path.join(library, "unregistered.mp4");
+    await fs.writeFile(clip, "abcdefgh");
+    await fs.writeFile(otherClip, "unregistered");
+    const registration = path.join(library, "document-preview-media.json");
+    await fs.writeFile(registration, JSON.stringify([{
+      folder: root, documents: ["docs/index.html"], directories: [captures], files: [path.join(library, "secret.txt")],
+    }]));
+    const service = new DocumentPreviewService({ mediaRegistrationFile: registration }); services.push(service);
+    const original = pathToFileURL(clip).href;
+    const unregistered = pathToFileURL(otherClip).href;
+    // Place the URL across an fs stream chunk boundary and retain multibyte text.
+    const prefix = "x".repeat(65531);
+    const html = `${prefix}${original}#t=8"한글<video src="${original}"></video><script>v.src="${unregistered}";</script>`;
+    await fs.writeFile(path.join(root, "docs", "index.html"), html);
+    await fs.writeFile(path.join(root, "docs", "other.html"), html);
+    const preview = await service.issue({ folder: root, relativePath: "docs/index.html" });
+    const route = `/preview/${preview.token}/.acedia-media/0`;
+    const response = await fetch(preview.url);
+    expect(response.headers.get("content-security-policy")).toContain("media-src 'self'");
+    expect(await response.text()).toBe(html.replaceAll(original, route));
+    expect(await (await fetch(new URL("other.html", preview.url))).text()).toBe(html);
+    const media = new URL(route, preview.url);
+    const chunk = await fetch(media, { headers: { Range: "bytes=-3" } });
+    expect(chunk.status).toBe(206);
+    expect(chunk.headers.get("content-type")).toBe("video/mp4");
+    expect(await chunk.text()).toBe("fgh");
+    expect((await fetch(new URL(`${route.slice(0, -1)}1`, preview.url))).status).toBe(404);
+    const other = await service.issue({ folder: root, relativePath: "docs/other.html" });
+    expect((await fetch(new URL(route.replace(preview.token, other.token), other.url))).status).toBe(404);
+    service.release(preview.token);
+    expect((await fetch(media)).status).toBe(404);
   });
 
   it("normalizes only safe relative paths", () => {

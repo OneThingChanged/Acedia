@@ -5,6 +5,7 @@ import { LanAccess, createLanAccessKey, dashboardClient, dashboardSameOrigin, is
 import { RemoteSubmissions } from "./remote-submissions.mjs";
 import { MAX_REMOTE_ZIP_BYTES, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentIsText, remoteAttachmentSizeError, remoteTextAttachmentExtension } from "../shared/remote-attachments.mjs";
 import { sendJson } from "./remote-http.mjs";
+import { parseSingleByteRange } from "./http-byte-range.mjs";
 import { serveRemoteWorkspaceApi, remoteSubmitOptions } from './remote-workspace-api.mjs';
 import { serveRemoteDocumentApi, RemoteDocumentError, RemoteVideoResults, sendRemoteHtmlPreview } from "./remote-documents.mjs";
 import crypto from "node:crypto";
@@ -276,28 +277,6 @@ function remoteMobileApkInfo(apkPath, basePath, version) {
   } catch {
     return { available: false };
   }
-}
-
-function parseSingleByteRange(value, size) {
-  const match = /^bytes=(\d*)-(\d*)$/.exec(String(value || "").trim());
-  if (!match || (!match[1] && !match[2]) || size <= 0) return null;
-  if (!match[1]) {
-    const suffixLength = Number(match[2]);
-    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return null;
-    return { start: Math.max(0, size - suffixLength), end: size - 1 };
-  }
-  const start = Number(match[1]);
-  const requestedEnd = match[2] ? Number(match[2]) : size - 1;
-  if (
-    !Number.isSafeInteger(start) ||
-    !Number.isSafeInteger(requestedEnd) ||
-    start < 0 ||
-    start >= size ||
-    requestedEnd < start
-  ) {
-    return null;
-  }
-  return { start, end: Math.min(requestedEnd, size - 1) };
 }
 
 function sendRemoteMobileApk(request, response, apkPath, info) {

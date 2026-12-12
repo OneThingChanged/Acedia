@@ -3,6 +3,8 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
+import { parseSingleByteRange } from "./http-byte-range.mjs";
+import { isPreviewVideo, loadPreviewMedia, rewritePreviewMedia } from "./document-preview-media.mjs";
 
 // Desktop HTML documents are rendered in an isolated Electron browser view,
 // not in the trusted MultiAgent renderer.  The preview server deliberately
@@ -151,10 +153,26 @@ function responseHeaders(contentType, size, isHtml) {
   };
 }
 
+async function sendPreviewVideo(request, response, file, size, contentType) {
+  const rangeHeader = request.headers.range;
+  const range = rangeHeader && parseSingleByteRange(rangeHeader, size);
+  const headers = { ...responseHeaders(contentType, range ? range.end - range.start + 1 : size, false), "accept-ranges": "bytes" };
+  if (rangeHeader && !range) {
+    response.writeHead(416, { ...headers, "content-length": 0, "content-range": `bytes */${size}` }).end();
+    return;
+  }
+  if (range) headers["content-range"] = `bytes ${range.start}-${range.end}/${size}`;
+  response.writeHead(range ? 206 : 200, headers);
+  if (request.method === "HEAD" || size === 0) response.end();
+  else await pipeline(fs.createReadStream(file, range || undefined), response);
+}
+
 export class DocumentPreviewService {
-  constructor({ ttlMs = PREVIEW_TTL_MS } = {}) {
+  constructor({ ttlMs = PREVIEW_TTL_MS, mediaRegistrationFile } = {}) {
     this.ttlMs = ttlMs;
+    this.mediaRegistrationFile = mediaRegistrationFile;
     this.server = null;
+    this.starting = null;
     this.port = null;
     this.entries = new Map();
   }
@@ -175,28 +193,23 @@ export class DocumentPreviewService {
 
   async start() {
     if (this.server?.listening) return this.status();
-    this.server = http.createServer((request, response) => {
+    if (this.starting) return this.starting;
+    const server = http.createServer((request, response) => {
       void this.handle(request, response).catch((error) => {
         if (!response.headersSent) sendError(response, 500, "문서 미리보기를 불러오지 못했습니다.");
         else response.destroy(error);
       });
     });
-    await new Promise((resolve, reject) => {
-      const onError = (error) => {
-        this.server?.off("listening", onListening);
-        reject(error);
-      };
-      const onListening = () => {
-        this.server?.off("error", onError);
-        resolve();
-      };
-      this.server.once("error", onError);
-      this.server.once("listening", onListening);
-      this.server.listen(0, "127.0.0.1");
-    });
-    this.port = this.server.address()?.port ?? null;
-    if (!this.port) throw new Error("문서 미리보기 서버 포트를 확인하지 못했습니다.");
-    return this.status();
+    this.starting = new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        server.off("error", reject);
+        this.server = server;
+        this.port = server.address().port;
+        resolve(this.status());
+      });
+    }).finally(() => { this.starting = null; });
+    return this.starting;
   }
 
   async issue({ folder, relativePath }) {
@@ -220,6 +233,7 @@ export class DocumentPreviewService {
     this.entries.set(token, {
       root,
       expiresAt: Date.now() + this.ttlMs,
+      media: loadPreviewMedia(this.mediaRegistrationFile, root, normalized),
     });
     return {
       token,
@@ -266,6 +280,21 @@ export class DocumentPreviewService {
       sendError(response, 404, "미리보기 권한이 만료되었습니다.");
       return;
     }
+    if (parsed.relativePath.startsWith(".acedia-media/")) {
+      const media = entry.media?.byId.get(parsed.relativePath.slice(".acedia-media/".length));
+      if (media) {
+        let stats;
+        try {
+          if (fs.realpathSync(media.input) === media.real) stats = fs.statSync(media.real);
+        } catch {}
+        if (stats?.isFile()) {
+          await sendPreviewVideo(request, response, media.real, stats.size, MIME_TYPES.get(path.extname(media.real).toLowerCase()));
+          return;
+        }
+      }
+      sendError(response, 404, "등록된 미리보기 영상을 찾을 수 없습니다.");
+      return;
+    }
     const resolved = path.resolve(entry.root, parsed.relativePath);
     if (!isInside(entry.root, resolved) || !isSafeRelativePath(parsed.relativePath)) {
       sendError(response, 403, "프로젝트 밖의 파일은 열 수 없습니다.");
@@ -294,15 +323,25 @@ export class DocumentPreviewService {
       sendError(response, 415, "지원하지 않는 HTML 자산입니다.");
       return;
     }
-    response.writeHead(200, responseHeaders(contentType, stats.size, HTML_EXTENSIONS.has(extension)));
+    if (isPreviewVideo(realPath)) {
+      await sendPreviewVideo(request, response, realPath, stats.size, contentType);
+      return;
+    }
+    const isHtml = HTML_EXTENSIONS.has(extension);
+    const rewrite = isHtml && entry.media?.documents.has(parsed.relativePath);
+    const headers = responseHeaders(contentType, stats.size, isHtml);
+    if (rewrite) delete headers["content-length"];
+    response.writeHead(200, headers);
     if (request.method === "HEAD") {
       response.end();
       return;
     }
-    await pipeline(fs.createReadStream(realPath), response);
+    const stream = fs.createReadStream(realPath);
+    await pipeline(rewrite ? rewritePreviewMedia(stream, parsed.token, entry.media) : stream, response);
   }
 
   async close() {
+    await this.starting?.catch(() => {});
     this.entries.clear();
     const server = this.server;
     this.server = null;
