@@ -91,6 +91,7 @@ import { RemoteSessionCreateBroker } from "./services/remote-session-create-brok
 import { WorkspaceManagement } from "./services/workspace-management.mjs";
 import { SessionLaunchSettings } from "./services/session-launch-settings.mjs";
 import { normalizeQwenLocalModel, sameQwenLocalModel } from "./shared/qwen-local-model.mjs";
+import { createQwenLocalModelStartup, QWEN_AUTO_START_ACTIVATION_TIMEOUT_MS } from "./services/qwen-local-model.mjs";
 import { SessionRouting } from "./services/session-routing.mjs";
 import { SessionRelocation } from "./services/session-relocation.mjs";
 import { SessionStart } from "./services/session-start.mjs";
@@ -710,6 +711,7 @@ const hookBaseDir = process.env.MULTIAGENT_LOCAL_DATA?.trim() || (sharedRoot ? p
   process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"),
   runtimeVariant.localDataDirectory
 ));
+const qwenLocalModelStartup = createQwenLocalModelStartup({ file: path.join(hookBaseDir, "qwen-local-model-startup.json") });
 const conversationStoreManager = new ConversationStoreManager({
   configDir: app.getPath("userData"),
   defaultRoot: path.join(hookBaseDir, "conversation-store"),
@@ -1253,6 +1255,7 @@ function sessionMessageHookOutput(event) {
   return attached ? hookContextOutput('UserPromptSubmit', attachedMessageContext(attached)) : null;
 }
 const sessionLaunchSettings = new SessionLaunchSettings({
+  qwenAutoStartConfigured: qwenLocalModelStartup.configured,
   agentFor: id => {
     const agent = sessionModelAgent(id);
     const project = monitorService?.state?.projects?.find(item => item.id === agent?.projectId);
@@ -1538,6 +1541,11 @@ const remoteSessionActivationBroker = new RemoteSessionActivationBroker({
   dispatch: dispatchRemoteSessionActivation,
   isActive: (id) => ptys.has(id),
   runtimeIdentity: id => ptys.get(id) || null,
+  timeoutMs: id => {
+    const agent = sessionLaunchSettings.agentFor(id);
+    return agent?.aiToolId === 'qwen' && !agent.sshHostId && qwenLocalModelStartup.configured(agent.qwenLocalModel)
+      ? QWEN_AUTO_START_ACTIVATION_TIMEOUT_MS : 30_000;
+  },
 });
 
 const remoteSessionModelBroker = new RemoteSessionModelBroker({
@@ -4027,6 +4035,7 @@ const accountPool = new AccountPool(path.join(app.getPath("userData"), "account-
 usageIndex.codexUsageAccounts = new CodexUsageAccounts(codexAccounts, accountPool);
 const spawnPty = createTerminalLauncher({
   terminalSessions,
+  prepareQwenLocalModel: qwenLocalModelStartup.ensure,
   resolveModelSettings: args => sessionModelMemory.resolve(args),
   onModelSettings: entry => sessionModelMemory.remember(entry),
   onRegistered: entry => {

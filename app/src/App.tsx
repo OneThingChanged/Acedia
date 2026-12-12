@@ -3787,7 +3787,8 @@ function App() {
         ? "recovering"
         : "starting";
       setAgentStatus(agentId, initializingStatus);
-      const timer = scheduleStartupReadyFallback({
+      const waitsForLocalModel = agent.aiToolId === "qwen" && !!agent.launchOptions?.qwenLocalModel;
+      const scheduleReadyFallback = () => startupReadyTimersRef.current.set(agentId, scheduleStartupReadyFallback({
         expectedStatus: initializingStatus,
         getRuntimeStatus: () =>
           agentsRef.current.find((candidate) => candidate.id === agentId)
@@ -3799,8 +3800,8 @@ function App() {
           );
           setAgentStatus(agentId, "running");
         },
-      });
-      startupReadyTimersRef.current.set(agentId, timer);
+      }));
+      if (!waitsForLocalModel) scheduleReadyFallback();
       try {
         entry.spawnPromise = (async () => {
           const group = groupsRef.current.find((g) =>
@@ -3851,6 +3852,9 @@ function App() {
               statusCode: 409 as const,
             };
           }
+        }
+        if (waitsForLocalModel && agentsRef.current.find(candidate => candidate.id === agentId)?.runtimeStatus === initializingStatus) {
+          scheduleReadyFallback();
         }
         return { ok: true };
       } catch (err) {

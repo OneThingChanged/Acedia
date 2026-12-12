@@ -18,6 +18,29 @@ last_updated: 2026-12-12
 시작 전 모델 목록에서 선택한 모델을 확인합니다. 서버가 꺼져 있거나 모델 ID를
 찾을 수 없으면 시작 오류에 이유와 해당 연결 정보가 표시됩니다.
 
+## Windows 서버 자동 시작
+
+이 PC에서만 적용하는 `qwen-local-model-startup.json` 파일을 Acedia의 로컬 데이터
+폴더에 저장합니다. Standard EXE와 Store가 공유하는 위치는
+`%USERPROFILE%/.acedia/shared-v1/local`입니다. 예시는 다음과 같습니다.
+
+```json
+{
+  "connection": {
+    "baseUrl": "http://127.0.0.1:52864/v1",
+    "model": "qwen3.5:9b-q4_K_M"
+  },
+  "powerShellPath": "C:/Program Files/PowerShell/7/pwsh.exe",
+  "scriptPath": "D:/LocalLLM/scripts/start-acedia-llama.ps1"
+}
+```
+
+`powerShellPath`와 `scriptPath`에는 이 PC의 실제 파일 경로를 입력합니다. 세션의
+주소와 모델 ID가 등록과 일치하고 포트에서 연결을 거부하면 Acedia가 스크립트를
+백그라운드에서 실행합니다. 스크립트는 서버 준비를 확인한 뒤 종료해야 합니다.
+Acedia는 모델 목록을 다시 확인한 뒤 세션을 엽니다. 같은 연결을 동시에 열면 한
+번의 시작 결과를 공유합니다. 등록 파일을 제거하면 자동 시작을 해제합니다.
+
 메시지와 모델 응답은 기존 Qwen 채팅 기록에서 볼 수 있습니다. Qwen Code의 승인
 모드와 대화 기록 경로는 계속 해당 세션의 기존 설정을 사용합니다.
 
@@ -29,6 +52,7 @@ last_updated: 2026-12-12
 - `{ "sessionId": "…" }`로 읽습니다. 로컬 Qwen 세션의 `qwenLocalModel`은 주소와 모델 ID 또는 `null`입니다.
 - 저장할 때 `qwenLocalModel`에 `{ "baseUrl": "http://127.0.0.1:8080/v1", "model": "model-id" }`를, `expectedQwenLocalModel`에 조회한 기존 값을 넣습니다. `qwenLocalModel: null`로 해제할 수 있습니다.
 - `probeQwenLocalModel: true`와 `sessionId`로 저장한 연결을 확인합니다. `connection`에 광고한 모델 목록과 결과가 표시됩니다. 주요 실패 값은 `unreachable`, `http-error`, `invalid-model-list`, `model-not-found`입니다.
+- `qwenLocalModelAutoStart`는 이 PC에 해당 연결의 시작 스크립트가 등록되어 있는지 표시합니다. 조회 및 연결 검사 요청으로는 서버를 시작할 수 없습니다.
 - 로컬 Dashboard의 `GET /api/chat?id=<sessionId>`에서 같은 세션의 응답과 대화 수명주기를 확인할 수 있습니다.
 
 ## 실제 GGUF 검증

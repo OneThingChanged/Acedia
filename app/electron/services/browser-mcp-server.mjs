@@ -124,7 +124,7 @@ const tools = [
   },
   {
     name: 'acedia_session_settings',
-    description: 'Read or save next-start settings for an existing Acedia session. Pass sessionId alone to read. Change one setting per request: dangerous with expectedDangerous, or qwenLocalModel with the previously read expectedQwenLocalModel for a local Qwen session. Use null to restore the CLI model configuration. With probeQwenLocalModel:true, check the saved loopback endpoint and list its advertised models. Saving does not start or restart any session or change the running CLI permission policy. Changing Dangerous requires user authorization. After a timeout read again before retrying.',
+    description: 'Read or save next-start settings for an existing Acedia session. Pass sessionId alone to read. Change one setting per request: dangerous with expectedDangerous, or qwenLocalModel with the previously read expectedQwenLocalModel for a local Qwen session. Use null to restore the CLI model configuration. With probeQwenLocalModel:true, check the saved loopback endpoint and list its advertised models. qwenLocalModelAutoStart reports a matching host registration. Probes and saves do not start the model server or session or change the running CLI permission policy. Changing Dangerous requires user authorization. After a timeout read again before retrying.',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string', minLength: 1, maxLength: 256 },
       dangerous: { type: 'boolean' }, expectedDangerous: { type: 'boolean' }, qwenLocalModel: qwenLocalModelSchema,
       expectedQwenLocalModel: qwenLocalModelSchema, probeQwenLocalModel: { type: 'boolean' } }, required: ['sessionId'], additionalProperties: false },

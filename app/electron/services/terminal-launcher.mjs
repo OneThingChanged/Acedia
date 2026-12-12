@@ -76,6 +76,7 @@ export function createTerminalLauncher({
   sshPasswords,
   browserMcpScriptPath,
   spawnProcess,
+  prepareQwenLocalModel = probeQwenLocalModel,
   resolveModelSettings = args => ({ settings: normalizeSessionModel(args.modelSettings), requested: normalizeSessionModel(args.modelSettings) }),
   onModelSettings = () => {},
   onRegistered = () => {},
@@ -91,10 +92,6 @@ export function createTerminalLauncher({
     const launchOptions = normalizeLaunchOptions(args.launchOptions);
     const localModel = launchOptions?.qwenLocalModel;
     if (localModel && aiToolId !== 'qwen') throw new Error('로컬 모델 연결은 Qwen 세션에서 지원합니다.');
-    if (localModel) {
-      const status = await probeQwenLocalModel(localModel);
-      if (!status.ready) throw new Error(`Qwen 로컬 모델 연결 실패 (${status.reason}) · ${localModel.model} · ${localModel.baseUrl}`);
-    }
     let executable;
     let shellArgs;
     let reversePort = null;
@@ -211,6 +208,10 @@ export function createTerminalLauncher({
         extraArgs: [...(nativeArgs ?? []), ...(poolLaunch?.args ?? []), ...(nativeArgs ? [] : [...modelArgs, ...referenceArgs]),
           ...localModelArgs, ...instructionArgs, ...(initialPrompt ? [initialPrompt] : [])],
       });
+      if (localModel) {
+        const status = await prepareQwenLocalModel(localModel);
+        if (!status.ready) throw new Error(`Qwen 로컬 모델 연결 실패 (${status.reason}) · ${localModel.model} · ${localModel.baseUrl}`);
+      }
       const ptyRows = asPositiveInt(args.rows, 30);
       const startupHookInventory = poolLaunch?.startupHookInventory;
       const startupHookProof = !ssh && aiToolId === 'codex' ? hookService.captureStartupHooks?.({

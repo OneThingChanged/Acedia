@@ -9,18 +9,19 @@ const dangerousTools = new Set(['codex', 'claude', 'qwen', 'agy']);
 // Success requires a durable snapshot acknowledgement; it does not restart a
 // running process or imply that its current permission policy has changed.
 export class SessionLaunchSettings {
-  constructor({ agentFor, active, dispatch, verifySaved, timeoutMs = 15000, idFactory = randomUUID }) {
-    Object.assign(this, { agentFor, active, dispatch, verifySaved, timeoutMs, idFactory });
+  constructor({ agentFor, active, dispatch, verifySaved, qwenAutoStartConfigured = () => false, timeoutMs = 15000, idFactory = randomUUID }) {
+    Object.assign(this, { agentFor, active, dispatch, verifySaved, qwenAutoStartConfigured, timeoutMs, idFactory });
     this.pending = new Map();
   }
   read(id) {
     const agent = this.agentFor(id);
     if (!agent) throw fail('세션을 찾을 수 없습니다.', 404);
     const supportsDangerous = dangerousTools.has(agent.aiToolId) && !agent.sshHostId;
+    const localQwen = agent.aiToolId === 'qwen' && !agent.sshHostId;
+    const qwenLocalModel = localQwen ? normalizeQwenLocalModel(agent.qwenLocalModel) : null;
     return { sessionId: id, aiToolId: agent.aiToolId, dangerous: agent.dangerous === true,
       supportsDangerous, canEdit: supportsDangerous && !agent.detached,
-      ...(agent.aiToolId === 'qwen' && !agent.sshHostId
-        ? { qwenLocalModel: normalizeQwenLocalModel(agent.qwenLocalModel) } : {}),
+      ...(localQwen ? { qwenLocalModel, qwenLocalModelAutoStart: !!qwenLocalModel && this.qwenAutoStartConfigured(qwenLocalModel) } : {}),
       active: this.active(id), appliesOn: 'next_start' };
   }
   handle(body) {

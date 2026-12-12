@@ -51,7 +51,7 @@ export class RemoteSessionActivationBroker {
           "세션 활성화 응답 시간이 초과되었습니다. 데스크톱 창이 준비되었는지 확인해 주세요.",
           504,
         ));
-      }, this.timeoutMs);
+      }, typeof this.timeoutMs === 'function' ? this.timeoutMs(agentId) : this.timeoutMs);
 
       this.pending.set(requestId, { id: agentId, resolve, reject, timeout, restart, expectedConversationId,
         previousRuntime: restart ? this.runtimeIdentity(agentId) : null });
