@@ -1,3 +1,4 @@
+import { qwenReceipts, qwenEvidence } from './qwen-handoff.mjs';
 import fs from 'node:fs/promises';
 import { derivePendingQuestions, deriveTurnLifecycle, deriveTurnLifecycleDetails } from './chat-transcript.mjs';
 import { isTranscriptInsideRoot } from './transcript-path.mjs';
@@ -52,7 +53,7 @@ export class ActiveQuestions {
     }
     if (!scoped(transcriptPath)) return null;
     if (this.pending.has(id)) { await this.pending.get(id); return this.read({ id, tool, root, transcriptPath, sessionId, startedAt, resumeSessionId }); }
-    const operation = this.#read({ id, tool, transcriptPath, sessionId, startedAt, resumed: ['codex', 'claude'].includes(tool) && resumeSessionId === sessionId });
+    const operation = this.#read({ id, tool, transcriptPath, sessionId, startedAt, resumed: ['codex', 'claude', 'qwen'].includes(tool) && resumeSessionId === sessionId });
     this.pending.set(id, operation);
     try { return await operation; } finally { this.pending.delete(id); }
   }
@@ -94,6 +95,17 @@ export class ActiveQuestions {
         ...(Number.isFinite(claudeTurn?.lifecycleAt) ? { lifecycleAt: claudeTurn.lifecycleAt } : {}),
         ...(resumedHistory ? { resumedHistory: true } : {}),
         ...(delivery ? { deliveries: delivery.receipts } : {}) };
+      if (tool === 'qwen') {
+        // Only advance past complete lines, even if a UTF-8 character spans reads.
+        const end = bytes.subarray(0, bytesRead).lastIndexOf(10) + 1;
+        const offset = stat.size - length + end;
+        const delta = offset - previous?.offset;
+        const incremental = same && stat.size > previous.size && delta >= 0 && delta <= end;
+        const update = incremental ? bytes.subarray(end - delta, end).toString('utf8') : text;
+        result[qwenEvidence] = qwenReceipts(update, sessionId, incremental ? previous.result[qwenEvidence] : []);
+        this.cache.set(id, { path: transcriptPath, startedAt, resumed, size: stat.size, mtime: stat.mtimeMs, questions, result, offset });
+        return result;
+      }
       this.cache.set(id, { path: transcriptPath, startedAt, resumed, size: stat.size, mtime: stat.mtimeMs, questions, delivery, result });
       return result;
     } catch { return null; } finally { await handle?.close(); }

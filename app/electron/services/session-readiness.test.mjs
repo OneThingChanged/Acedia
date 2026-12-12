@@ -67,8 +67,8 @@ it('does not wait past the budget or cross a changed runtime/conversation', asyn
 it('reports offline, other providers and invalid status options without activating a session', async () => {
   const f = fixture(); f.target.entry = null;
   expect(await f.service.handle({ sessionId: 'offline' })).toMatchObject({ phase: 'offline', active: false });
-  f.target.entry = { aiToolId: 'qwen' };
-  expect(await f.service.handle({ sessionId: 'qwen' })).toMatchObject({ phase: 'unsupported', active: true });
+  f.target.entry = { aiToolId: 'agy' };
+  expect(await f.service.handle({ sessionId: 'agy' })).toMatchObject({ phase: 'unsupported', active: true });
   for (const body of [null, {}, { sessionId: 'x', waitMs: -1 }, { sessionId: 'x', waitMs: 10001 }, { sessionId: 'x', approve: true }]) {
     await expect(f.service.handle(body)).rejects.toMatchObject({ statusCode: 400 });
   }

@@ -123,6 +123,7 @@ import { resolveTerminalPath } from "./services/terminal-path-service.mjs";
 import { sanitizeTerminalOutput } from "./services/terminal-sanitize.mjs";
 import { parseChatTranscript, deriveTurnLifecycleDetails, derivePendingQuestion } from "./services/chat-transcript.mjs";
 import { normalizeTranscriptPath, isTranscriptInsideRoot } from "./services/transcript-path.mjs";
+import { qwenComposer, submitQwen } from './services/qwen-handoff.mjs';
 import { ownedQwenTranscript } from './services/qwen-chat.mjs';
 import { CodexTurnCompletion } from "./services/codex-turn-completion.mjs";
 import { CodexContextUsage } from "./services/codex-context-usage.mjs";
@@ -1145,7 +1146,9 @@ const remoteSessionCreateBroker = new RemoteSessionCreateBroker({
   timeoutMs: 45_000,
 });
 function deliveryContext(id) {
-  const agent = miraControlAgent(id);
+  // Mira's direct input API remains Codex/Claude only.
+  const saved = monitorService?.state?.agents?.find(item => item.id === id);
+  const agent = saved?.aiToolId === 'qwen' ? saved : miraControlAgent(id);
   if (!agent) return null;
   const entry = ptys.get(id);
   const state = miraControlStartupState(entry) ?? deriveMiraControlState({ active: !!entry, status: agent.status, hook: monitorHooks.get(id) });
@@ -1175,6 +1178,7 @@ const sessionDeliveries = new SessionDeliveries({
     const ready = ['DONE', 'WAIT'].includes(target.state) && ['completed', 'ready'].includes(target.reason);
     const claudeStopped = claudeDeliveryStopAt(entry, target.conversationId, hook) !== null;
     if (forceClosing || questionResponder.isBusy(entry.id) || capacityRetry.isActive(entry.id) || deliveryAccountBlock(entry)) return false;
+    if (entry.aiToolId === 'qwen') return qwenCanSubmit(entry) && qwenComposer(entry) === 'ready';
     const idle = cancelled || ready || claudeStopped;
     return (idle || freshSession || resumedSession) && deliveryComposerReady(entry)
       || idle && allowDraft && deliveryComposerHasDraft(entry);
@@ -1204,7 +1208,14 @@ const sessionReadiness = new SessionReadiness({
   nativeReady: target => !!nativeDeliveryChannel(target),
   deliveryBlock: deliveryAccountBlock,
 });
+function qwenCanSubmit(entry) {
+  const hook = monitorHooks.get(entry.id);
+  return !forceClosing && !entry.ssh && !questionResponder.isBusy(entry.id)
+    && hook?.lastTs >= entry.startedAt && ['done', 'session-start'].includes(hook.event)
+    && hook.session_id === agentSessionIds.get(entry.id);
+}
 const sessionMessages = new SessionMessages({
+  qwen: { submit: record => submitQwen(record, deliveryContext, qwenCanSubmit), read: currentQuestion },
   observe: record => delegatedWork.transfer(record, true),
   readActivity: (id, targets, task) => projectBoard.referenceRead(id, targets, task),
   file: path.join(app.getPath('userData'), 'session-messages-v1.json'),

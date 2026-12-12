@@ -21,12 +21,19 @@ import { LocalDashboardService } from '../electron/services/web-services.mjs';
 import { WorkspaceManagement } from '../electron/services/workspace-management.mjs';
 import { normalizeQwenLocalModel } from '../electron/shared/qwen-local-model.mjs';
 
+import { ActiveQuestions } from '../electron/services/active-questions.mjs';
+import { SessionMessages } from '../electron/services/session-messages.mjs';
+import { SessionReadiness } from '../electron/services/session-readiness.mjs';
+import { qwenComposer, submitQwen } from '../electron/services/qwen-handoff.mjs';
+
+const handoff = process.argv.includes('--handoff');
+let lastHook;
 const require = createRequire(import.meta.url);
 const selected = normalizeQwenLocalModel({ baseUrl: process.env.ACEDIA_LOCAL_QWEN_URL, model: process.env.ACEDIA_LOCAL_QWEN_MODEL });
 const directory = process.env.ACEDIA_LOCAL_QWEN_RESULTS, workspace = process.env.ACEDIA_LOCAL_QWEN_WORKSPACE;
 const serverLog = process.env.ACEDIA_LOCAL_QWEN_SERVER_LOG;
-assert.ok(selected && directory && workspace && serverLog, 'Set the local URL, model, server log, scratch workspace and results directory.');
-assert.ok(path.isAbsolute(directory) && path.isAbsolute(workspace) && path.isAbsolute(serverLog), 'Use absolute fixture paths.');
+assert.ok(selected && directory && workspace && (handoff || serverLog), 'Set the local URL, model, server log, scratch workspace and results directory.');
+assert.ok(path.isAbsolute(directory) && path.isAbsolute(workspace) && (handoff || path.isAbsolute(serverLog)), 'Use absolute fixture paths.');
 // The launcher writes project hooks. Require a fresh folder to avoid changing
 // any existing project's hook or trust configuration.
 await fs.mkdir(workspace);
@@ -60,7 +67,7 @@ const terminalSessions = new TerminalSessionService(), sessionService = new Sess
 const agentFor = id => agents.find(agent => agent.id === id);
 const saveRegistry = () => fs.writeFile(path.join(root, 'registry.json'), JSON.stringify({ projects, agents }, null, 2));
 let workspaceApi, dashboard, targetId, output = '';
-const hook = new HookService({ baseDir: path.join(root, 'hooks'), sessionService, sendEvent: () => {},
+const hook = new HookService({ baseDir: path.join(root, 'hooks'), sessionService, sendEvent: () => {}, onHook: event => { lastHook = event; },
   workspaceProvider: request => workspaceApi.handle(request) });
 const store = new ConversationStore(path.join(root, 'conversations'));
 const settings = new SessionLaunchSettings({ agentFor, active: id => terminalSessions.has(id),
@@ -145,11 +152,15 @@ try {
     assert.deepEqual(reply.result?.structuredContent?.qwenLocalModel, selected);
     assert.equal(reply.result?.structuredContent?.connection?.ready, true);
   } finally { bridge.stdin.end(); }
-  const logStart = (await fs.readFile(serverLog, 'utf8')).length;
+  const logStart = handoff ? 0 : (await fs.readFile(serverLog, 'utf8')).length;
   await start(agentFor(targetId));
   terminalSessions.subscribeData(targetId, { onData: ({ data }) => { output = (output + data).slice(-24_000); } });
   await waitFor(() => sessionService.notes.get(targetId)?.sessionId && /\? for shortcuts|Type your message|Ask anything|Tab to/i.test(output),
     'registered Qwen SessionStart and composer');
+  if (handoff) {
+    await verifyHandoff(api);
+  } else await verifyDashboard();
+  async function verifyDashboard() {
   const send = createChatMessageSubmitter({ terminalSessions, isClosing: () => false, questionResponder: { isBusy: () => false },
     currentQuestion: async () => null, getSessionId: id => sessionService.notes.get(id)?.sessionId, cancelRetry: () => {} });
   dashboard = new LocalDashboardService({ baseDir: root, defaultPort: 0, configName: 'monitor.json', providers: {
@@ -209,6 +220,7 @@ try {
     disconnected: failure.connection, mcpConnectionVerified: true };
   await fs.writeFile(path.join(root, 'verified.json'), JSON.stringify(result, null, 2) + '\n');
   console.log(JSON.stringify({ root, ...result }));
+  }
 } catch (error) {
   await fs.writeFile(path.join(root, 'terminal.log'), output);
   console.error('Local verification evidence:', root);
@@ -219,4 +231,38 @@ try {
   await hook.stop();
   settings.close();
   store.close();
+}
+
+async function verifyHandoff(api) {
+  const child = terminalSessions.get(targetId), questions = new ActiveQuestions();
+  const context = id => id === caller.id ? { entry: caller } : { entry: child, conversationId: sessionService.notes.get(id)?.sessionId };
+  const read = id => questions.read({ id, tool: 'qwen', root: path.join(qwenHome, 'projects'),
+    sessionId: context(id).conversationId, transcriptPath: sessionService.notes.get(id)?.transcriptPath, startedAt: child.startedAt });
+  const idle = () => lastHook?.event === 'session-start';
+  const ready = () => idle() && qwenComposer(child) === 'ready';
+  const readiness = new SessionReadiness({ context, read, ready });
+  const mailbox = new SessionMessages({ file: path.join(root, 'messages.json'), context, sessionFor: agentFor,
+    prepare: id => id === targetId ? readiness.inspect(id) : { ready: false, reason: 'turn-working' },
+    qwen: { read, submit: record => submitQwen(record, context, idle) } });
+  workspaceApi.messages = mailbox;
+  try {
+    assert.equal(agentFor(targetId).sessionHierarchy.parentId, caller.id);
+    const startup = await readiness.handle({ sessionId: targetId, waitMs: 10000 });
+    assert.ok(startup.ready, JSON.stringify(startup));
+    const marker = '수신완료' + randomUUID().slice(0, 6);
+    const body = { sessionId: targetId, requestKey: 'qwen-round-trip', message: '다음 문자열만 그대로 답하세요.\n' + marker };
+    const sent = await api('messages/send', body);
+    assert.equal(sent.delivery.status, 'sent', JSON.stringify(sent));
+    assert.equal((await api('messages/send', body)).messageId, sent.messageId);
+    const reply = await waitFor(async () => {
+      await mailbox.poll();
+      return mailbox.records.find(item => item.replyTo === sent.messageId);
+    }, 'Korean Qwen reply in the parent inbox', 60000);
+    const original = mailbox.findRecord(sent.messageId);
+    assert.ok(original.readAt && original.delivery.startedAt && original.delivery.replyMessageId === reply.messageId);
+    const inbox = await api('messages/receive', { messageId: reply.messageId });
+    assert.equal(inbox.messages[0].message.trim(), marker);
+    assert.equal(mailbox.records.length, 2);
+    console.log(JSON.stringify({ root, startup, delivery: original.delivery, reply: marker }));
+  } finally { mailbox.close(); }
 }

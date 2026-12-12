@@ -247,8 +247,22 @@ Codex 자동 알림은 Acedia가 넣은 알림 문장 전체가 입력창에 표
 {"sessionId":"원래 발신 세션 ID","message":"작업 내용을 확인했습니다.","replyTo":"받은 메시지 ID","requestKey":"korean-task-1-reply","notify":false}
 ```
 
-`notify`의 기본값은 `true`이며, 전달 준비를 확인한 실행 중인 로컬 Codex에 자동 알림을
-보낸다. Claude·Qwen·Antigravity와 OFFLINE 대상은 `notify: false`로 수신함에 저장할 수
+1.8.2.69부터 로컬 Codex 부모가 기존 직속 Qwen 자식에 `acedia_session_message_send`로
+최대 7,000자의 텍스트를 보낼 수 있다. `startIfOffline: true`는 동일 세션을 시작한다.
+`active`는 터미널 실행 여부다. `acedia_session_status`에서 대화 ID와 현재 실행의
+시작·완료 훅, 영문 Qwen 입력창, 작업 및 질문 상태가 확인돼야 `ready`가 된다.
+초안·승인 대기·작업 중이면 큐에 보존한다. 초안 교체와 직접 전송은 지원하지 않는다.
+
+Qwen의 `bodyDelivery: terminal`은 원문에 메시지 식별자를 붙여 입력한다.
+발신함에서 `saved`는 저장, `sentAt`은 입력, `receivedAt`과 `readAt`은 동일한 사용자
+기록 확인, `startedAt`은 모델 요청 또는 응답 확인을 뜻한다. `replyMessageId`는
+부모 수신함에 저장한 최종 답변의 ID다. 답변의 `replyTo`로 원래 요청을 확인한다.
+답변은 작업 성공을 보장하지 않는다. 부모가 꺼져 있으면 수신함에만 저장한다.
+중단된 턴과 도구 호출, 추론은 답변으로 보내지 않는다. 대화 기록을 확인할 수 없으면
+같은 지시를 다시 입력하지 않는다. 회신 상한은 64 KiB다.
+
+`notify`의 기본값은 `true`이며, 준비된 로컬 Codex·Claude에도 자동 알림을
+보낸다. 자동 알림을 사용하지 않을 때는 `notify: false`로 수신함에 저장할 수
 있다. 이 경우 자동 CLI 시작이나 터미널 입력은 없으며, 받는 세션이 실행된 뒤 수신
 도구로 읽는다. 작업 중 등의 이유로 알림이 거부되더라도 저장된 원문은 수신함에 남는다.
 

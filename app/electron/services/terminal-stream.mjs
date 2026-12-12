@@ -395,7 +395,7 @@ export class CodexScrollbackFilter {
  * A bounded watchdog releases malformed frames instead of freezing a session.
  */
 export class SynchronizedTerminalFilter {
-  constructor({ maxCharacters = 512 * 1024, timeoutMs = 100, resizeDimensions = null } = {}) {
+  constructor({ maxCharacters = 512 * 1024, timeoutMs = 100, track = null, resizeDimensions = null } = {}) {
     this.maxCharacters = maxCharacters;
     this.timeoutMs = timeoutMs;
     this.pending = '';
@@ -405,15 +405,18 @@ export class SynchronizedTerminalFilter {
     this.timer = null;
     this.sink = null;
     this.disposed = false;
+    this.tracker = track && new TrackedTerminalFilter(track.rows, track.cols);
     this.resizeDimensions = resizeDimensions;
     this.alternateScreen = false;
     this.resizeStart = null;
   }
 
+  viewportText() { return this.tracker?.viewportText() || ''; }
   setOutputSink(sink) { this.sink = sink; }
 
   push(chunk) {
     if (this.disposed) return String(chunk ?? '');
+    this.tracker?.push(chunk);
     const input = this.pending + String(chunk ?? '');
     this.pending = '';
     const output = [];
@@ -472,6 +475,7 @@ export class SynchronizedTerminalFilter {
   }
   finish() { return this.#drain(true); }
   resize(cols, rows) {
+    this.tracker?.resize(cols, rows);
     if (!this.resizeDimensions || (cols === this.resizeDimensions.cols && rows === this.resizeDimensions.rows)) return;
     this.resizeDimensions = { cols, rows };
     if (!this.alternateScreen || this.resizeStart !== null) return;
@@ -481,7 +485,7 @@ export class SynchronizedTerminalFilter {
     this.#clearTimer();
     this.#scheduleTimer();
   }
-  dispose() { this.#clearTimer(); this.disposed = true; this.frame = []; this.pending = ''; this.sink = null; }
+  dispose() { this.tracker?.dispose(); this.#clearTimer(); this.disposed = true; this.frame = []; this.pending = ''; this.sink = null; }
 }
 
 export class PassThroughTerminalFilter {

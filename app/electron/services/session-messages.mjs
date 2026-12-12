@@ -1,3 +1,4 @@
+import { qwenEvidence, qwenPrompt } from './qwen-handoff.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -18,7 +19,7 @@ const validRecord = r => r && /^[a-f0-9-]{36}$/.test(r.messageId)
   && (r.transport === undefined || r.transport === 'native')
   && (r.startIfOffline === undefined || typeof r.startIfOffline === 'boolean')
   && (r.activation === undefined || r.startIfOffline === true && r.notify && ['pending', 'starting', 'started', 'failed', 'unconfirmed'].includes(r.activation?.status))
-  && (r.delivery?.status !== 'queued' || (r.pinConversationId === null || validId(r.pinConversationId)) && ['codex', 'claude'].includes(r.pinProvider));
+  && (r.delivery?.status !== 'queued' || (r.pinConversationId === null || validId(r.pinConversationId)) && ['codex', 'claude', 'qwen'].includes(r.pinProvider));
 
 // A body this short rides along with its terminal notification as hook
 // context, so the receiver acts on it without a second inbox call.
@@ -87,9 +88,9 @@ export function sessionMessageText(body) {
  * that prompt by the receiver's hook, a long one stays in the inbox. Terminal
  * delivery receipts are pushed into the message record as they change. */
 export class SessionMessages {
-  constructor({ file, sessionFor, context, notify, start = null, startBlocker = () => null, prepare = null, receipt = async () => null, publish = () => {}, observe = () => {}, readActivity = (_id, _targets, task) => task(), now = Date.now,
+  constructor({ file, sessionFor, context, notify, qwen = null, start = null, startBlocker = () => null, prepare = null, receipt = async () => null, publish = () => {}, observe = () => {}, readActivity = (_id, _targets, task) => task(), now = Date.now,
     wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-    Object.assign(this, { file, sessionFor, context, notify, start, startBlocker, prepare, receipt, publish, observe, readActivity, now, wait });
+    Object.assign(this, { file, sessionFor, context, notify, qwen, start, startBlocker, prepare, receipt, publish, observe, readActivity, now, wait });
     this.records = []; this.inflight = new Map(); this.targets = new Set(); this.waking = new Set(); this.sequence = 0; this.closed = false;
     this.persisted = new Map();
     this.archive = new SessionMessageArchive(file + '.archive.sqlite', validRecord);
@@ -137,7 +138,7 @@ export class SessionMessages {
       let bytes = Buffer.byteLength(json, 'utf8'), count = records.length;
       for (const r of records) {
         if (count <= 800 && bytes <= 12 * 1024 * 1024) break;
-        if (!r.readAt || !['inbox', 'started', 'failed'].includes(r.delivery?.status) || this.inflight.has(r.messageId)
+        if (this.#awaitingQwen(r) || !r.readAt || !['inbox', 'started', 'failed'].includes(r.delivery?.status) || this.inflight.has(r.messageId)
           || this.persisted.get(r.messageId) !== encoded.get(r.messageId)) continue;
         archived.push(r); count--; bytes -= Buffer.byteLength(encoded.get(r.messageId), 'utf8') + 1;
       }
@@ -158,7 +159,7 @@ export class SessionMessages {
   }
   async view(record, { content = false, includeBase64 = false, refreshReceipt = true } = {}) {
     const { message, signature, notificationKey, pinConversationId, pinStartedAt, pinProvider, ...value } = record;
-    if (refreshReceipt && record.notify && record.notificationKey) {
+    if (record.pinProvider !== 'qwen' && refreshReceipt && record.notify && record.notificationKey) {
       const current = await this.receipt(record.sourceId, notificationKey).catch(() => null);
       if (current && !(['queued', 'notifying'].includes(record.delivery?.status) && current.status === 'failed' && current.reason === 'not-sent')) value.delivery = current;
     }
@@ -266,6 +267,11 @@ export class SessionMessages {
       if (!replaceDraft || record.delivery?.status !== 'queued') return;
     }
     if (this.targets.has(record.targetId)) return;
+    if (record.pinProvider === 'qwen' && this.sessionFor(record.targetId)?.sessionHierarchy?.parentId !== record.sourceId) {
+      this.#state(record, { status: 'notification-error', reason: 'parent-changed', nothingSent: true }); return;
+    }
+    if (record.pinProvider === 'qwen' && this.records.some(r => r.targetId === record.targetId
+      && r.sequence < record.sequence && r.pinConversationId === record.pinConversationId && this.#awaitingQwen(r))) return;
     if (!activationOnly && this.records.some(r => r.sequence < record.sequence && r.targetId === record.targetId && r.notify && pendingNotification(r.delivery?.status))) return;
     this.targets.add(record.targetId);
     const operation = Promise.resolve().then(() => activationOnly ? this.#activate(record, waitMs) : this.#notify(record, waitMs, replaceDraft));
@@ -313,13 +319,16 @@ export class SessionMessages {
   async #notify(record, waitMs, replaceDraft) {
     if (this.closed || this.unavailable) return;
     if (record.readAt) { this.#state(record, { status: 'inbox', reason: 'already-read' }); return; }
-    const prior = await this.receipt(record.sourceId, record.notificationKey).catch(() => null);
+    const prior = record.pinProvider !== 'qwen' && await this.receipt(record.sourceId, record.notificationKey).catch(() => null);
     if (prior && !(prior.status === 'failed' && prior.reason === 'not-sent')) { this.#state(record, prior); return; }
     const context = this.context(record.targetId);
     if (!context?.entry || !this.context(record.sourceId)?.entry) { this.#queue(record, !context?.entry ? 'target-offline' : 'sender-offline'); return; }
     if (context.entry.ssh || context.entry.aiToolId !== record.pinProvider || record.pinConversationId && context.conversationId !== record.pinConversationId
       || !record.pinConversationId && record.pinStartedAt !== null && context.entry.startedAt !== record.pinStartedAt) {
       this.#state(record, { status: 'notification-error', reason: 'session-or-conversation-changed', nothingSent: true }); return;
+    }
+    if (record.pinProvider === 'qwen' && (!this.qwen || this.sessionFor(record.sourceId)?.aiToolId !== 'codex' || this.sessionFor(record.targetId)?.sessionHierarchy?.parentId !== record.sourceId)) {
+      this.#state(record, { status: 'notification-error', reason: 'parent-changed', nothingSent: true }); return;
     }
     const inputAt = context.entry.lastInputAt;
     let current = context, remaining = waitMs, clearDraft = replaceDraft;
@@ -332,7 +341,7 @@ export class SessionMessages {
           || !context.conversationId && current?.conversationId && !status?.firstMessageReady) {
           this.#state(record, { status: 'notification-error', reason: 'session-or-conversation-changed', nothingSent: true }); return;
         }
-        clearDraft = replaceDraft && status?.reason === 'composer-draft';
+        clearDraft = record.pinProvider !== 'qwen' && replaceDraft && status?.reason === 'composer-draft';
         if (clearDraft && current.entry.lastInputAt !== inputAt) { this.#queue(record, 'input-changed'); return; }
         if (!status?.ready && !clearDraft) {
           this.#queue(record, status?.reason || 'startup-pending', status?.retryAt); return;
@@ -341,6 +350,9 @@ export class SessionMessages {
       }
     } catch (error) { this.#state(record, { status: 'notification-error', reason: String(error.message || error).slice(0, 1000), nothingSent: true }); return; }
     if (this.closed || record.readAt) return;
+    if (record.pinProvider === 'qwen' && (current.entry.lastInputAt !== inputAt || this.sessionFor(record.targetId)?.sessionHierarchy?.parentId !== record.sourceId)) {
+      this.#queue(record, 'input-or-parent-changed'); return;
+    }
     record.pinConversationId = current.conversationId ?? null;
     record.notificationAttempts = (record.notificationAttempts || 0) + 1;
     // Persist uncertain intent before any terminal call. A crash here is never
@@ -348,7 +360,7 @@ export class SessionMessages {
     this.#state(record, { status: 'notifying' });
     const reference = sessionMessageNotification(record.messageId, { attached: record.bodyDelivery === 'attached' });
     try {
-      const delivery = await this.notify(record.sourceId, { sessionId: record.targetId, expectedConversationId: record.pinConversationId, message: reference, requestKey: record.notificationKey, waitMs: remaining,
+      const delivery = record.pinProvider === 'qwen' ? await this.qwen.submit(record) : await this.notify(record.sourceId, { sessionId: record.targetId, expectedConversationId: record.pinConversationId, message: reference, requestKey: record.notificationKey, waitMs: remaining,
         ...(record.transport ? { transport: record.transport } : {}), ...(clearDraft ? { replaceDraft: true } : {}) });
       if (delivery?.status === 'failed' && delivery.reason === 'not-sent') this.#retry(record, 'not-sent');
       else this.#state(record, delivery && ['sending', 'sent', 'received', 'started', 'failed', 'unconfirmed'].includes(delivery.status) ? delivery : { status: 'unconfirmed', reason: 'notification-outcome-unknown' });
@@ -376,13 +388,58 @@ export class SessionMessages {
       void this.view(r, { refreshReceipt: false }).then(value => this.publish(value)).catch(() => {});
     }
   }
+  #awaitingQwen(r) {
+    return r.pinProvider === 'qwen' && !r.delivery.replyMessageId
+      && ['sent', 'received', 'started', 'unconfirmed'].includes(r.delivery.status);
+  }
+  async #checkQwen(r) {
+    const target = this.context(r.targetId);
+    if (!target?.entry || target.conversationId !== r.pinConversationId || target.entry.aiToolId !== 'qwen') return;
+    const current = await this.qwen.read(r.targetId);
+    if (this.closed || current?.sessionId !== r.pinConversationId || this.context(r.targetId)?.entry !== target.entry) return;
+    const evidence = current[qwenEvidence]?.find(item => item.id === r.messageId && item.prompt === qwenPrompt(r));
+    if (!evidence) {
+      if (r.delivery.status === 'sent' && this.now() - r.delivery.sentAt > 60000) {
+        this.#state(r, { ...r.delivery, status: 'unconfirmed', reason: 'qwen-transcript-pending' });
+      }
+      return;
+    }
+    const delivery = { ...r.delivery, receivedAt: r.delivery.receivedAt || this.now(), status: 'received' };
+    delete delivery.reason;
+    r.readAt ||= delivery.receivedAt;
+    if (evidence.started) {
+      delivery.status = 'started';
+      delivery.startedAt ||= this.now();
+    }
+    if (evidence.interrupted) Object.assign(delivery, { status: 'failed', reason: 'qwen-interrupted' });
+    if (JSON.stringify(delivery) !== JSON.stringify(r.delivery)) this.#state(r, delivery);
+    if (!evidence.answer || evidence.interrupted || current.question || current.lifecycle === 'working') return;
+    if (this.sessionFor(r.targetId)?.sessionHierarchy?.parentId !== r.sourceId || this.sessionFor(r.sourceId)?.aiToolId !== 'codex') {
+      this.#state(r, { ...delivery, status: 'failed', reason: 'parent-changed' }); return;
+    }
+    if (Buffer.byteLength(evidence.answer) > maxText) {
+      this.#state(r, { ...delivery, status: 'failed', reason: 'reply-too-large' }); return;
+    }
+    const requestKey = 'qwen_' + r.messageId;
+    const reply = this.records.find(item => item.sourceId === r.targetId && item.requestKey === requestKey)
+      || this.archiveRead(() => this.archive.byKey(r.targetId, requestKey))
+      || await this.send(r.targetId, { sessionId: r.sourceId, requestKey, replyTo: r.messageId,
+        message: evidence.answer, notify: !!this.context(r.sourceId)?.entry, waitMs: 0 });
+    if (!this.closed) this.#state(r, { ...delivery, replyMessageId: reply.messageId, repliedAt: this.now() });
+  }
   async poll() {
     if (this.closed || this.unavailable || this.polling) return;
     this.polling = true;
     try {
       this.#settleReadQueue();
-      const pending = this.records.filter(r => r.notify && ['sending', 'sent', 'received'].includes(r.delivery?.status) && !this.inflight.has(r.messageId));
-      const uncertain = this.records.filter(r => r.notify && r.delivery?.status === 'unconfirmed' && !this.inflight.has(r.messageId)
+      if (this.qwen) {
+        for (const r of this.records.filter(r => this.#awaitingQwen(r) && !this.inflight.has(r.messageId))) {
+          if (this.closed || this.unavailable) return;
+          await this.#checkQwen(r);
+        }
+      }
+      const pending = this.records.filter(r => r.pinProvider !== 'qwen' && r.notify && ['sending', 'sent', 'received'].includes(r.delivery?.status) && !this.inflight.has(r.messageId));
+      const uncertain = this.records.filter(r => r.pinProvider !== 'qwen' && r.notify && r.delivery?.status === 'unconfirmed' && !this.inflight.has(r.messageId)
         && this.now() - (r.delivery.updatedAt || r.createdAt) < UNCONFIRMED_RECHECK_MS);
       const cursor = (this.receiptCursor || 0) % Math.max(1, uncertain.length), count = Math.max(0, 8 - Math.min(8, pending.length));
       const batch = [...pending.slice(0, 8), ...Array.from({ length: Math.min(count, uncertain.length) }, (_, i) => uncertain[(cursor + i) % uncertain.length])];
@@ -447,7 +504,11 @@ export class SessionMessages {
     const context = liveContext ? { ...liveContext } : liveContext;
     const needsStart = notify && !context?.entry && body.startIfOffline === true;
     if (body.transport === 'native' && (target.aiToolId !== 'codex' || !context?.entry?.poolRouted)) throw fail('Native handoffs require an active routed Codex session.', 409);
-    if (notify && (!['codex', 'claude'].includes(target.aiToolId) || !context?.entry && !needsStart || context?.entry?.ssh || target.sshHostId)) throw fail('자동 알림은 로컬 Codex·Claude에 지원합니다. 비활성 대상은 startIfOffline:true로 시작하거나 notify:false로 저장하세요.', 409);
+    const qwen = target.aiToolId === 'qwen' && this.qwen && target.sessionHierarchy?.parentId === sourceId && source.aiToolId === 'codex' && !source.sshHostId;
+    if (notify && qwen && (body.replaceDraft || message.length > ATTACHED_BODY_MAX_CHARS || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(message))) {
+      throw fail('Qwen 자동 전달은 초안 교체 없이 제어 문자를 제외한 7,000자까지 지원합니다.');
+    }
+    if (notify && (!qwen && !['codex', 'claude'].includes(target.aiToolId) || !context?.entry && !needsStart || context?.entry?.ssh || target.sshHostId)) throw fail('자동 알림은 로컬 Codex·Claude 및 Codex의 직속 Qwen 자식에 지원합니다. 비활성 대상은 startIfOffline:true로 시작하거나 notify:false로 저장하세요.', 409);
     if (needsStart && !this.start) throw fail('비활성 세션 시작 기능을 사용할 수 없습니다.', 503);
     if (body.expectedConversationId && context?.conversationId !== body.expectedConversationId) throw fail('받는 대화가 변경되었습니다. 다시 조회하세요.', 409);
     const record = { messageId: randomUUID(), sequence: ++this.sequence, requestKey: body.requestKey, sourceId, sourceName: source.name || sourceId,
@@ -458,7 +519,7 @@ export class SessionMessages {
       ...(body.replyTo ? { replyTo: body.replyTo } : {}), createdAt: this.now(), readAt: null,
       ...(notify ? { pinConversationId: context?.conversationId ?? null, pinStartedAt: Number.isFinite(context?.entry?.startedAt) ? context.entry.startedAt : null, pinProvider: target.aiToolId } : {}),
       // Fixed at creation: a retry must type the identical notification.
-      ...(notify && message.length <= ATTACHED_BODY_MAX_CHARS ? { bodyDelivery: 'attached' } : {}),
+      ...(notify && message.length <= ATTACHED_BODY_MAX_CHARS ? { bodyDelivery: qwen ? 'terminal' : 'attached' } : {}),
       delivery: { status: notify ? 'queued' : 'inbox' } };
     record.notificationKey = 'text_' + record.messageId.replace(/-/g, '');
     this.records.push(record);

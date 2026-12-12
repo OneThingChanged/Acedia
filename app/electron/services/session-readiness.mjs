@@ -1,3 +1,4 @@
+import { qwenComposer } from './qwen-handoff.mjs';
 import { startupPrompt } from './startup-automation.mjs';
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -22,7 +23,7 @@ export class SessionReadiness {
   }
   canWait(id) {
     const entry = this.context(id)?.entry;
-    return !!entry && ['codex', 'claude'].includes(entry.aiToolId) && !entry.ssh && !entry.resumeContext
+    return !!entry && ['codex', 'claude', 'qwen'].includes(entry.aiToolId) && !entry.ssh && !entry.resumeContext
       && Number.isFinite(entry.startedAt) && !entry.firstMessageInput && !entry.firstMessageSubmitted;
   }
   async inspect(sessionId) {
@@ -33,7 +34,7 @@ export class SessionReadiness {
     const result = (phase, reason, extra = {}) => ({ ...base, phase, reason, ...extra });
     const entry = target.entry;
     if (!entry) return result('offline', 'inactive');
-    if (!['codex', 'claude'].includes(entry.aiToolId) || entry.ssh) return result('unsupported', 'local-codex-or-claude-required');
+    if (!['codex', 'claude', 'qwen'].includes(entry.aiToolId) || entry.ssh) return result('unsupported', 'local-codex-claude-or-qwen-required');
     const startup = startupPrompt(entry);
     if (startup) return result(startup.startupKind, startup.startupKind, {
       startup: { kind: startup.startupKind, folder: startup.folder || null, trustRoot: startup.trustRoot || null },
@@ -47,6 +48,15 @@ export class SessionReadiness {
     if (current?.question) return result('question', 'question-pending', { question: current.question });
     const route = this.deliveryBlock(entry);
     if (route && current?.lifecycle !== 'working') return result('blocked', route.reason, { retryAt: route.retryAt });
+    if (entry.aiToolId === 'qwen') {
+      if (current?.lifecycle === 'working') return result('working', 'turn-working');
+      if (qwenComposer(entry) === 'draft') return result('blocked', 'composer-draft');
+      const first = this.canWait(sessionId) && !current?.turn;
+      if (target.conversationId && (current || first) && this.ready(target)) {
+        return result('ready', first ? 'first-message-ready' : 'ready', { ready: true, firstMessageReady: first });
+      }
+      return first ? result('starting', 'first-message-initializing') : result('blocked', 'composer-or-runtime-not-ready');
+    }
     const fresh = this.freshRead(sessionId);
     if (fresh && fresh.sessionId === (target.conversationId ?? null) && !current?.turn && !fresh.turn && !fresh.question
       && this.ready(target, { freshSession: true })) {

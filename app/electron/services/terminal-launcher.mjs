@@ -263,6 +263,7 @@ export function createTerminalLauncher({
       aiToolId === "codex"
         ? new CodexScrollbackFilter(ptyRows, ptyCols)
         : aiToolId === 'qwen' ? new SynchronizedTerminalFilter({
+          track: ssh ? null : { cols: ptyCols, rows: ptyRows },
           resizeDimensions: !ssh && platform === 'win32' ? { cols: ptyCols, rows: ptyRows } : null,
         })
           : aiToolId === 'claude' && !ssh ? new TrackedTerminalFilter(ptyRows, ptyCols) : new PassThroughTerminalFilter();
