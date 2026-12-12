@@ -45,9 +45,9 @@ async function exercise(win, directory) {
   await waitFor(win, "document.querySelector('.chat-md .chat-image-preview img')?.naturalWidth===1800");
   assert(await win.webContents.executeJavaScript("document.querySelectorAll('.chat-turn.assistant')[0].querySelector('.chat-artifacts') && !document.querySelectorAll('.chat-turn.assistant')[1].querySelector('.chat-artifacts') && ![...document.querySelector('.chat-thread').children].some(el=>el.matches('.chat-artifacts'))"), "Files followed a later request or appeared outside their answer");
   assert(await win.webContents.executeJavaScript("document.querySelector('.chat-files-output')?.textContent.includes('생성·수정 파일') && document.querySelector('.chat-files-reference')?.textContent.includes('관련 파일') && document.querySelector('.chat-files-more')?.textContent.includes('150')"), "Outputs, references or full file count missing");
-  await waitFor(win, "!document.querySelector('details.chat-files-reference').open && !document.querySelector('.chat-files-reference .chat-artifact').getClientRects().length && document.querySelector('.chat-files-output .chat-artifact').getClientRects().length");
+  await waitFor(win, "!document.querySelector('details.chat-files-reference').open && !document.querySelector('.chat-files-reference .chat-artifact').checkVisibility() && document.querySelector('.chat-files-output .chat-artifact').checkVisibility()");
   await win.webContents.executeJavaScript("document.querySelector('.chat-files-reference > summary').click()");
-  await waitFor(win, "document.querySelector('details.chat-files-reference').open && document.querySelector('.chat-files-reference .chat-artifact').getClientRects().length");
+  await waitFor(win, "document.querySelector('details.chat-files-reference').open && document.querySelector('.chat-files-reference .chat-artifact').checkVisibility()");
   await win.webContents.executeJavaScript("window.savedChatImage=document.querySelector('.chat-md .chat-image-preview img');window.savedReadCount=window.questionFixture.resolvedPaths.length");
 
   for (const [width, theme] of [[1440, "soft"], [390, "soft"], [300, "light"]]) {
