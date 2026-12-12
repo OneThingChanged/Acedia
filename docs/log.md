@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+* **1.8.2.68 EXE release**. Windows HTML tabs play and seek registered local videos. Local Qwen sessions start a registered model server on demand, and related files start collapsed in desktop and Remote chat. Windows tests, packaged checks, and the public update download passed. [Release record](release-1-8-2-68.md)
+
 * **1.8.2.65 EXE release**. Published from product commit `ac01e7c`. Local Qwen Dangerous sessions automatically confirm npm package installs. Windows Qwen resize repaints keep a single composer visible. Windows tests, packaged checks, and public update download verification passed. [Release record](release-1-8-2-65.md)
 
 * **1.8.2.64 EXE release**. Published from product commit `fbc384e`. Local Qwen sessions can select a model server and model ID. Immediate chat sends clear a verified draft in an idle local Codex or Claude terminal before sending. Windows tests, packaged checks, and public update download verification passed. [Release record](release-1-8-2-64.md)
