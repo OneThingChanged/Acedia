@@ -1,7 +1,7 @@
 ---
 type: Release
 title: Acedia 1.8.2.69
-status: prepared
+status: published
 last_updated: 2026-12-12
 ---
 
@@ -16,3 +16,9 @@ last_updated: 2026-12-12
 - Local Codex parents can send up to 7,000 characters to an existing direct Qwen child and receive its final answer as a linked inbox reply.
 - Fixed active Qwen sessions appearing offline. Delivery waits during work, preserves drafts and leaves approval prompts untouched.
 - Automatic delivery requires the English Qwen prompt and session hooks. Includes the existing Android app 1.8.2.55.
+
+## 검증
+
+- 2026-12-12 18:49:43 KST에 제품 커밋 `a7334a31c0f709f8b8525278091757142dad26dd`를 [안정 릴리스](https://github.com/OneThingChanged/Acedia/releases/tag/v1.8.2.69)로 게시했습니다.
+- 격리된 로컬 Qwen으로 한국어 지시와 부모 수신함 회신을 확인했습니다. 패키지 브리지·Dashboard·수명주기 및 포함된 APK의 전체·범위 다운로드 검사를 통과했습니다.
+- 1.8.2.65와 1.8.2.68에서 업데이트를 감지했습니다. 공개 자산 세 개의 SHA-256과 다운로드한 설치 파일의 NSIS CRC, 압축 내용과 시작을 확인했습니다. EXE Authenticode 상태는 `NotSigned`입니다.
