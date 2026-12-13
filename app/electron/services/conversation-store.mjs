@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { Worker } from "node:worker_threads";
 import { promises as fsPromises } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
@@ -8,6 +9,10 @@ import { transcriptImages } from "./chat-images.mjs";
 import { conversationFileAssociations } from "./chat-files.mjs";
 import { compactChatBlocks } from '../shared/chat-pagination.mjs';
 
+const SUMMARY_SQL = `SELECT
+  (SELECT COUNT(*) FROM conversations) AS conversations,
+  (SELECT COUNT(*) FROM conversation_blocks) AS blocks,
+  (SELECT COUNT(*) FROM conversation_artifacts) AS artifacts`;
 const STORE_VERSION = 1;
 const CONFIG_VERSION = 1;
 const DATABASE_NAME = "multiagent-conversations.db";
@@ -623,11 +628,22 @@ export class ConversationStore {
   }
 
   summary() {
-    const database = this.db();
-    const conversations = Number(database.prepare("SELECT COUNT(*) count FROM conversations").get()?.count) || 0;
-    const blocks = Number(database.prepare("SELECT COUNT(*) count FROM conversation_blocks").get()?.count) || 0;
-    const artifacts = Number(database.prepare("SELECT COUNT(*) count FROM conversation_artifacts").get()?.count) || 0;
-    return { conversations, blocks, artifacts };
+    return { ...this.db().prepare(SUMMARY_SQL).get() };
+  }
+
+  // Share an in-flight read, never a stale count. Keep the migration checks synchronous.
+  settingsSummary() {
+    if (this.pendingSummary) return this.pendingSummary;
+    this.db(); // Initialize the schema before opening a separate read-only connection.
+    this.pendingSummary = new Promise((resolve, reject) => {
+      const worker = new Worker(new URL("./conversation-summary-worker.mjs", import.meta.url), {
+        workerData: { databasePath: this.databasePath, sql: SUMMARY_SQL }, execArgv: [],
+      });
+      worker.once("message", resolve);
+      worker.once("error", reject);
+      worker.once("exit", code => reject(new Error(`Storage summary worker exited without a result (${code})`)));
+    }).finally(() => { this.pendingSummary = null; });
+    return this.pendingSummary;
   }
 
   checkpoint() {
@@ -701,7 +717,9 @@ export class ConversationStoreManager {
         artifacts: 0,
       };
     }
-    const summary = this.store.summary();
+    const store = this.store;
+    const [summary, bytes] = await Promise.all([store.settingsSummary(), directoryBytes(this.rootPath)]);
+    if (store !== this.store) return this.status();
     return {
       path: this.rootPath,
       defaultPath: this.defaultRoot,
@@ -709,7 +727,7 @@ export class ConversationStoreManager {
       databasePath: this.store.databasePath,
       available: true,
       error: null,
-      bytes: await directoryBytes(this.rootPath),
+      bytes,
       ...summary,
     };
   }

@@ -307,6 +307,10 @@ describe("ConversationStoreManager", () => {
       provider: "codex",
     })).blocks.map((block) => block.text)).toEqual(["only b"]);
 
+    const pending = manager.store.settingsSummary();
+    expect(manager.store.settingsSummary()).toBe(pending);
+    expect(await pending).toEqual(manager.store.summary());
+    expect(await manager.status()).toMatchObject(manager.store.summary());
     const moved = await manager.setRoot(customRoot);
     expect(moved.custom).toBe(true);
     expect(path.resolve(moved.path)).toBe(path.resolve(customRoot));

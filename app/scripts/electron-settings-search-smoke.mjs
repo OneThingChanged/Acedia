@@ -38,6 +38,9 @@ async function exercise() {
     check(target.querySelector(".setting-scope"), "Target is missing scope metadata: " + id);
   };
   await until(() => input(), "Settings did not mount"); await wait(150);
+  const deferred = new Set(["conversation_storage_get", "remote_config_get", "monitor_config_get",
+    "remote_access_list", "remote_server_status", "monitor_server_status", "tunnel_status"]);
+  check(!window.fixtureCalls.some(call => deferred.has(call.command)), "General settings loaded hidden panels");
   const storage = JSON.stringify(localStorage);
   const workspace = document.querySelector("#preserved-workspace");
   const catalog = window.fixtureCatalog();

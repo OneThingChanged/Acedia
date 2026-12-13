@@ -26,6 +26,19 @@ it('confirms only the exact project and repository scope once, without a window 
   expect(f.automation.check('child')).toBe(false); expect(f.write).toHaveBeenCalledTimes(1);
   f.replace({ ...f.entry }); expect(f.automation.check('child')).toBe(true); // Actual restart, distinct PTY.
 });
+it('recognizes the Codex 0.177.3 command center footer without widening trust scope', () => {
+  const f = fixture();
+  const screen = repository => f.screen(f.child, repository)
+    .replace('2. Quit', '2. Back to Agent Command Center')
+    .replace('esc quit', 'esc back · ctrl+c quit');
+  f.entry.filter.viewportText = () => screen(path.dirname(f.root));
+  expect(f.automation.check('child')).toBe(false);
+  f.entry.filter.viewportText = () => screen(f.root) + ' extra';
+  expect(f.automation.check('child')).toBe(false);
+  f.entry.filter.viewportText = () => screen(f.root);
+  expect(f.automation.check('child')).toBe(true);
+  expect(f.write).toHaveBeenCalledExactlyOnceWith('child', '\r');
+});
 it('confirms ordinary and task API creations without project opt-in, including after coordinator metadata arrives', async () => {
   const f = fixture(), catalog = { projects: [{ id: 'p', folder: f.root }],
     agents: [{ id: 'owner', projectId: 'p', aiToolId: 'codex' }], availableTools: [{ id: 'codex' }] };

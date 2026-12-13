@@ -337,6 +337,9 @@ export function SettingsModal({
   const [search, setSearch] = useState("");
   const [navigation, setNavigation] = useState<SettingsNavigation | null>(() => initialAccountProvider
     ? { id: `agents.${initialAccountProvider}.accounts`, agentTab: initialAccountProvider, sequence: 1 } : null);
+  const query = search.trim();
+  const showResults = !!query && !navigation;
+  const visibleTab = showResults ? null : tab;
   const navigationSequence = useRef(initialAccountProvider ? 1 : 0);
   const contentRef = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -441,7 +444,9 @@ export function SettingsModal({
       .catch((error) => setConversationStorageError(String(error)));
   };
 
-  useEffect(refreshConversationStorage, []);
+  useEffect(() => {
+    if (visibleTab === "data" && !conversationStorage && !conversationStorageBusy) refreshConversationStorage();
+  }, [visibleTab]);
 
   const applyConversationStoragePath = async (nextPath: string | null) => {
     setConversationStorageBusy(true);
@@ -615,16 +620,16 @@ export function SettingsModal({
     }
   };
 
+  // Load each editable configuration once so tab changes preserve unsaved edits.
+  const loadedConfigs = useRef(new Set<string>());
   useEffect(() => {
-    if (!IS_COMPANY_BUILD) {
-      invoke<RemoteConfig>("remote_config_get")
-        .then(setRemoteConfig)
-        .catch(() => {});
-    }
-    invoke<MonitorConfig>("monitor_config_get")
-      .then(setMonitorConfig)
-      .catch(() => {});
-  }, []);
+    const remote = visibleTab === "remote" && !IS_COMPANY_BUILD;
+    if ((!remote && visibleTab !== "dashboard") || !visibleTab || loadedConfigs.current.has(visibleTab)) return;
+    loadedConfigs.current.add(visibleTab);
+    const request = remote ? invoke<RemoteConfig>("remote_config_get").then(setRemoteConfig)
+      : invoke<MonitorConfig>("monitor_config_get").then(setMonitorConfig);
+    void request.catch(() => loadedConfigs.current.delete(visibleTab));
+  }, [visibleTab]);
 
   const handleSaveRemoteConfig = () => {
     if (IS_COMPANY_BUILD) return;
@@ -640,35 +645,23 @@ export function SettingsModal({
   };
 
   useEffect(() => {
-    invoke<MonitorStatus>("monitor_server_status")
-      .then(setMonitor)
-      .catch(() => {});
-    if (IS_COMPANY_BUILD) return;
-
-    invoke<RemoteStatus>("remote_server_status")
-      .then(setRemote)
-      .catch(() => {});
-    invoke<TunnelStatus>("tunnel_status")
-      .then(setTunnel)
-      .catch(() => {});
-    const loadAccess = () =>
-      invoke<AccessList>("remote_access_list")
-        .then(setAccess)
-        .catch(() => {});
+    if (visibleTab !== "remote" || IS_COMPANY_BUILD) return;
+    let active = true;
+    const refresh = () => {
+      void invoke<RemoteStatus>("remote_server_status").then(value => { if (active) setRemote(value); }).catch(() => {});
+      void invoke<TunnelStatus>("tunnel_status").then(value => { if (active) setTunnel(value); }).catch(() => {});
+    };
+    const loadAccess = () => {
+      void invoke<AccessList>("remote_access_list").then(value => { if (active) setAccess(value); }).catch(() => {});
+    };
+    refresh();
     loadAccess();
+    const timer = setInterval(refresh, 2000);
     const interval = setInterval(loadAccess, 4000);
-    return () => clearInterval(interval);
-  }, []);
+    return () => { active = false; clearInterval(timer); clearInterval(interval); };
+  }, [visibleTab]);
   useEffect(() => {
-    if (tab !== 'remote' || IS_COMPANY_BUILD) return;
-    const timer = setInterval(() => {
-      void invoke<RemoteStatus>('remote_server_status').then(setRemote).catch(() => {});
-      void invoke<TunnelStatus>('tunnel_status').then(setTunnel).catch(() => {});
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [tab]);
-  useEffect(() => {
-    if (tab !== 'dashboard' || monitorBusy) return;
+    if (visibleTab !== 'dashboard' || monitorBusy) return;
     let cancelled = false;
     const refresh = () => {
       void invoke<MonitorStatus>('monitor_server_status').then(status => {
@@ -678,7 +671,7 @@ export function SettingsModal({
     refresh();
     const timer = setInterval(refresh, 2000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [tab, monitorBusy]);
+  }, [visibleTab, monitorBusy]);
 
   const handleApprove = (login: string) => {
     if (IS_COMPANY_BUILD) return;
@@ -1016,9 +1009,7 @@ export function SettingsModal({
     install.status === "downloading" ||
     install.status === "installing";
 
-  const query = search.trim();
   const results = searchSettings(query, { buildVariant, disabledTools }, text);
-  const showResults = !!query && !navigation;
   const navEntries = NAV_ENTRIES.filter(entry => buildVariant !== "company" || entry.id !== "remote");
   const matchesSearch = (entry: NavEntry) => !query || results.some(item => item.category === entry.id);
   const activeEntry = navEntries.find(entry => entry.id === tab) ?? navEntries[0];

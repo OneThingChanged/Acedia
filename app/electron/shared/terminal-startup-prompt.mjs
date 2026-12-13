@@ -39,7 +39,7 @@ export function parseTerminalStartupPrompt(screen, provider) {
   if (provider !== 'codex') return null;
   const lines = screen.trim().split(/\r?\n/), header = lines[0]?.trim();
   const startupKind = header === 'Folder access' ? 'folder-trust' : header === 'Hooks need review' ? 'hook-review' : null;
-  const footer = lines.at(-1)?.trim() || '';
+  const footer = (lines.at(-1)?.trim() || '').replace(/\s+[·•]\s+ctrl\+c\s+quit$/i, '');
   if (/^Update available\s*[·•]\s*\d+\.\d+\.\d+[\w.-]*\s*→\s*\d+\.\d+\.\d+[\w.-]*$/.test(header)
     && /^enter\s+continue\s*[·•]\s*esc\s+skip$/i.test(footer)) {
     const menu = lines.slice(1, -1).map(line => line.trim()).join(' ').trim();

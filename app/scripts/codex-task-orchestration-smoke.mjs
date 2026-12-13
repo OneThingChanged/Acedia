@@ -79,7 +79,8 @@ try {
       terminal.onExit(() => { const worker = workers.get(payload.id); if (worker) worker.exited = true; });
       await until(() => startupPrompt(entry)?.startupKind === 'folder-trust', 'native untrusted folder screen');
       const writes = [];
-      const automation = new StartupAutomation({ entry: id => live.get(id), allowedRoot: id => engine.startupTrustRoot(id),
+      entry.startupHookProof = hook.captureStartupHooks({ cwd: root, home });
+      const automation = new StartupAutomation({ verifyHooks: target => hook.verifyStartupHooks(target), entry: id => live.get(id), allowedRoot: id => engine.startupTrustRoot(id),
         write: (_id, key) => { writes.push(key); terminal.write(key); } });
       assert.equal(automation.check(payload.id), true, 'API-created project folder was not confirmed');
       assert.equal(automation.check(payload.id), false, 'Duplicate folder confirmation'); assert.deepEqual(writes, ['\r']);
@@ -87,11 +88,9 @@ try {
       // These six hooks were generated above inside this disposable fixture.
       // Exercise their explicit startup review rather than bypassing trust.
       await until(() => /3\. Continue without trusting/.test(filter.viewportText()), 'fixture hook trust screen');
-      if (/Hooks need review/.test(filter.viewportText())) {
-        await wait(250); terminal.write('\x1b[B');
-        await until(() => /› 2\. Trust all/.test(filter.viewportText()), 'fixture hook trust selection');
-        terminal.write('\r');
-      }
+      await until(() => automation.check(payload.id), 'verified fixture hooks', 6000);
+      assert.ok(entry.startupHookConfirmation);
+      console.log('TASK_STARTUP_VERIFIED_HOOK_REVIEW_OK');
       return { id: payload.id };
     },
   };
