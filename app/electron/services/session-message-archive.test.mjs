@@ -94,13 +94,73 @@ it('preserves the board latest-transfer evidence when only newer read messages c
   expect((await f.service.list('sender')).map(r => r.sequence)).toEqual(Array.from({ length: 20 }, (_, i) => 1001 - i));
 });
 
-it.each(['unread', 'queued', 'sent', 'received', 'unconfirmed', 'notification-error'])('never archives %s records just to accept another report', async status => {
-  const f = fixture({ read: status === 'unread' ? 0 : 1000, status: status === 'unread' ? 'inbox' : status });
-  const before = fs.readFileSync(f.file);
-  await expect(f.send({ notify: false })).rejects.toMatchObject({ statusCode: 507, code: 'MESSAGE_STORE_FULL' });
-  expect(fs.readFileSync(f.file)).toEqual(before);
-  expect(fs.existsSync(f.file + '.archive.sqlite')).toBe(false);
-  expect(f.notify).not.toHaveBeenCalled(); expect(f.service.records).toHaveLength(1000);
+it.each(['inbox', 'queued', 'sent', 'received', 'unconfirmed', 'notification-error'])('keeps %s messages active across overflow and restart', async status => {
+  const f = fixture({ read: 0, status });
+  const result = await f.send({ notify: false });
+  expect(result.saved).toBe(true);
+  expect(f.notify).not.toHaveBeenCalled();
+  expect(f.service.records).toHaveLength(1001);
+  f.service.close();
+  const restored = f.create();
+  expect(restored.records[0]).toEqual(f.seed[0]);
+  expect(restored.records.at(-1).messageId).toBe(result.messageId);
+  expect((await f.send({ notify: false }, 'sender', restored)).messageId).toBe(result.messageId);
+  await restored.receive('receiver', { messageId: f.seed[0].messageId });
+  restored.close();
+  const reopened = f.create();
+  expect(reopened.findRecord(f.seed[0].messageId).readAt).toBe(1000);
+  expect((await reopened.receive('receiver', { markRead: false })).messages[0].sequence).toBe(2);
+  expect(reopened.records).toHaveLength(1001);
+});
+
+it('moves read notification errors and expired confirmations into searchable history', async () => {
+  const f = fixture({ read: 1000, status: 'notification-error' });
+  f.service.records[0].delivery.status = 'unconfirmed';
+  f.service.save();
+  f.state.clock += 7 * 3600000;
+  await f.send({ notify: false });
+  expect(f.service.records).toHaveLength(800);
+  expect(f.service.archive.byId(f.seed[0].messageId).delivery.status).toBe('unconfirmed');
+  expect(f.service.archive.byId(f.seed[1].messageId).delivery.status).toBe('notification-error');
+});
+
+it('archives settled messages after switching to SQLite without losing the remaining queue', async () => {
+  const f = fixture({ read: 0 });
+  await f.send({ notify: false });
+  await f.service.receive('receiver', { limit: 20 });
+  await f.send({ notify: false, requestKey: 'next' });
+  f.service.close();
+  const restored = f.create();
+  expect(restored.records).toHaveLength(982);
+  expect(restored.archive.byId(f.seed[0].messageId).readAt).toBe(1000);
+  expect(restored.records[0].sequence).toBe(21);
+});
+
+it('keeps unread bodies above 16 MiB and fails closed if the active table is incomplete', async () => {
+  const text = 'x'.repeat(64 * 1024), f = fixture({ count: 252, read: 0, text });
+  for (let i = 0; i < 5; i++) await f.send({ requestKey: 'overflow-' + i, message: text, notify: false });
+  expect(f.service.activeToken).toBeTruthy();
+  f.service.close();
+  const restored = f.create();
+  expect(restored.records).toHaveLength(257);
+  expect(restored.records.at(-1).message).toBe(text);
+  restored.archive.open().exec('DELETE FROM active_messages WHERE sequence=1');
+  restored.close();
+  const broken = f.create();
+  await expect(f.send({}, 'sender', broken)).rejects.toMatchObject({ statusCode: 503 });
+  expect(f.notify).not.toHaveBeenCalled();
+});
+
+it('keeps the original queue if writing the migration marker fails', async () => {
+  const f = fixture({ read: 0 });
+  fs.mkdirSync(f.file + '.tmp');
+  await expect(f.send()).rejects.toMatchObject({ statusCode: 503 });
+  expect(f.notify).not.toHaveBeenCalled();
+  f.service.close(); fs.rmdirSync(f.file + '.tmp');
+  const restored = f.create();
+  expect(restored.records).toHaveLength(1000);
+  await f.send({ notify: false }, 'sender', restored);
+  expect(restored.records).toHaveLength(1001);
 });
 
 it('keeps the original hot file and sends nothing if the archive cannot be persisted', async () => {

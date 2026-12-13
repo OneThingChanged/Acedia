@@ -85,7 +85,8 @@ it('does not start or send if original-text persistence or active mailbox capaci
   const seed = full.service.records[0];
   full.service.records = Array.from({ length: 1000 }, (_, i) => ({ ...seed, messageId: randomUUID(), requestKey: 'old-' + i, sequence: i + 1 }));
   full.service.sequence = 1000; full.service.save();
-  await expect(full.send()).rejects.toMatchObject({ statusCode: 507 });
+  fs.mkdirSync(full.file + '.archive.sqlite');
+  await expect(full.send()).rejects.toMatchObject({ statusCode: 503 });
   expect(full.activate).not.toHaveBeenCalled(); expect(full.notify).not.toHaveBeenCalled();
 });
 

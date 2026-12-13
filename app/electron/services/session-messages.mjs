@@ -96,8 +96,10 @@ export class SessionMessages {
     this.archive = new SessionMessageArchive(file + '.archive.sqlite', validRecord);
     try {
       if (fs.statSync(file).size > maxStore) throw Error();
-      const records = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (!Array.isArray(records) || records.length > 1000) throw Error();
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (saved?.storage === 'sqlite-active-v1' && typeof saved.token === 'string') this.activeToken = saved.token;
+      const records = this.activeToken ? this.archive.loadActive(this.activeToken) : saved;
+      if (!Array.isArray(records) || (!this.activeToken && records.length > 1000)) throw Error();
       const ids = new Set(), keys = new Set(); let sequence = 0;
       for (const r of records) {
         const key = r?.sourceId + ':' + r?.requestKey;
@@ -130,29 +132,35 @@ export class SessionMessages {
     // Serialize each record once; the file is those same strings joined.
     const encoded = new Map(this.records.map(r => [r.messageId, JSON.stringify(r)]));
     const join = list => '[' + list.map(r => encoded.get(r.messageId)).join(',') + ']';
-    let records = this.records, json = join(records);
+    let records = this.records;
+    let bytes = 1;
+    for (const value of encoded.values()) bytes += Buffer.byteLength(value, 'utf8') + 1;
     const archived = [];
-    if (records.length > 1000 || Buffer.byteLength(json, 'utf8') > maxStore) {
+    if (records.length > 1000 || bytes > maxStore) {
       // Do not archive newly changed state before it is durable. This makes
       // archive/hot duplicates after a crash identical and safe to reconcile.
-      let bytes = Buffer.byteLength(json, 'utf8'), count = records.length;
+      let count = records.length;
       for (const r of records) {
         if (count <= 800 && bytes <= 12 * 1024 * 1024) break;
-        if (this.#awaitingQwen(r) || !r.readAt || !['inbox', 'started', 'failed'].includes(r.delivery?.status) || this.inflight.has(r.messageId)
+        const status = r.delivery?.status;
+        const settled = ['inbox', 'started', 'failed', 'notification-error'].includes(status)
+          || (status === 'unconfirmed' && this.now() - (r.delivery.updatedAt || r.createdAt) >= UNCONFIRMED_RECHECK_MS);
+        if (!r.readAt || !settled || this.#awaitingQwen(r) || this.inflight.has(r.messageId)
           || this.persisted.get(r.messageId) !== encoded.get(r.messageId)) continue;
         archived.push(r); count--; bytes -= Buffer.byteLength(encoded.get(r.messageId), 'utf8') + 1;
       }
       const ids = new Set(archived.map(r => r.messageId));
-      records = records.filter(r => !ids.has(r.messageId)); json = join(records);
-      if (records.length > 1000 || Buffer.byteLength(json, 'utf8') > maxStore) {
-        const error = fail('미확인·전달 대기 메시지로 활성 저장 한도(1,000건·16 MiB)에 도달했습니다. 원문 읽음과 전달 상태를 확인해 주세요.', 507);
-        error.code = 'MESSAGE_STORE_FULL'; throw error;
-      }
+      records = records.filter(r => !ids.has(r.messageId));
     }
+    const token = this.activeToken || (records.length > 1000 || bytes > maxStore ? randomUUID() : null);
     try {
-      this.archive.put(archived);
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file + '.tmp', json, { encoding: 'utf8', mode: 0o600 }); fs.renameSync(this.file + '.tmp', this.file);
+      this.archive.put(archived, token ? { token, initial: !this.activeToken, records, encoded, previous: this.persisted } : null);
+      if (!this.activeToken) {
+        const json = token ? JSON.stringify({ storage: 'sqlite-active-v1', token }) : join(records);
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        fs.writeFileSync(this.file + '.tmp', json, { encoding: 'utf8', mode: 0o600 }); fs.renameSync(this.file + '.tmp', this.file);
+        this.activeToken = token;
+      }
     } catch { this.unavailable = true; throw fail('메시지 저장에 실패했습니다. 전송 상태를 다시 확인하세요.', 503); }
     this.records = records;
     this.persisted = new Map(records.map(r => [r.messageId, encoded.get(r.messageId)]));
@@ -480,13 +488,13 @@ export class SessionMessages {
       || this.archiveRead(() => this.archive.byKey(sourceId, body.requestKey));
     if (old) {
       if (old.signature !== signature) throw fail('같은 requestKey에 다른 메시지를 보낼 수 없습니다.', 409);
-      if (old.startIfOffline && ['failed', 'unconfirmed'].includes(old.activation?.status) && old.delivery?.nothingSent) {
+      if (!old.readAt && old.startIfOffline && ['failed', 'unconfirmed'].includes(old.activation?.status) && old.delivery?.nothingSent) {
         old.activation = { status: 'pending' }; this.#state(old, { status: 'queued', reason: 'explicit-start-retry' });
       }
       // An explicit repeat of the original API call may restart a bounded retry
       // cycle only when every prior attempt is proven to have written no input.
       // Ordinary polling and application restart never reset this limit.
-      if (old.delivery?.status === 'notification-error' && old.delivery.nothingSent === true && old.delivery.reason?.startsWith('retry-limit:') && old.pinProvider) {
+      if (!old.readAt && old.delivery?.status === 'notification-error' && old.delivery.nothingSent === true && old.delivery.reason?.startsWith('retry-limit:') && old.pinProvider) {
         old.notificationAttempts = 0; this.#state(old, { status: 'queued', reason: 'explicit-safe-retry' });
       }
       if (old.delivery?.status === 'queued' && (body.replaceDraft || (old.delivery.nextAttemptAt || 0) <= this.now())) {

@@ -61,15 +61,44 @@ export class SessionMessageArchive {
     const db = this.open(); if (!db) return [];
     const where = recent ? agentId === undefined ? '1' : '(source_id=? OR target_id=?)' : `${outgoing ? 'source_id' : 'target_id'}=? AND sequence>?`;
     const args = recent ? agentId === undefined ? [] : [agentId, agentId] : [agentId, after];
-    const notHot = exclude.length ? ` AND message_id NOT IN (${exclude.map(() => '?').join(',')})` : '';
+    const notHot = exclude.length ? ' AND message_id NOT IN (SELECT value FROM json_each(?))' : '';
     return db.prepare(`SELECT * FROM messages WHERE ${where}${notHot} ORDER BY sequence ${recent ? 'DESC' : 'ASC'} LIMIT ?`)
-      .all(...args, ...exclude, limit).map(row => this.decode(row));
+      .all(...args, ...(exclude.length ? [JSON.stringify(exclude)] : []), limit).map(row => this.decode(row));
   }
-  put(records) {
-    if (!records.length) return;
+  loadActive(token) {
+    const db = this.open();
+    const meta = db?.prepare('SELECT token, total FROM active_mailbox WHERE id=1').get();
+    if (!meta || meta.token !== token) throw Error('Missing active mailbox');
+    const rows = db.prepare('SELECT * FROM active_messages ORDER BY sequence').all();
+    if (meta.total !== rows.length) throw Error('Incomplete active mailbox');
+    return rows.map(row => {
+      const r = JSON.parse(row.record);
+      if (r.messageId !== row.message_id || r.sequence !== row.sequence) throw Error('Invalid active message binding');
+      return r;
+    });
+  }
+  // After migration, moving a record to history and updating the active queue
+  // must commit together. The first transaction precedes the JSON marker.
+  put(records, active = null) {
+    if (!records.length && !active) return;
     const db = this.open(true);
     db.exec('BEGIN IMMEDIATE');
     try {
+      if (active) {
+        const { token, initial, encoded, previous } = active;
+        if (initial) db.exec(`
+          CREATE TABLE IF NOT EXISTS active_mailbox(id INTEGER PRIMARY KEY, token TEXT NOT NULL, total INTEGER NOT NULL);
+          CREATE TABLE IF NOT EXISTS active_messages(message_id TEXT PRIMARY KEY, sequence INTEGER UNIQUE NOT NULL, record TEXT NOT NULL);
+          DELETE FROM active_messages;`);
+        const remove = db.prepare('DELETE FROM active_messages WHERE message_id=?');
+        for (const r of records) remove.run(r.messageId);
+        const write = db.prepare('INSERT OR REPLACE INTO active_messages(message_id,sequence,record) VALUES(?,?,?)');
+        for (const r of active.records) {
+          const value = encoded.get(r.messageId);
+          if (initial || previous.get(r.messageId) !== value) write.run(r.messageId, r.sequence, value);
+        }
+        db.prepare('INSERT OR REPLACE INTO active_mailbox(id,token,total) VALUES(1,?,?)').run(token, active.records.length);
+      }
       const insert = db.prepare('INSERT INTO messages(message_id,source_id,target_id,request_key,sequence,record) VALUES(?,?,?,?,?,?)');
       for (const record of records) {
         if (!this.validRecord(record)) throw Error('Invalid message archive input');
