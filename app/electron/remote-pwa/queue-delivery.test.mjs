@@ -77,7 +77,7 @@ describe('Remote composer queue selection', () => {
     const handlers = {};
     const sessionQueues = new Map([[agent.id, entries], [other.id, [{ text: '다른 세션 요청' }]]]);
     const context = {
-      ui: { composerQueue: mount }, selectedAgent: () => currentAgent, getLanguage: () => 'ko',
+      composerAgentId: agent.id, Event, ui: { composerQueue: mount, messageInput: { value: "", focus: vi.fn(), setSelectionRange: vi.fn(), dispatchEvent: vi.fn() } }, selectedAgent: () => currentAgent, getLanguage: () => 'ko',
       queueForAgent: id => sessionQueues.get(id) || [], sessionQueues, sessionQueueErrors: new Map(),
       t: text => text, make: (_tag, _class, value) => node(value),
       captureChatScroll: vi.fn(), restoreChatScroll: vi.fn(), queueInputGate: { clear: vi.fn() },
@@ -124,6 +124,23 @@ describe('Remote composer queue selection', () => {
     expect(f.mount.replaceChildren).toHaveBeenCalledTimes(2);
   });
 
+  it('moves only the selected item into the current draft once and never takes an in-flight item', () => {
+    const f = view(), input = f.context.ui.messageInput;
+    input.value = '작성 중';
+    f.entries[1].editable = '첫 줄\n둘째 줄';
+    const [, reuse, cancel] = f.mount.children[2].children;
+    expect([reuse.textContent, cancel.textContent]).toEqual(['재사용', '×']);
+    reuse.listeners.click();
+    reuse.listeners.click();
+    expect(input.value).toBe('작성 중\n\n첫 줄\n둘째 줄');
+    expect(input.focus).toHaveBeenCalledOnce();
+    expect(input.dispatchEvent).toHaveBeenCalledOnce();
+    expect(f.entries.map(m => m.text)).toEqual(['첫 요청']);
+    f.entries[0].sending = true;
+    f.mount.children[1].children[1].listeners.click();
+    expect(f.entries).toHaveLength(1);
+  });
+
   it('resolves cancel buttons against the live entries and switches sessions immediately', () => {
     const f = view();
     const [first, second] = f.mount.children.slice(1);
@@ -131,9 +148,9 @@ describe('Remote composer queue selection', () => {
     f.entries.shift();
     f.entries.push({ text: '새 요청' });
     f.render();
-    first.children[1].listeners.click();
+    first.children[2].listeners.click();
     expect(f.entries.map(entry => entry.text)).toEqual(['두 번째 요청', '새 요청']);
-    second.children[1].listeners.click();
+    second.children[2].listeners.click();
     expect(f.entries.map(entry => entry.text)).toEqual(['새 요청']);
     f.switchSession();
     expect(f.mount.children[1].children[0].textContent).toBe('다른 세션 요청');

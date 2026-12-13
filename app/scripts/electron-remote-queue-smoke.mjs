@@ -15,7 +15,7 @@ let agents, exitCode = 0;
 let blockedReady = false;
 const assert = (value, message) => { if (!value) throw new Error(message); };
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-const timer = setTimeout(() => { console.error('Remote queue smoke timed out'); app.exit(1); }, 90_000);
+const timer = setTimeout(() => { console.error('Remote queue smoke timed out'); app.exit(1); }, 150_000);
 const snapshot = () => ({ language: 'en', agents, view: {
   language: 'en', projects: [{ id: 'p1', name: 'Queue fixture', folder: root }], agents, groups: [],
 } });
@@ -114,6 +114,16 @@ void app.whenReady().then(async () => {
 
         await send(win, 'after long turn');
         await waitFor(win, queued);
+        await send(win, 'http://127.0.0.1:41736/\n검토');
+        await waitFor(win, "document.querySelectorAll('.composer-queue-reuse').length === 2");
+        assert(await win.webContents.executeJavaScript(`(() => {
+          const input = document.querySelector('#messageInput');
+          input.value = '기존 초안';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelectorAll('.composer-queue-reuse')[1].click();
+          return input.value === '기존 초안\\n\\nhttp://127.0.0.1:41736/\\n검토'
+            && document.activeElement === input && document.querySelectorAll('.composer-queue-reuse + .composer-queue-cancel').length === 1;
+        })()`), 'Queue reuse lost draft, URL, focus or other entry');
         await state(win, 'long', 'working');
         await advance(win);
         assert(!await win.webContents.executeJavaScript(retry), 'A live long-running turn was treated as activation timeout');
@@ -186,11 +196,12 @@ void app.whenReady().then(async () => {
         }
         await select(win, 'blocked'); await state(win, 'blocked', 'working');
         await send(win, 'preserve a parked draft'); await state(win, 'blocked', 'done');
-        await waitFor(win, "document.querySelector('#composerQueue').textContent.includes('no new message was sent')");
+        await waitFor(win, "document.querySelector('#composerQueue').textContent.includes('Waiting for the terminal composer') && document.querySelector('#toast').textContent.includes('no new message was sent')");
         await pause(700);
         assert(sent('blocked').length === 1 && await win.webContents.executeJavaScript(queued), 'A blocked composer was automatically retried');
         await win.webContents.executeJavaScript("[...document.querySelectorAll('#composerQueue button')].find(button=>button.textContent==='Check terminal').click()");
-        await waitFor(win, "!document.querySelector('#outputPanel').hidden");
+        // Narrow Remote is chat-only and keeps the composer available.
+        await waitFor(win, width < 800 ? "document.querySelector('#outputPanel').hidden && !!document.querySelector('.composer-queue-reuse')" : "!document.querySelector('#outputPanel').hidden");
         blockedReady = true;
         await win.webContents.executeJavaScript(retry + '.click()');
         await waitFor(win, `!(${queued})`);

@@ -4208,7 +4208,7 @@ function renderComposerQueue({ preserveSelection = true } = {}) {
   const error = queue.length ? sessionQueueErrors.get(agentId) : undefined;
   const language = getLanguage();
   const sameAgent = renderedComposerQueue?.agentId === agentId;
-  if (sameAgent && renderedComposerQueue.language === language && renderedComposerQueue.error === error
+  if (sameAgent && renderedComposerQueue.language === language && renderedComposerQueue.error === error && renderedComposerQueue.sending === !!queue[0]?.sending
     && renderedComposerQueue.entries.length === queue.length
     && queue.every((message, index) => message === renderedComposerQueue.entries[index])) {
     composerQueueRefreshPending = false;
@@ -4219,7 +4219,7 @@ function renderComposerQueue({ preserveSelection = true } = {}) {
     return;
   }
   composerQueueRefreshPending = false;
-  renderedComposerQueue = { agentId, error, language, entries: queue.slice() };
+  renderedComposerQueue = { agentId, error, language, sending: !!queue[0]?.sending, entries: queue.slice() };
   const chatScroll = captureChatScroll();
   el.replaceChildren();
   if (!agent || !queue.length) { el.hidden = true; restoreChatScroll(chatScroll); return; }
@@ -4269,9 +4269,22 @@ function renderComposerQueue({ preserveSelection = true } = {}) {
     const cancel = make("button", "composer-queue-cancel", "×");
     cancel.type = "button";
     cancel.title = t("예약 취소");
-    cancel.addEventListener("click", () => {
+    const reuse = make("button", "composer-queue-reuse", t("재사용"));
+    reuse.type = "button";
+    reuse.disabled = cancel.disabled = !!message.sending;
+    const remove = (restore) => {
+      if (selectedAgent()?.id !== agentId || message.sending) return;
       const index = queue.indexOf(message);
       if (index < 0 || sessionQueues.get(agent.id) !== queue) return;
+      if (restore) {
+        if (composerAgentId !== agentId) return;
+        if (uncertainSubmissions.has(message.requestId) && !window.confirm(t("대화 기록에 이 메시지가 없고 터미널 입력란이 비어 있는지 확인했나요? 새 요청으로 다시 보내면 중복될 수 있습니다."))) return;
+        const input = ui.messageInput;
+        input.value = (input.value ? input.value + "\n\n" : "") + (message.editable ?? message.text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
       uncertainSubmissions.delete(message.requestId);
       blockedSubmissions.delete(message.requestId);
       queue.splice(index, 1);
@@ -4280,9 +4293,15 @@ function renderComposerQueue({ preserveSelection = true } = {}) {
         sessionQueueErrors.delete(agent.id);
         queueInputGate.clear(agent.id);
       }
+      if (index === 0 && ['outcome-unknown', 'send-failed', 'composer-not-ready'].includes(sessionQueueErrors.get(agentId))) {
+        sessionQueueErrors.delete(agentId);
+        queueInputGate.clear(agentId);
+      }
       renderComposerQueue({ preserveSelection: false });
-    });
-    row.appendChild(cancel);
+    };
+    reuse.addEventListener("click", () => remove(true));
+    cancel.addEventListener("click", () => remove(false));
+    row.append(reuse, cancel);
     el.appendChild(row);
   });
   restoreChatScroll(chatScroll);
@@ -4346,7 +4365,12 @@ async function drainQueues() {
         } else if (!agentReady(latest) || sessionQueueErrors.has(agentId)) continue;
       } else if (!agentReady(agent) || sessionQueueErrors.has(agentId)) continue;
       sessionLastSendAt.set(agentId, Date.now());
-      const sent = await sendInput(agentId, head.text, { quiet: selectedAgent()?.id !== agentId, requestId: head.requestId, sessionId: head.sessionId });
+      head.sending = true;
+      if (selectedAgent()?.id === agentId) renderComposerQueue();
+      let sent;
+      try {
+        sent = await sendInput(agentId, head.text, { quiet: selectedAgent()?.id !== agentId, requestId: head.requestId, sessionId: head.sessionId });
+      } finally { delete head.sending; }
       if (!sent) {
         sessionQueueErrors.set(agentId, blockedSubmissions.has(head.requestId) ? 'composer-not-ready' : uncertainSubmissions.has(head.requestId) ? "outcome-unknown" : "send-failed");
         if (selectedAgent()?.id === agentId) renderComposerQueue();
@@ -4482,7 +4506,7 @@ async function sendSelectedMessage() {
     }
     const queue = queueForAgent(agent.id);
     if (inactive) {
-      queue.push(entry);
+      queue.push({ ...entry, editable: rawOutgoing });
       pendingSubmissions.delete(agent.id);
       clearAcceptedComposer(agent.id, snapshot);
       renderComposerQueue();
@@ -4504,7 +4528,7 @@ async function sendSelectedMessage() {
       }
       updateComposerSendState();
     } else {
-      queue.push(entry);
+      queue.push({ ...entry, editable: rawOutgoing });
       pendingSubmissions.delete(agent.id);
       clearAcceptedComposer(agent.id, snapshot);
       renderComposerQueue();

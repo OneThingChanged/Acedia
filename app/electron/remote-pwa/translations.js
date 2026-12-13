@@ -634,6 +634,7 @@ export const messages = [
   ["전송 결과를 확인할 수 없습니다. 대화와 터미널을 확인하세요.","Submission could not be confirmed. Check the chat and terminal."],
   ["대화 기록에 이 메시지가 없고 터미널 입력란이 비어 있는지 확인했나요? 새 요청으로 다시 보내면 중복될 수 있습니다.","Have you checked that this message is absent from the chat and the terminal input is empty? Sending a new request may duplicate it."],
   ["세션 다시 활성화","Reactivate session"],
+  ["재사용","Reuse"],
   ["예약 취소","Remove from queue"],
   ["세션 활성화 중 — 준비되면 메시지를 자동 전송합니다.","Activating session — your message will be sent when ready."],
   ["세션을 활성화하고 있습니다.","Activating session."],

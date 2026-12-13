@@ -47,7 +47,7 @@ const QUEUE_COOLDOWN_MS = 1200;
 // Reserved (queued) messages, kept per session outside the component so they
 // survive the ChatView unmount/remount when toggling terminal ↔ chat.
 type SendMode = "now" | "queue";
-type QueuedMessage = { text: string; mode: SendMode };
+type QueuedMessage = { text: string; editable?: string; mode: SendMode };
 const queueStore = new Map<string, QueuedMessage[]>();
 const sendModeStore = new Map<string, SendMode>();
 const failedSubmissionStore = new Map<string, string>();
@@ -96,7 +96,7 @@ function storePastedTextFile(key: string, text: string, replace?: PastedTextFile
   }, () => finish({ ...pending, state: "failed" }));
 }
 type ComposerContext = { mode: "reuse" | "quote"; value: string };
-type ComposerIntent = ComposerContext & { storageKey: string };
+type ComposerIntent = (ComposerContext | { mode: "dequeue"; value: string }) & { storageKey: string };
 const composerContextStore = new Map<string, ComposerContext>();
 // A new terminal has no provider session ID until SessionStart. Its first
 // binding belongs to the same conversation, including unsent composer state.
@@ -1053,7 +1053,7 @@ export function ChatView({
   // Explicit steering can bypass future reservations, but never a question,
   // startup prompt, model change, dead session or unsettled preceding write.
   const supportsSteering = (provider || tool) === "codex" || (provider || tool) === "claude";
-  const sendMessage = (raw: string, mode: SendMode) => {
+  const sendMessage = (raw: string, mode: SendMode, editable: string) => {
     if (isChatSessionModelChanging(agentId)) return;
     const value = raw.trim();
     if (!value) return;
@@ -1063,7 +1063,7 @@ export function ChatView({
     const delivery: SendMode = ready && supportsSteering && mode === "now" ? "now" : "queue";
     if (ready && cooled && submissionInFlight.current?.key !== storeKey && ((delivery === "now" && !queue.some(item => item.mode === "now")) || (!busy && queue.length === 0))) void dispatch(value, busy, !busy);
     else mutateQueue(q => {
-      const item = { text: value, mode: delivery };
+      const item = { text: value, mode: delivery, editable };
       // A short input cooldown must not change a requested steer into a
       // completion reservation. Pending steers precede future reservations.
       const before = delivery === "now" ? q.findIndex(candidate => candidate.mode === "queue") : -1;
@@ -1080,14 +1080,18 @@ export function ChatView({
       if (isChatSessionModelChanging(agentId)) return;
       if (submissionInFlight.current?.key === storeKey) return;
       if (canReadStartupPrompt && parseTerminalStartupPrompt(readTerminalScreen!(), "codex")) return;
+      if (queueStore.get(storeKey)?.[0] !== queue[0]) return;
       dispatch(queue[0].text, busy);
       mutateQueue((q) => q.slice(1));
     }, wait);
     return () => window.clearTimeout(timer);
   }, [busy, promptSig, modelChanging, agentId, alive, initializing, submittingMessage, failedSubmission, supportsSteering, storeKey, queue, dispatch, mutateQueue, canReadStartupPrompt, readTerminalScreen]);
 
-  const cancelQueued = (index: number) =>
-    mutateQueue((q) => q.filter((_, i) => i !== index));
+  const removeQueued = (item: QueuedMessage, reuse = false) => {
+    if (!queueStore.get(storeKey)?.includes(item)) return;
+    mutateQueue(items => items.filter(candidate => candidate !== item));
+    if (reuse) setComposerIntent({ storageKey: storeKey, mode: "dequeue", value: item.editable ?? item.text });
+  };
 
   return (
     <div className="chat-view chat-view-modern">
@@ -1191,11 +1195,13 @@ export function ChatView({
             <div key={`q${i}`} className="chat-queue-item">
               {item.mode === "now" && <span className="chat-queue-mode">{text("중간 지시", "Steer")}</span>}
               <span className="chat-queue-text">{item.text}</span>
+              <button type="button" className="chat-queue-reuse" disabled={status === "unsupported"}
+                onClick={() => removeQueued(item, true)}>{text("재사용", "Reuse")}</button>
               <button
                 type="button"
                 className="chat-queue-cancel"
                 title={text("예약 취소", "Cancel queued message")}
-                onClick={() => cancelQueued(i)}
+                onClick={() => removeQueued(item)}
               >
                 ×
               </button>
@@ -1250,7 +1256,7 @@ function ChatComposer({
   modelSettingsKey?: string;
   modelBusy: boolean;
   storageKey: string;
-  onSend: (text: string, mode: SendMode) => void;
+  onSend: (text: string, mode: SendMode, editable: string) => void;
   busy: boolean;
   waitingForAnswer: boolean;
   authenticationRequired: boolean;
@@ -1350,6 +1356,16 @@ function ChatComposer({
   useEffect(() => {
     if (!intent || intent.storageKey !== storageKey || appliedComposerIntents.has(intent)) return;
     appliedComposerIntents.add(intent);
+    if (intent.mode === "dequeue") {
+      const draft = draftStore.get(storageKey) ?? "";
+      updateText(draft ? draft + "\n\n" + intent.value : intent.value);
+      requestAnimationFrame(() => {
+        const input = taRef.current;
+        input?.focus();
+        if (input) input.setSelectionRange(input.value.length, input.value.length);
+      });
+      return;
+    }
     const next = { mode: intent.mode, value: intent.value };
     composerContextStore.set(storageKey, next);
     setContext(next);
@@ -1382,7 +1398,7 @@ function ChatComposer({
     const request = [text.trim(), ...texts, pastedText, ...paths].filter(Boolean).join("\n").trim();
     if (!request) return;
     const value = context?.mode === "quote" ? `${context.value.split(/\r?\n/).map(line => `> ${line}`).join("\n")}\n\n${request}` : request;
-    onSend(taskMode && tool === 'codex' && !value.startsWith('/') ? taskDelegationRequest(value) : value, effectiveSendMode);
+    onSend(taskMode && tool === 'codex' && !value.startsWith('/') ? taskDelegationRequest(value) : value, effectiveSendMode, value);
     updateText("");
     updateAttachments(() => []);
     setContext(null); composerContextStore.delete(storageKey);

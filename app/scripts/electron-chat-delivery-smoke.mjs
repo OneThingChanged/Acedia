@@ -41,6 +41,13 @@ async function exercise(win) {
   await input('기존 작업 완료 후 실행'); await key('Tab'); await wait(40); await key('Enter');
   await until("document.querySelector('.chat-queue')?.textContent.includes('기존 작업 완료 후 실행')");
   await wait(250); await check('window.questionFixture.writes.length===2', 'Reserved message was sent during work');
+  await input('편집할 예약'); await key('Enter');
+  await until("document.querySelectorAll('.chat-queue-item').length===2");
+  await input('작성 중');
+  await run("document.querySelectorAll('.chat-queue-reuse')[1].click()");
+  await until("document.querySelector('.chat-composer-input').value==='작성 중\\n\\n편집할 예약' && document.activeElement.classList.contains('chat-composer-input')");
+  await check("document.querySelectorAll('.chat-queue-item').length===1 && !!document.querySelector('.chat-queue-reuse + .chat-queue-cancel') && window.questionFixture.writes.length===2", 'Reuse sent a message or removed another item');
+  await input('');
   await patch({show:false}); await until("!document.querySelector('.chat-view')"); await patch({show:true});
   await until("document.querySelector('.chat-queue')?.textContent.includes('기존 작업 완료 후 실행')");
   await check("document.querySelector('.chat-send-mode').dataset.sendMode==='queue'", 'View remount lost delivery mode');

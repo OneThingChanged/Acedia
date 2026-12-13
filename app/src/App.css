@@ -5666,6 +5666,17 @@ body.files-resizing .files-resizer::after {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.chat-queue-reuse {
+  flex: none;
+  padding: 3px 7px;
+  border: 1px solid var(--app-border);
+  border-radius: 5px;
+  color: var(--app-text);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chat-queue-reuse:hover { background: var(--app-button-bg); }
 .chat-queue-cancel {
   flex: 0 0 auto;
   width: 20px;

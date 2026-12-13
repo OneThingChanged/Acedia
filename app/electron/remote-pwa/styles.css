@@ -1366,6 +1366,8 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
 .composer-queue-retry:hover { background: rgba(255, 157, 56, 0.16); }
 .composer-queue-item { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border: 1px dashed var(--line); border-radius: 8px; background: rgba(9, 20, 30, 0.6); }
 .composer-queue-text { flex: 1; min-width: 0; font-size: var(--font-small); color: #cfe0ec; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer-queue-reuse { flex: none; border: 1px solid var(--line); border-radius: 6px; color: #cfe0ec; background: transparent; font-size: 12px; padding: 5px 8px; cursor: pointer; }
+.composer-queue-reuse:hover { background: rgba(80, 223, 208, 0.14); }
 .composer-queue-cancel { flex: 0 0 auto; width: 22px; height: 22px; border: none; border-radius: 6px; background: none; color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; }
 .composer-queue-cancel:hover { color: #eaf3fa; background: rgba(80, 223, 208, 0.14); }
 .composer-attachments { display: flex; gap: 6px; margin-bottom: 7px; overflow-x: auto; scrollbar-width: thin; }
