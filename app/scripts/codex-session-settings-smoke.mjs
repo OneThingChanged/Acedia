@@ -168,13 +168,13 @@ async function inlineFastRoundTrip() {
   // Keep the initial native thread snapshot as a routed app-server does.
   // No synthetic footer: observe every model change from the actual TUI.
   updateNativeSessionModel(entry, old);
-  entry.process.write("/model"); await wait(500); entry.process.write("\r");
-  await until(() => entry.filter.viewportText().includes("Select Model and Effort"), "native model menu");
-  assert.match(entry.filter.viewportText(), /1\.\s+GPT-6\.1-Sol/);
-  entry.process.write("1");
-  await until(() => entry.filter.viewportText().includes("Select Reasoning Level for GPT-6.1-Sol"), "native effort menu");
-  assert.match(entry.filter.viewportText(), /4\.\s+Extra high/);
-  entry.process.write("4");
+  const { applyCodexLiveModel } = await import('../electron/services/codex-live-model.mjs');
+  const { deliveryComposerReady } = await import('../electron/services/session-delivery.mjs');
+  await until(() => deliveryComposerReady(entry), "initial Codex turn has left the working screen");
+  const changed = await applyCodexLiveModel({ entry, current: old, settings: selected,
+    isCurrent: () => sessions.get(context.id) === entry, ready: () => true,
+    remember: value => updateNativeSessionModel(entry, value) }).catch(error => { console.log(entry.filter.viewportText()); throw error; });
+  assert.deepEqual(changed, selected);
   await until(() => {
     const current = nativeCodexModel(entry);
     return current?.model === selected.model && current?.effort === selected.effort && current.serviceTier === "fast";
@@ -198,10 +198,20 @@ async function inlineFastRoundTrip() {
   assert.equal(request.model, selected.model);
   assert.equal(request.reasoning.effort, selected.effort);
   assert.equal(request.service_tier, "priority");
+  const advanced = { ...selected, model: 'gpt-6.3-astra', effort: 'max' };
+  await until(() => deliveryComposerReady(resumed), "resumed Codex turn has left the working screen");
+  await applyCodexLiveModel({ entry: resumed, current: selected, settings: advanced,
+    isCurrent: () => sessions.get(context.id) === resumed, ready: () => true,
+    remember: value => updateNativeSessionModel(resumed, value) }).catch(error => { console.log(resumed.filter.viewportText()); throw error; });
+  await message("INLINE_FAST_LIVE", 3);
+  const live = calls.findLast(body => JSON.stringify(body.input).includes('INLINE_FAST_LIVE'));
+  assert.equal(live.model, advanced.model);
+  assert.equal(live.reasoning.effort, advanced.effort);
+  assert.equal(live.service_tier, "priority");
   assert.deepEqual([...new Set((await records()).filter(item => item.row.type === "session_meta").map(item => item.row.payload.id))], [threadId]);
   await fs.writeFile(path.join(root, "passed.json"), JSON.stringify({ sameThread: threadId, inlineFast: true,
     changedBeforeAnotherTurn: true, initial: old, restored: selected, loopbackOnly: true }, null, 2));
-  console.log("CODEX_INLINE_FAST_MODEL_MEMORY_OK Luna max Fast -> /model Sol xhigh -> immediate sleep -> profile reload -> same-thread resume; native footer and request settings verified");
+  console.log("CODEX_INLINE_FAST_MODEL_MEMORY_OK Luna max Fast -> /model Sol xhigh -> immediate sleep -> profile reload -> same-thread resume -> live Astra max Fast request verified");
   console.log(root);
 }
 async function modelSettingsRoundTrip() {

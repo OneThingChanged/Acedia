@@ -105,7 +105,7 @@ describe('active question tail monitor', () => {
       const readySource = source.match(/ready: (\(target, \{ freshSession[^}\n]*\} = \{\}\) => \{[\s\S]*?\r?\n  \}),/)?.[1];
       expect(stopSource && readSource && readySource).toBeTruthy();
       const { read, ready } = vm.runInNewContext(`(() => { ${stopSource}\n${readSource}\nreturn { read: currentQuestion, ready: ${readySource} }; })()`, {
-        ptys, monitorHooks, agentSessionIds: new Map([[receiver.id, sessionId]]), commandApprovals: { read: () => null },
+        ptys, monitorHooks, sessionModels: { liveChanging: new Set() }, agentSessionIds: new Map([[receiver.id, sessionId]]), commandApprovals: { read: () => null },
         accountTranscriptRoot: () => root, selectedAccountId: () => 'default',
         agentTranscripts: new Map([[receiver.id, transcriptPath]]), activeQuestions: new ActiveQuestions(),
         deliveryComposerReady, deliveryComposerHasDraft, questionResponder: { isBusy: () => false }, capacityRetry: { isActive: () => false },

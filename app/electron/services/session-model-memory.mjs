@@ -23,7 +23,7 @@ export function nativeCodexModel(entry) {
   // Long drafts can contain model-looking lines. Prefer the bottom status
   // row over draft text immediately below the composer.
   for (const line of lines.slice(composer + 1).reverse()) {
-    const match = line.match(/^\s*(?:[⚡✦]\s*)?([a-z0-9][a-z0-9._:/ -]*?)\s+(none|minimal|low|medium|high|xhigh|max|ultra)(?:\s+(?:\((fast|ultrafast|standard)\)|(fast|ultrafast|standard)))?\s*[·•]/i);
+    const match = line.match(/^\s*(?:[⚡✦]\s*)?([a-z0-9][a-z0-9._:/ -]*?)\s+(none|minimal|low|medium|high|xhigh|persistent|max|ultra)(?:\s+(?:\((fast|ultrafast|standard)\)|(fast|ultrafast|standard)))?\s*[·•]/i);
     if (!match) continue;
     const model = match[1].trim().toLowerCase().replace(/\s+/g, "-");
     // Only a dedicated status item can establish speed. A folder named Fast

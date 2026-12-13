@@ -15,7 +15,7 @@ export function createSessionModelEditor({ getAgent, selectedId, projectName, sh
   function controls() {
     const ready = !!catalog && !busy;
     model.disabled = !ready; effort.disabled = !ready || !model.value; fast.disabled = !ready || !model.value;
-    const live = !defaults && catalog?.liveApply;
+    const live = !defaults && !speedChanged && catalog?.liveApply;
     save.disabled = !ready;
     restart.disabled = !ready || (live ? live !== 'ready' || !model.value : catalog.canRestart !== true);
     restart.hidden = defaults; $('sessionFastField').hidden = provider() !== 'codex';
@@ -86,11 +86,11 @@ export function createSessionModelEditor({ getAgent, selectedId, projectName, sh
     busy = true; controls(); error('');
     try {
       const body = defaults ? { provider: provider(), settings, revision: catalog.revision }
-        : { id: target, settings, ...(applyNow && catalog.liveApply ? { live: true } : { restart: applyNow }) };
+        : { id: target, settings, ...(applyNow && !speedChanged && catalog.liveApply ? { live: true } : { restart: applyNow }) };
       const response = await fetch(remotePath(defaults ? '/api/session/defaults' : '/api/session/model'), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const result = await response.json(); if (!response.ok) throw Error(result.error || t('설정을 변경하지 못했습니다.'));
       busy = false; close(); lastRead = 0;
-      showToast(t(defaults ? '기본 모델을 저장했습니다.' : result.applied ? '실행 중인 Claude에 적용했습니다.'
+      showToast(t(defaults ? '기본 모델을 저장했습니다.' : result.applied ? '현재 세션에 적용했습니다.'
         : result.restarted ? '같은 대화를 새 모델 설정으로 재시작했습니다.' : '저장했습니다. 다음 세션 시작에 적용됩니다.')); await refresh();
     } catch (problem) { error(problem.message); } finally { busy = false; controls(); }
   }
@@ -128,7 +128,7 @@ export function createSessionModelEditor({ getAgent, selectedId, projectName, sh
   for (const node of [header, triggerButton]) node?.addEventListener('click', () => open(selectedId(), node));
   $('defaultModelsButton').addEventListener('click', event => open(null, event.currentTarget, true));
   providerSelect.addEventListener('change', () => { $('sessionModelProvider').textContent = provider().toUpperCase(); void load(); });
-  model.addEventListener('change', () => efforts()); fast.addEventListener('change', () => { speedChanged = true; });
+  model.addEventListener('change', () => efforts()); fast.addEventListener('change', () => { speedChanged = fast.value !== tier(catalog?.current?.serviceTier); controls(); });
   form.addEventListener('submit', event => { event.preventDefault(); void submit(false); });
   restart.addEventListener('click', () => { void submit(true); }); retry.addEventListener('click', () => load());
   for (const id of ['sessionModelCancel', 'sessionModelClose']) $(id).addEventListener('click', close);

@@ -33,6 +33,7 @@ import type {
 import type { AppThemeId } from "../lib/appTheme";
 import { activeAgentInLeaf, pathEq } from "../lib/layout";
 import { SessionServerButton } from "./SessionServerButton";
+import { ChatModelPicker } from "./ChatModelPicker";
 import { SessionAccountIndicator } from "./SessionAccountIndicator";
 import { SessionNotificationButton } from "./SessionNotificationButton";
 import { SessionToolbarIcon } from "./SessionToolbarIcon";
@@ -1079,7 +1080,14 @@ export function PaneSlot({
         </button>
       </div>
       {activeAgentId && <div className="pane-session-toolbar" role="toolbar" aria-label={text("세션 도구", "Session tools")}>
-        {activeAgent && !activeAgent.sshHostId && !ctx.projects.find(project => project.id === activeAgent.projectId)?.sshHostId && ["codex", "claude"].includes(activeAgent.aiToolId) && isElectronRuntime() && <SessionAccountIndicator agent={activeAgent} />}
+        {activeAgent && !activeAgent.sshHostId && !ctx.projects.find(project => project.id === activeAgent.projectId)?.sshHostId && ["codex", "claude"].includes(activeAgent.aiToolId) && isElectronRuntime() && <>
+          <SessionAccountIndicator agent={activeAgent} />
+          {!chatMode && !activeDocId && !activeAgent.deferredStart && activeAgentId &&
+            <ChatModelPicker key={activeAgentId} agentId={activeAgentId} provider={activeAgent.aiToolId} active={active}
+              busy={activeAgent.status === "working" || !!activeAgent.activity?.interactiveQuestion}
+              sessionId={activeAgent.activity?.providerSessionId ?? activeAgent.lastSessionId ?? undefined}
+              settingsKey={JSON.stringify(resolveSessionSettings(activeAgent, ctx.agents, ctx.projects).modelSettings ?? null)} />}
+        </>}
         {activeAgent && isElectronRuntime() && <SessionServerButton agent={activeAgent} projects={ctx.projects} />}
         {activeAgentId && ctx.onRecoverSession && !activeAgent?.deferredStart && (
           <button className="pane-chat-toggle session-icon-button" onClick={() => {

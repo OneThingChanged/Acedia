@@ -160,7 +160,7 @@ export class SessionModelService {
   async read(id) {
     const agent = this.agent(id);
     const result = await this.catalog(agent);
-    const liveApply = this.applyLive && agent.aiToolId === "claude" && this.active(id)
+    const liveApply = this.applyLive && this.active(id)
       ? (!this.liveChanging.has(id) && this.liveReady(id) ? "ready" : "waiting") : undefined;
     return { ...result, saved: normalizeSessionModel(agent.modelSettings) ?? null,
       canRestart: this.canRestart(id), ...(liveApply ? { liveApply } : {}) };
@@ -171,7 +171,7 @@ export class SessionModelService {
     const identity = modelSessionIdentity(agent);
     if (body.restart != null && typeof body.restart !== "boolean") throw fail("Invalid restart option.");
     if ((body.live != null && typeof body.live !== "boolean") || (body.live && body.restart)) throw fail("Invalid live apply option.");
-    if (this.liveChanging.has(id)) throw fail("Claude 모델 설정을 변경 중입니다.", 409);
+    if (this.liveChanging.has(id)) throw fail("세션 모델 설정을 변경 중입니다.", 409);
     // Freeze the app fallback for a reset before restarting so launch
     // verification checks the same concrete choice, even if defaults change.
     const settings = normalizeSessionModel(body.settings == null ? this.defaultSettings(agent) : body.settings) ?? null;
@@ -186,10 +186,17 @@ export class SessionModelService {
       }
     }
     if (modelSessionIdentity(this.agent(id)) !== identity) throw fail("세션의 도구·계정 또는 설정이 바뀌었습니다. 모델 목록을 다시 확인하세요.", 409);
-    if (this.liveChanging.has(id)) throw fail("Claude 모델 설정을 변경 중입니다.", 409);
+    if (this.liveChanging.has(id)) throw fail("세션 모델 설정을 변경 중입니다.", 409);
     if (body.live) {
-      if (agent.aiToolId !== "claude" || !settings || !this.applyLive || !this.liveReady(id)) {
-        throw fail("Claude 입력창이 비어 있고 작업이 끝난 상태에서 다시 시도하세요.", 409);
+      if (!settings || !this.active(id) || !this.applyLive || !this.liveReady(id)) {
+        throw fail("입력창이 비어 있고 작업이 끝난 상태에서 다시 시도하세요.", 409);
+      }
+      if (agent.aiToolId === "codex") {
+        if (Object.hasOwn(settings, "serviceTier")) throw fail("속도 변경은 재시작이 필요합니다.");
+        const model = catalog.models.find(item => item.model === settings.model);
+        settings.effort ??= model.efforts.some(item => item.effort === catalog.current?.effort)
+          ? catalog.current.effort : model.defaultEffort;
+        if (!settings.effort) throw fail("추론 강도를 선택하세요.");
       }
       this.liveChanging.add(id);
       try {

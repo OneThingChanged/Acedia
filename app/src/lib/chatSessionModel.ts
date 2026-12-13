@@ -22,7 +22,7 @@ export async function applyChatSessionModel(id: string, settings: SessionModel, 
     // main, rather than reapplying a stale value from when the dialog opened.
     const selection: SessionModel = { model: settings.model, ...(settings.effort ? { effort: settings.effort } : {}) };
     const result = await invoke("set_session_model", { id, settings: selection, ...(live ? { live: true } : { restart: true }) });
-    if (live && !result.applied) throw new Error("Claude 모델 설정 적용을 확인하지 못했습니다. 터미널 상태를 확인하세요.");
+    if (live && !result.applied) throw new Error("세션 모델 설정 적용을 확인하지 못했습니다. 터미널 상태를 확인하세요.");
     if (!live && !result.restarted) throw new Error("새 모델의 시작을 확인하지 못했습니다. 세션 상태를 확인하세요.");
     return result;
   } finally { changing.delete(id); publish(); }

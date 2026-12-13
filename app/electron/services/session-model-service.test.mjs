@@ -107,6 +107,34 @@ describe("session model controls", () => {
       active: () => true, catalog: async () => ({ models: [{ model: "account-only", efforts: [{ effort: "high" }] }], accountLabel: "Account A" }), update });
     return { service, agent, update };
   }
+  it("applies Codex to the current session without restarting or saving launch settings", async () => {
+    const { service, update } = fixture();
+    const settings = { model: "account-only", effort: "high" };
+    const request = { id: "session", live: true, settings };
+    service.applyLive = vi.fn(async () => settings);
+    service.liveReady = () => false;
+    expect((await service.read("session")).liveApply).toBe("waiting");
+    await expect(service.save(request)).rejects.toMatchObject({ statusCode: 409 });
+    service.liveReady = () => true;
+    expect((await service.read("session")).liveApply).toBe("ready");
+    await expect(service.save({ ...request, settings: { ...settings, serviceTier: "fast" } })).rejects.toThrow();
+    await expect(service.save(request)).resolves.toMatchObject({ applied: true, restarted: false, current: settings });
+    expect(service.applyLive).toHaveBeenCalledOnce();
+    expect(update).not.toHaveBeenCalled();
+  });
+  it("leaves a Codex draft untouched and stops on concurrent terminal input", async () => {
+    const { applyCodexLiveModel } = await import("./codex-live-model.mjs");
+    const { entry, screen } = readyTerminal();
+    entry.process = { write: vi.fn() };
+    const change = () => applyCodexLiveModel({ entry, settings: { model: "gpt-test", effort: "high" },
+      ready: () => true, isCurrent: () => true, sleep: async () => { entry.inputRevision = 1; } });
+    screen("› unfinished");
+    await expect(change()).rejects.toMatchObject({ statusCode: 409 });
+    expect(entry.process.write).not.toHaveBeenCalled();
+    screen('› \x1b[90mAsk Codex to do anything\x1b[0m\x1b[1;3H');
+    await expect(change()).rejects.toMatchObject({ statusCode: 409 });
+    expect(entry.process.write.mock.calls).toEqual([["/model"]]);
+  });
   function readyTerminal() {
     const filter = new CodexScrollbackFilter(8, 80);
     resources.push(() => filter.dispose());

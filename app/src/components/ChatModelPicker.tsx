@@ -108,7 +108,7 @@ export function ChatModelPicker({ agentId, provider, active, busy, sessionId, se
 
   useLayoutEffect(() => {
     if (!isOpen) return;
-    const root = rowRef.current?.closest<HTMLElement>(".chat-view-modern");
+    const root = rowRef.current?.closest<HTMLElement>(".chat-view-modern, .pane-slot");
     if (!root) return;
     setPortal(root);
     const place = () => {
@@ -117,7 +117,9 @@ export function ChatModelPicker({ agentId, provider, active, busy, sessionId, se
       if (!anchor) return;
       const width = Math.min(360, rect.width - 24);
       setPosition({ width, left: Math.max(12, Math.min(anchor.left - rect.left, rect.width - width - 12)),
-        bottom: rect.bottom - anchor.top + 8, maxHeight: Math.max(90, anchor.top - rect.top - 20) });
+        ...(root.classList.contains("pane-slot")
+          ? { top: anchor.bottom - rect.top + 8, maxHeight: Math.max(90, rect.bottom - anchor.bottom - 20) }
+          : { bottom: rect.bottom - anchor.top + 8, maxHeight: Math.max(90, anchor.top - rect.top - 20) }) });
     };
     place();
     const observer = new ResizeObserver(place); observer.observe(root);
@@ -189,7 +191,7 @@ export function ChatModelPicker({ agentId, provider, active, busy, sessionId, se
       aria-haspopup="dialog" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} disabled={disabled}
       onClick={event => open(event.currentTarget)}>
       <span>{applying ? text("적용 중…", "Applying…") : modelLabel}</span>
-      {!applying && provider === "claude" && current?.effort && <small>{current.effort}</small>}
+      {!applying && current?.effort && <small>{current.effort}</small>}
       <ChatIcon name="chevron" />
     </button>
     {isOpen && portal && createPortal(<div className="chat-model-popover" ref={panelRef} id={id} style={position}
@@ -217,7 +219,7 @@ export function ChatModelPicker({ agentId, provider, active, busy, sessionId, se
             {selected.defaultEffort && <small>{text("모델 기본값", "Model default")}: {selected.defaultEffort}</small>}
           </fieldset>}
           {catalog.capabilitiesSource === "cli-help" && <p className="chat-model-notice">{text("Claude가 모델과 추론 강도의 지원 여부를 실행 시 확인합니다.", "Claude checks model and effort availability when it starts.")}</p>}
-          {catalog.liveApply && <p className="chat-model-notice">{text("현재 Claude 세션에만 적용합니다.", "Applies only to the current Claude session.")}</p>}
+          {catalog.liveApply && <p className="chat-model-notice">{text("재시작 없이 현재 세션에 적용합니다.", "Applies to this session without restarting.")}</p>}
           <p className="chat-model-notice" role="status">{unchanged
             ? text("이미 적용된 설정입니다. 모델 또는 추론 강도를 변경해 주세요.", "These settings are already applied. Choose a different model or effort.")
             : busy ? text("작업 또는 질문이 끝나면 변경할 수 있습니다.", "You can change settings after the work or question finishes.")

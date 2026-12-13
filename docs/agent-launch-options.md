@@ -110,6 +110,11 @@ Codex의 비어 있는 실제 입력창을 확인해야 재시작 성공을 표�
 대화 파일·계정·새 CLI 준비 확인에 실패하면 오류를 표시하며 저장된 설정은
 유지한다. SSH와 다른 도구는 현재 지원하지 않는다. 기본 CLI 설정 파일은 변경하지 않는다.
 
+실행 중인 로컬 Codex는 터미널 상단이나 채팅 입력창의 모델 버튼, Remote의 **지금 적용**으로
+모델과 추론 강도를 바꾼다. 작업과 질문이 끝나고 입력창이 비면 `/model`에서 모델명과 강도를
+찾아 세션 전용 키 `s`로 적용하고 하단 상태를 확인한다. 계정과 Fast 설정은 유지한다.
+Fast까지 변경할 때는 Remote에서 **저장 후 재시작**을 사용한다.
+
 실행 중인 로컬 Claude는 **지금 적용**으로 모델과 effort를 바꿀 수 있다. 작업이나 질문이
 끝나고 터미널 입력창이 비면 Acedia가 같은 CLI의 `/model` 또는 `/effort` 선택기를 열고,
 선택값과 세션 전용 키 안내를 확인한 뒤 `s`로 적용한다. Claude Code v2.1.257 이상에서
@@ -131,8 +136,8 @@ Codex는 해당 세션의 실제 로그인 또는 분산 계정에서 `model/lis
 Local Dashboard의 실제 loopback 주소에서 `GET /api/session/model?id=<Acedia 세션 ID>`로
 계정의 지원 모델·effort, `saved`(다음 실행 설정), `current`와 `currentSource`(현재 실행 근거)를 조회한다.
 같은 서버의 `POST /api/session/model`에 `{ "id": "<세션 ID>", "settings": { "model": "gpt-6-astra", "effort": "xhigh", "serviceTier": "fast" }, "restart": false }`를 JSON으로 보내면 다음 실행 설정만 저장한다.
-실행 중인 Claude에서 조회 결과가 `liveApply: "ready"`이면 같은 요청에 `"live": true`를
-사용해 즉시 적용할 수 있다. 이 요청에는 `restart`를 생략한다. Claude 확인 응답을 받은 뒤
+실행 중인 Codex 또는 Claude에서 조회 결과가 `liveApply: "ready"`이면 같은 요청에 `"live": true`를
+사용해 즉시 적용할 수 있다. 이 요청에는 `restart`와 `settings.serviceTier`를 생략한다. CLI에서 변경을 확인한 뒤
 `applied: true`와 확인된 `current`를 반환한다.
 Codex Fast는 현재 실행 응답에서 `priority`로 표시될 수 있다. 실제 Dashboard 포트는 실행 중인 호스트에서 확인하며 이전 실행의 주소를 고정하지 않는다.
 

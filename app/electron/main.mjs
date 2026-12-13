@@ -103,8 +103,9 @@ import { taskFileSnapshot } from './services/task-file-audit.mjs';
 import { RemoteSessionActivationBroker } from "./services/remote-session-activation-broker.mjs";
 import { RemoteSessionModelBroker } from "./services/remote-session-model-broker.mjs";
 import { SessionModelService, lastTurnModel, lastCodexThreadModel, codexModelInputReady, verifyModelSessionStart } from "./services/session-model-service.mjs";
+import { applyCodexLiveModel } from "./services/codex-live-model.mjs";
 import { applyClaudeLiveModel, claudeCommandConfirmed } from "./services/claude-live-model.mjs";
-import { SessionModelMemory, nativeCodexModel } from "./services/session-model-memory.mjs";
+import { SessionModelMemory, nativeCodexModel, updateNativeSessionModel } from "./services/session-model-memory.mjs";
 import { CommandApprovalResponder } from "./services/command-approval.mjs";
 import { SessionModelDefaults } from "./services/session-model-defaults.mjs";
 import { guardConsoleOutput } from "./services/stdio-logging.mjs";
@@ -1161,7 +1162,7 @@ function deliveryAccountBlock(entry) {
 }
 function nativeDeliveryChannel(target) {
   const entry = target?.entry;
-  if (!entry?.poolRouted || forceClosing || !target.conversationId || questionResponder.isBusy(entry.id)
+  if (!entry?.poolRouted || forceClosing || sessionModels.liveChanging.has(entry.id) || !target.conversationId || questionResponder.isBusy(entry.id)
     || capacityRetry.isActive(entry.id) || miraControlStartupState(entry)) return null;
   return accountPool.nativeHandoffFor(entry.id, target.conversationId);
 }
@@ -1172,6 +1173,7 @@ const sessionDeliveries = new SessionDeliveries({
   nativeSubmit: (target, message, deliveryId) => nativeDeliveryChannel(target)?.start(target.conversationId, message, deliveryId) ?? null,
   ready: (target, { freshSession = false, resumedSession = false, cancelledAt, allowDraft = false } = {}) => {
     const { entry } = target;
+    if (sessionModels.liveChanging.has(entry.id)) return false;
     const hook = monitorHooks.get(entry.id);
     const cancelled = entry.aiToolId === 'codex' && Number.isFinite(cancelledAt)
       && cancelledAt >= Math.max(entry.startedAt || 0, entry.lastInputAt || 0, hook?.received_at || hook?.lastTs || 0);
@@ -1682,11 +1684,13 @@ async function rememberSessionModel(id) {
   } catch (error) { console.warn("[electron] session model capture failed", error.message); }
 }
 
-function claudeLiveModelReady(id) {
+function sessionLiveModelReady(id) {
   const target = deliveryContext(id), entry = target?.entry;
-  if (entry?.aiToolId !== "claude" || entry.ssh || !target.conversationId || !sessionRegistry.writable(id)
+  if (!["claude", "codex"].includes(entry?.aiToolId) || entry.ssh || !target.conversationId || !sessionRegistry.writable(id)
     || accountSwitches.has(id) || questionResponder.isBusy(id) || capacityRetry.isActive(id)
     || [...remoteSessionModelBroker.pending.values()].some(request => request.id === id)) return false;
+  if (entry.aiToolId === "codex") return target.state !== "WORK" && sessionModels.canRestart(id)
+    && modelInputReady(entry) && !!nativeCodexModel(entry);
   const ready = ["DONE", "WAIT"].includes(target.state) && ["completed", "ready"].includes(target.reason);
   return ready && deliveryComposerReady(entry);
 }
@@ -1695,16 +1699,23 @@ const sessionModels = new SessionModelService({
   agentFor: sessionModelAgent, active: id => ptys.has(id), catalog: sessionModelCatalog,
   defaultSettings: agent => sessionModelDefaults.get(agent.aiToolId).settings,
   inputReady: id => modelInputReady(ptys.get(id)),
-  liveReady: claudeLiveModelReady,
+  liveReady: sessionLiveModelReady,
   applyLive: async (id, current, settings) => {
     const entry = ptys.get(id), conversationId = deliveryContext(id)?.conversationId;
     const isCurrent = () => ptys.get(id) === entry && !forceClosing && !accountSwitches.has(id)
       && deliveryContext(id)?.conversationId === conversationId;
     const activeQuestion = await currentQuestion(id);
     if (activeQuestion?.question || activeQuestion?.lifecycle === "working") {
-      throw Object.assign(new Error("Claude 작업 또는 질문이 끝난 뒤 모델 설정을 변경하세요."), { statusCode: 409 });
+      throw Object.assign(new Error("작업 또는 질문이 끝난 뒤 모델 설정을 변경하세요."), { statusCode: 409 });
     }
-    return applyClaudeLiveModel({ entry, current, settings, isCurrent, ready: () => claudeLiveModelReady(id),
+    if (entry?.aiToolId === "codex") return applyCodexLiveModel({
+      entry, current, settings, isCurrent, ready: () => sessionLiveModelReady(id),
+      remember: value => {
+        updateNativeSessionModel(entry, value);
+        sessionModelMemory.remember(entry);
+      },
+    });
+    return applyClaudeLiveModel({ entry, current, settings, isCurrent, ready: () => sessionLiveModelReady(id),
       resize: (cols, rows) => terminalSessions.resize(id, cols, rows),
       confirmed: (command, since, matches) => claudeCommandConfirmed(
         sessionModelTranscript(id, "claude", selectedAccountId(entry), conversationId), conversationId, command, since, matches),
@@ -5714,7 +5725,7 @@ async function readStorageSnapshot() {
 const submitChatMessage = createChatMessageSubmitter({
     terminalSessions, isClosing: () => forceClosing, questionResponder, currentQuestion,
     getSessionId: id => agentSessionIds.get(id) || accountBindings.get(id)?.sessionId,
-    composerReady: deliveryComposerReady,
+    composerReady: deliveryComposerReady, modelChanging: id => sessionModels.liveChanging.has(id),
     cancelRetry: id => capacityRetry.cancel(id),
     confirmReset: ({ id, ...args }) => confirmCodexConversationReset({
       ...args, sessionId: () => agentSessionIds.get(id),

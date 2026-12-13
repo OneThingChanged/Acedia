@@ -11,7 +11,7 @@ const composerNotReady = () => Object.assign(
 // transcript caches in the caller.
 export function createChatMessageSubmitter({
   terminalSessions, isClosing, questionResponder, currentQuestion, getSessionId,
-  composerReady, cancelRetry, confirmReset, onReset,
+  composerReady, modelChanging = () => false, cancelRetry, confirmReset, onReset,
 }) {
   const accepted = new WeakMap();
   const awaitingTurn = (entry, current) => {
@@ -33,7 +33,7 @@ export function createChatMessageSubmitter({
     const process = entry.process, current = await currentQuestion(id);
     if (terminalSessions.get(id) !== entry || entry.process !== process || (getSessionId(id) || null) !== conversationId) return { ...base, reason: 'session-changed' };
     if (questionResponder.isBusy(id) || current?.question && !current.question.async) return { ...base, reason: 'question-pending' };
-    if (awaitingTurn(entry, current)) return { ...base, reason: 'awaiting-turn' };
+    if (modelChanging(id) || awaitingTurn(entry, current)) return { ...base, reason: 'awaiting-turn' };
     if (current?.lifecycle === 'working') return { ...base, reason: 'working' };
     return composerReady(entry, { allowWorking: false }) ? { ...base, ready: true, reason: 'ready' }
       : { ...base, reason: 'composer-not-ready' };
@@ -47,7 +47,7 @@ export function createChatMessageSubmitter({
     const previousSessionId = conversationId();
     const sameConversation = () => !sessionId || !conversationId() || conversationId() === sessionId;
     const sameProcess = () => terminalSessions.get(id) === entry && entry.process === process;
-    const isCurrent = () => sameProcess() && sameConversation();
+    const isCurrent = () => sameProcess() && sameConversation() && !modelChanging(id);
     const current = await currentQuestion(id), pending = current?.question;
     if (!isCurrent() || (pending && !pending.async) || questionResponder.isBusy(id)) return false;
     const localCodex = !entry.ssh && entry.aiToolId === 'codex';

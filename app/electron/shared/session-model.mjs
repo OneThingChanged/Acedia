@@ -1,5 +1,5 @@
 const MODEL = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/;
-const EFFORT = /^(none|minimal|low|medium|high|xhigh|max|ultra)$/;
+const EFFORT = /^(none|minimal|low|medium|high|xhigh|persistent|max|ultra)$/;
 const TIER = /^[a-z][a-z0-9_-]{0,31}$/;
 
 export function normalizeSessionModel(value) {
