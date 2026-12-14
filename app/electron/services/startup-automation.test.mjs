@@ -99,6 +99,38 @@ it('does not approve hook execution, a user-selected Quit, partial screens or tr
   }
   expect(f.write).not.toHaveBeenCalled(); expect(startupPrompt({ ...f.entry, ssh: {} })).toBe(null);
 });
+it('confirms the inherited local folder once after the parent is live, including the command center footer', async () => {
+  const f = fixture(), filter = new CodexScrollbackFilter(30, 220);
+  const parent = { id: 'owner', projectId: 'p', aiToolId: 'codex', folder: f.child };
+  const child = { id: 'child', projectId: 'p', aiToolId: 'codex', folder: f.child,
+    sessionHierarchy: { parentId: parent.id, inheritFolder: true } };
+  const catalog = { projects: [{ id: 'p', folder: f.root }], agents: [parent, child] };
+  let live;
+  const engine = new TaskOrchestration({ file: path.join(f.root, 'tasks.json'), catalog: () => catalog,
+    runtime: id => id === parent.id ? live : f.entry });
+  const automation = new StartupAutomation({ entry: () => f.entry, allowedRoot: id => engine.startupTrustRoot(id), write: f.write });
+  try {
+    f.entry.filter = filter;
+    const root = process.platform === 'win32' ? f.child.toLowerCase() : f.child;
+    filter.push(f.screen(f.child, root).replace('2. Quit', '2. Back to Agent Command Center')
+      .replace('esc quit', 'esc back · ctrl+c quit').replaceAll('\n', '\r\n'));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(automation.check('child')).toBe(false);
+    live = { cwd: f.child };
+    child.sessionHierarchy.inheritFolder = false;
+    expect(automation.check('child')).toBe(false);
+    child.sessionHierarchy.inheritFolder = true;
+    live.ssh = {};
+    expect(automation.check('child')).toBe(false);
+    delete live.ssh;
+    live.cwd = f.root;
+    expect(automation.check('child')).toBe(false);
+    live.cwd = f.child;
+    expect(automation.check('child')).toBe(true);
+    expect(automation.check('child')).toBe(false);
+    expect(f.write).toHaveBeenCalledExactlyOnceWith('child', '\r');
+  } finally { engine.close(); filter.dispose(); }
+});
 it('reads wrapped folder paths from the native shadow viewport before checking scope', async () => {
   const f = fixture(), folder = path.join(f.child, 'long-folder-name-'.repeat(5)); fs.mkdirSync(folder);
   const filter = new CodexScrollbackFilter(30, 80);

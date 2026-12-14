@@ -109,8 +109,28 @@ export class TaskOrchestration {
     // after restarts/reparenting, but always validate the current local project
     // and the live CLI dialog/cwd before StartupAutomation sends its one key.
     const apiCreated = text(agent.sessionHierarchy?.createdById, 200);
-    if (!apiCreated) return setting.enabled ? setting.folder : null;
     if (!setting.folder) return null;
+    if (!apiCreated) {
+      if (setting.enabled) return setting.folder;
+      // A parent link alone does not authorize trust. Require an inherited
+      // local folder and a running parent in the same registered project.
+      const hierarchy = agent.sessionHierarchy;
+      if (agent.aiToolId !== 'codex' || !hierarchy?.parentId || hierarchy.parentId === id
+        || hierarchy.inheritFolder === false || hierarchy.folderOverride) return null;
+      const parent = this.session(hierarchy.parentId);
+      if (!parent || parent.sshHostId || parent.projectId !== agent.projectId) return null;
+      const live = this.runtime?.(parent.id);
+      if (!live?.cwd || live.ssh || !path.isAbsolute(live.cwd)) return null;
+      try {
+        const inherited = taskPath(live.cwd, '.');
+        if (inherited !== taskPath(parent.folder || setting.folder, '.')
+          || inherited !== taskPath(agent.folder || setting.folder, '.')
+          || (inherited !== setting.folder && !inherited.startsWith(setting.folder + path.sep))) return null;
+        // StartupAutomation also verifies the child PTY and the displayed Git
+        // root. Never expand this grant to the parent of the inherited folder.
+        return inherited;
+      } catch { return null; }
+    }
     // A workspace API may explicitly register a dedicated folder outside the
     // project's tree. Keep the project scope for in-tree children (Git trust
     // may apply at its root); otherwise grant only that exact working folder.
