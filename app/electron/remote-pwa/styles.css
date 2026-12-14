@@ -1371,15 +1371,18 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
 .composer-queue-cancel { flex: 0 0 auto; width: 22px; height: 22px; border: none; border-radius: 6px; background: none; color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; }
 .composer-queue-cancel:hover { color: #eaf3fa; background: rgba(80, 223, 208, 0.14); }
 .composer-attachments { display: flex; gap: 6px; margin-bottom: 7px; overflow-x: auto; scrollbar-width: thin; }
-.composer-attachment { display: grid; grid-template-columns: 30px minmax(0, 1fr) 22px; align-items: center; flex: 0 1 190px; min-width: 130px; gap: 6px; padding: 4px; border: 1px solid rgba(80, 223, 208, 0.26); border-radius: 8px; background: rgba(5, 13, 20, 0.78); }
+.composer-attachment { display: flex; align-items: center; flex: 0 0 190px; min-width: 0; gap: 6px; padding: 4px; border: 1px solid rgba(80, 223, 208, 0.26); border-radius: 8px; background: rgba(5, 13, 20, 0.78); }
 .composer-attachment.error { border-color: rgba(255, 125, 125, 0.4); }
-.composer-attachment img { width: 30px; height: 30px; border-radius: 5px; object-fit: cover; background: var(--panel); }
+.composer-attachment:has(.composer-image-tag) { flex-basis: 244px; }
+.composer-attachment > * { flex: none; }
+.composer-attachment-preview { display: grid; place-items: center; width: 48px; height: 40px; padding: 0; border: 0; border-radius: 5px; background: var(--panel); cursor: zoom-in; }
+.composer-attachment img { width: 48px; height: 40px; border-radius: 5px; object-fit: contain; background: var(--panel); }
 .composer-image-tag { flex: none; padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px; color: var(--cyan); background: var(--panel); font-size: var(--font-caption); cursor: pointer; }
 .composer-image-tag:hover { border-color: var(--cyan); }
 .composer-attachment-file { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 5px; color: var(--cyan); background: var(--panel); font-size: 10px; font-weight: 700; }
-.composer-attachment-name { min-width: 0; overflow: hidden; color: #cfe0ec; font-size: var(--font-caption); text-overflow: ellipsis; white-space: nowrap; }
+.composer-attachment-name { flex: 1 1 auto; min-width: 0; overflow: hidden; color: #cfe0ec; font-size: var(--font-caption); text-overflow: ellipsis; white-space: nowrap; }
 .composer-attachment.error .composer-attachment-name { color: var(--red); }
-.composer-attachment-remove { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: transparent; font-size: 16px; cursor: pointer; }
+.composer-attachment-remove { width: 28px; height: 32px; padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: transparent; font-size: 16px; cursor: pointer; }
 .composer-attachment-remove:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); }
 .composer-toolbar { display: flex; align-items: flex-end; min-width: 0; min-height: 42px; gap: 6px; user-select: none; }
 .composer-toolbar .send-button { margin-inline-start: auto; }
@@ -1390,7 +1393,7 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
 .send-button { flex: 0 0 auto; min-width: 58px; height: 42px; min-height: 42px; padding: 0 12px; font-size: var(--font-small); }
 .send-button:disabled { cursor: not-allowed; opacity: 0.45; }
 .mobile-nav { display: none; }
-.toast { position: fixed; right: 18px; bottom: 18px; z-index: 100; max-width: min(380px, calc(100vw - 36px)); padding: 11px 14px; border: 1px solid #315775; border-radius: 10px; color: #dcebf3; background: rgba(12, 29, 42, 0.96); box-shadow: var(--shadow); font-size: var(--font-small); }
+.toast { pointer-events: none; position: fixed; right: 18px; bottom: 18px; z-index: 100; max-width: min(380px, calc(100vw - 36px)); padding: 11px 14px; border: 1px solid #315775; border-radius: 10px; color: #dcebf3; background: rgba(12, 29, 42, 0.96); box-shadow: var(--shadow); font-size: var(--font-small); }
 .file-preview-open .toast { z-index: 181; }
 
 @media (max-width: 1180px) {

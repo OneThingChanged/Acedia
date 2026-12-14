@@ -808,6 +808,10 @@ function setConnection(state, label) {
 
 function showToast(message) {
   if (toastTimer) clearTimeout(toastTimer);
+  // Keep upload and delivery feedback clear of the composer, including on mobile.
+  const composer = ui.composerForm?.getBoundingClientRect();
+  ui.toast.style.bottom = composer?.height && composer.top > 100
+    ? `${Math.max(0, window.innerHeight - composer.top) + 8}px` : "";
   ui.toast.textContent = message;
   ui.toast.hidden = false;
   toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 2800);
@@ -3856,7 +3860,20 @@ function renderComposerAttachments() {
       }
       renderComposerAttachments();
     });
-    item.append(icon);
+    if (attachment.preview && icon.tagName === "IMG") {
+      const preview = make("button", "composer-attachment-preview");
+      preview.type = "button";
+      preview.title = attachment.name;
+      preview.setAttribute("aria-label", `${remoteImageTag(attachment.imageNumber)} · ${attachment.name}`);
+      preview.append(icon);
+      preview.addEventListener("click", () => {
+        if (!currentAttachments().includes(attachment)) return;
+        document.dispatchEvent(new CustomEvent("chat:image", { detail: {
+          src: attachment.preview, name: attachment.name, agentId: selectedAgent()?.id,
+        } }));
+      });
+      item.append(preview);
+    } else item.append(icon);
     if (attachment.imageNumber) {
       const tag = make("button", "composer-image-tag", remoteImageTag(attachment.imageNumber));
       tag.type = "button";
@@ -4525,6 +4542,8 @@ async function sendSelectedMessage() {
         pendingSubmissions.delete(agent.id);
         clearAcceptedComposer(agent.id, snapshot);
         lastChatFetch = { id: null, at: 0 };
+        if (snapshot.attachments.some(file => file.imageNumber) && sessionViewMode === "chat"
+          && selectedAgent()?.id === agent.id && !lastChatData?.newerWindow) void fetchChat(agent.id);
       }
       updateComposerSendState();
     } else {
