@@ -37,7 +37,8 @@ import { QuestionForm } from './QuestionForm';
 import type { ChatAnswer } from '../../electron/shared/chat-prompt.mjs';
 import { questionDetails } from '../../electron/shared/chat-prompt.mjs';
 import { CHAT_TURNS_PER_PAGE, CHAT_CACHED_TURNS, selectChatTurns } from '../../electron/shared/chat-pagination.mjs';
-import { shouldAttachPastedText } from "../../electron/shared/remote-attachments.mjs";
+import { insertChatSnippet, lastImageNumber } from "../lib/chatImageTags";
+import { remoteImageTag, replaceRemoteImageTags, remoteAttachmentMessage, shouldAttachPastedText } from "../../electron/shared/remote-attachments.mjs";
 
 // Follow-ups can steer the current turn or wait for completion. Queued sends
 // drain once ready, with a cooldown for the lag before "working" registers.
@@ -58,8 +59,9 @@ type PastedTextFile = { kind: "pasted-file"; characters: number } & (
   | { state: "saving" | "failed"; text: string }
   | { state: "ready"; path: string }
 );
+type ImageAttachment = { kind: "image"; path: string; dataUrl: string; imageNumber: number; failed?: boolean };
 type Attachment =
-  | { kind: "image"; path: string; dataUrl: string }
+  | ImageAttachment
   | { kind: "text"; text: string }
   | PastedTextFile;
 const attachStore = new Map<string, Attachment[]>();
@@ -1274,7 +1276,8 @@ function ChatComposer({
   const [taskMode, setTaskMode] = useState(false);
   const attachmentSnapshot = () => attachStore.get(storageKey) ?? emptyAttachments;
   const attachments = useSyncExternalStore(subscribeAttachments, attachmentSnapshot, attachmentSnapshot);
-  const textFilePending = attachments.some(attachment => attachment.kind === "pasted-file" && attachment.state !== "ready");
+  const attachmentPending = attachments.some(attachment => attachment.kind === "image" ? !attachment.path
+    : attachment.kind === "pasted-file" && attachment.state !== "ready");
   const [context, setContext] = useState<ComposerContext | null>(() => composerContextStore.get(storageKey) ?? null);
   const [sendMode, setSendMode] = useState<SendMode>(() => sendModeStore.get(storageKey) ?? "queue");
   const taRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1384,18 +1387,16 @@ function ChatComposer({
   const updateAttachments = (fn: (attachments: Attachment[]) => Attachment[]) => setComposerAttachments(storageKey, fn);
 
   const send = () => {
-    if (authenticationRequired || textFilePending || isChatSessionModelChanging(agentId)) return;
+    if (authenticationRequired || attachmentPending || isChatSessionModelChanging(agentId)) return;
     const texts = attachments.filter((a) => a.kind === "text").map((a) => a.text);
-    const paths = attachments
-      .filter((a) => a.kind === "image")
-      .map((a) => formatDroppedPathForTerminal(a.path))
-      .filter(Boolean);
+    const images = attachments.flatMap(a => a.kind === "image"
+      ? [{ type: "image/*", imageNumber: a.imageNumber, path: a.path }] : []);
     const pastedFiles = attachments.flatMap(attachment => attachment.kind === "pasted-file" && attachment.state === "ready"
       ? [formatDroppedPathForTerminal(attachment.path)] : []);
     const pastedText = pastedFiles.length
       ? `${localize("아래 UTF-8 파일에서 붙여넣은 원문을 읽어 주세요.", "Read the original pasted text in the UTF-8 file(s) below.")}\n${pastedFiles.join("\n")}`
       : "";
-    const request = [text.trim(), ...texts, pastedText, ...paths].filter(Boolean).join("\n").trim();
+    const request = [remoteAttachmentMessage(text.trim(), images), ...texts, pastedText].filter(Boolean).join("\n").trim();
     if (!request) return;
     const value = context?.mode === "quote" ? `${context.value.split(/\r?\n/).map(line => `> ${line}`).join("\n")}\n\n${request}` : request;
     onSend(taskMode && tool === 'codex' && !value.startsWith('/') ? taskDelegationRequest(value) : value, effectiveSendMode, value);
@@ -1404,19 +1405,44 @@ function ChatComposer({
     setContext(null); composerContextStore.delete(storageKey);
   };
 
-  const addImage = (filePath: string) => {
-    void invoke<{ dataUrl?: string } | string | null>("read_image_data_url", { path: filePath })
-      .then((res) => {
-        const dataUrl = typeof res === "string" ? res : res?.dataUrl ?? "";
-        updateAttachments((a) => [...a, { kind: "image", path: filePath, dataUrl }]);
-      })
-      .catch(() => updateAttachments((a) => [...a, { kind: "image", path: filePath, dataUrl: "" }]));
+  const insertAtCursor = (snippet: string) => {
+    const input = taRef.current;
+    if (!input || !snippet) return;
+    const next = insertChatSnippet(input.value, input.selectionEnd, snippet);
+    input.value = next.text;
+    updateText(next.text);
+    input.focus();
+    input.setSelectionRange(next.caret, next.caret);
+    setAc(null);
   };
 
-  // Append a file path to the input (like dropping into the terminal).
-  const insertSnippet = (snippet: string) => {
-    if (!snippet) return;
-    updateText(text.trim() ? `${text.replace(/\s*$/, "")} ${snippet} ` : `${snippet} `);
+  // Reserve tags synchronously. Image saves and thumbnails may finish out of order,
+  // after a removal or after the draft has moved to a bound conversation.
+  const attachPaths = (paths: (string | Promise<string | null>)[]) => {
+    let number = lastImageNumber(draftStore.get(storageKey) ?? "", attachmentSnapshot());
+    const snippets = paths.map(source => {
+      if (typeof source === "string" && !/\.(?:png|jpe?g|gif|webp|bmp)$/i.test(source)) return formatDroppedPathForTerminal(source);
+      const pending: ImageAttachment = { kind: "image", imageNumber: ++number, path: "", dataUrl: "" };
+      updateAttachments(items => [...items, pending]);
+      const replace = (item: ImageAttachment, next: ImageAttachment) => {
+        for (const [key, items] of attachStore) {
+          if (!items.includes(item)) continue;
+          setComposerAttachments(key, current => current.map(value => value === item ? next : value));
+          return true;
+        }
+        return false;
+      };
+      void Promise.resolve(source).then(async path => {
+        if (!path) throw new Error("No clipboard image");
+        const ready = { ...pending, path };
+        if (!replace(pending, ready)) return;
+        const result = await invoke<{ dataUrl?: string } | string | null>("read_image_data_url", { path }).catch(() => null);
+        const dataUrl = typeof result === "string" ? result : result?.dataUrl;
+        if (dataUrl) replace(ready, { ...ready, dataUrl });
+      }).catch(() => replace(pending, { ...pending, failed: true }));
+      return remoteImageTag(pending.imageNumber);
+    });
+    insertAtCursor(snippets.filter(Boolean).join(" "));
   };
 
   const attachFiles = async () => {
@@ -1424,9 +1450,7 @@ function ChatComposer({
     try {
       const selection = await openDialog({ multiple: true });
       const paths = typeof selection === "string" ? [selection] : selection || [];
-      const files = paths.filter(path => !/\.(?:png|jpe?g|gif|webp|bmp)$/i.test(path));
-      if (files.length) insertSnippet(files.map(formatDroppedPathForTerminal).join(" "));
-      paths.filter(path => /\.(?:png|jpe?g|gif|webp|bmp)$/i.test(path)).forEach(addImage);
+      attachPaths(paths);
     } catch { setAttachmentError(localize("파일을 선택하지 못했습니다. 다시 시도해 주세요.", "Could not select files. Please try again.")); }
     finally { setAttaching(false); }
   };
@@ -1437,11 +1461,7 @@ function ChatComposer({
     const hasImage = items && Array.from(items).some((it) => it.type.startsWith("image/"));
     if (hasImage) {
       e.preventDefault();
-      void invoke<string | null>("save_clipboard_image")
-        .then((filePath) => {
-          if (filePath) addImage(filePath);
-        })
-        .catch(() => {});
+      attachPaths([invoke<string | null>("save_clipboard_image")]);
       return;
     }
     const pasted = e.clipboardData?.getData("text") ?? "";
@@ -1472,10 +1492,8 @@ function ChatComposer({
     const paths = extractDroppedFilePaths(
       e.dataTransfer,
       bridge ? (file) => bridge.getPathForFile(file) : undefined
-    )
-      .map(formatDroppedPathForTerminal)
-      .filter(Boolean);
-    if (paths.length) insertSnippet(paths.join(" "));
+    );
+    attachPaths(paths);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1532,7 +1550,7 @@ function ChatComposer({
     send();
   };
 
-  const canSend = !authenticationRequired && !modelChanging && !textFilePending && Boolean(text.trim() || attachments.length);
+  const canSend = !authenticationRequired && !modelChanging && !attachmentPending && Boolean(text.trim() || attachments.length);
   const supportsSteering = tool === "codex" || tool === "claude";
   const canChooseSendMode = supportsSteering && !forceQueue && !modelChanging;
   const effectiveSendMode = canChooseSendMode ? sendMode : "queue";
@@ -1562,17 +1580,24 @@ function ChatComposer({
         <div className="chat-attachments">
           {attachments.map((a, i) =>
             a.kind === "image" ? (
-              <div key={`img-${i}`} className="chat-attachment" title={a.path}>
+              <div key={`img-${a.imageNumber}`} className="chat-attachment" title={a.path}>
                 {a.dataUrl ? (
                   <img src={a.dataUrl} alt={localize("첨부 이미지", "Attached image")} />
                 ) : (
-                  <span className="chat-attachment-file">🖼</span>
+                  <span className="chat-attachment-file">{a.failed ? "⚠" : a.path ? "🖼" : "…"}</span>
                 )}
+                <button type="button" className="chat-image-tag" title={localize("커서 위치에 이미지 태그 삽입", "Insert image tag at cursor")}
+                  onMouseDown={event => event.preventDefault()} onClick={() => insertAtCursor(remoteImageTag(a.imageNumber))}>
+                  {remoteImageTag(a.imageNumber)}
+                </button>
                 <button
                   type="button"
                   className="chat-attachment-remove"
                   title={localize("첨부 제거", "Remove attachment")}
-                  onClick={() => updateAttachments((arr) => arr.filter((_, j) => j !== i))}
+                  onClick={() => {
+                    updateText(replaceRemoteImageTags(text, (tag, number) => number === a.imageNumber ? "" : tag));
+                    updateAttachments(arr => arr.filter(item => item !== a));
+                  }}
                 >
                   ×
                 </button>
@@ -1675,6 +1700,9 @@ function ChatComposer({
         </button>
         </div>
       </div>
+      {attachments.some(a => a.kind === "image" && a.failed) && <div className="chat-composer-error" role="alert">
+        {localize("이미지를 저장하지 못했습니다. 해당 첨부를 제거하고 다시 붙여넣어 주세요.", "Could not save the image. Remove it and paste again.")}
+      </div>}
       {attachmentError && <div className="chat-composer-error" role="alert">{attachmentError}</div>}
       {modelChanging && <div className="chat-model-notice" role="status">{localize("모델을 적용하고 있습니다. 작성한 메시지는 유지됩니다.", "Applying model settings. Your draft is kept.")}</div>}
       </div>

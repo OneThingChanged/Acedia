@@ -5714,7 +5714,9 @@ body.files-resizing .files-resizer::after {
   overflow: hidden;
   background: var(--app-bg);
 }
-.chat-attachment img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.chat-attachment img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.chat-attachment .chat-image-tag { position: absolute; inset: auto 0 0; width: 100%; padding: 2px 0; border: 0; background: #0a1425e6; color: #b5e2ff; font: 11px/1.4 monospace; cursor: pointer; }
+.chat-attachment .chat-image-tag:hover { background: #164579; }
 .chat-attachment-file { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-size: 24px; }
 .chat-attachment-remove {
   position: absolute;
