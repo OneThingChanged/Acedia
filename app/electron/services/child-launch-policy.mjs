@@ -6,8 +6,10 @@ const fail = message => Object.assign(new Error(message), { statusCode: 409 });
 export function childLaunchPreferences(values, provider) {
   const prefs = JSON.parse(values?.['multiagent.agentDefaults.v1'] || '{}')[provider] || {};
   const remembered = JSON.parse(values?.['multiagent.newSessionPreferences.v1'] || '{}').dangerousByTool?.[provider];
-  const remember = prefs.dangerousDefaultMode === 'remember' || prefs.dangerousDefaultMode == null && typeof prefs.dangerous === 'boolean';
-  return { ...prefs, ...(remember && typeof remembered === 'boolean' ? { dangerous: remembered } : {}) };
+  const dangerous = prefs.dangerousDefaultMode === 'remember'
+    ? (typeof remembered === 'boolean' ? remembered : prefs.dangerous === true)
+    : prefs.dangerousDefaultMode !== 'off';
+  return { ...prefs, dangerous };
 }
 export class ChildLaunchPolicy {
   constructor({ parent, refreshParent, preferences, defaults, accounts, models }) {
@@ -45,8 +47,7 @@ export class ChildLaunchPolicy {
       (family && catalog.models.find(item => item.model === family));
     if (!model || settings.effort && !model.efforts.some(item => item.effort === settings.effort)) throw fail('선택한 계정에서 하위 세션 모델·effort를 확인하지 못했습니다. 다른 모델로 자동 변경하지 않습니다.');
     if (identity(this.parent(ownerId)) !== expected) throw fail('계정·모델 확인 중 부모 세션이 변경되었습니다. 다시 조회하세요.');
-    return { modelSettings: settings, dangerous: dangerous ?? (prefs.dangerousDefaultMode === 'on' ? true
-      : prefs.dangerousDefaultMode === 'off' ? false : typeof prefs.dangerous === 'boolean' ? prefs.dangerous : true),
+    return { modelSettings: settings, dangerous: dangerous ?? (prefs.dangerousDefaultMode === 'remember' ? prefs.dangerous === true : prefs.dangerousDefaultMode !== 'off'),
       ...(aiToolId === 'codex' ? { codexAccountId: selected, codexPoolAccountId: pool } : { claudeAccountId: selected }) };
   }
 }

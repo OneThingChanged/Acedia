@@ -3405,6 +3405,7 @@ function availableSessionTools() {
       ...tool,
       label: text(candidate?.label) || tool.label,
       supportsDangerous: tool.supportsDangerous && Boolean(candidate?.supportsDangerous),
+      dangerousDefault: candidate?.dangerousDefault !== false,
     }];
   });
 }
@@ -3422,8 +3423,8 @@ function syncSessionEditorDangerous() {
 }
 
 function sessionEditorDangerousDefault(toolId) {
-  const remembered = launchPreferences().dangerous?.[toolId];
-  return typeof remembered === "boolean" ? remembered : true;
+  const tool = availableSessionTools().find(candidate => candidate.id === toolId);
+  return Boolean(tool?.supportsDangerous && tool.dangerousDefault !== false);
 }
 
 function syncSessionEditorAccounts() {
@@ -3602,7 +3603,7 @@ async function submitSessionEditor() {
     );
     if (!response.ok) throw new Error(await apiError(response));
     const result = await response.json();
-    if (creating) { try { const saved = JSON.parse(localStorage.getItem(launchPreferenceKey) || '{}'); localStorage.setItem(launchPreferenceKey, JSON.stringify({ agent: body.aiToolId, dangerous: { ...saved.dangerous, [body.aiToolId]: body.dangerous } })); } catch {} }
+    if (creating) { try { localStorage.setItem(launchPreferenceKey, JSON.stringify({ agent: body.aiToolId })); } catch {} }
     if (!creating) {
       remoteState.agents = remoteState.agents.map((agent) => (
         agent.id === body.id ? { ...agent, name } : agent

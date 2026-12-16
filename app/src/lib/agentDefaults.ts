@@ -18,11 +18,11 @@ export type AgentDefaults = {
 export function normalizeAgentDefaults(toolId: string, raw: unknown): AgentDefaults {
   const value = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
   const codex = toolId === "codex";
-  // Unconfigured supported tools start ON. Preserve explicit modes and legacy
-  // boolean preferences; only new creations consume these defaults.
+  // Unconfigured supported tools start ON. Only an explicit mode can opt into
+  // remembering the last checkbox. Existing sessions keep their saved flags.
   const dangerousDefaultMode: DangerousDefaultMode = !toolForId(toolId).dangerousFlag ? "off"
     : value.dangerousDefaultMode === "on" || value.dangerousDefaultMode === "off" || value.dangerousDefaultMode === "remember" ? value.dangerousDefaultMode
-    : typeof value.dangerous === "boolean" ? "remember" : "on";
+    : "on";
   return {
     launchOptions: toolForId(toolId).command ? normalizeLaunchOptions(value.launchOptions) : undefined,
     dangerous: dangerousDefaultMode === "on" || (dangerousDefaultMode === "remember" && value.dangerous === true),

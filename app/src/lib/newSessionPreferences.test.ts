@@ -62,13 +62,13 @@ it.each(["codex", "claude", "qwen", "agy"])("keeps fixed Dangerous defaults abov
   expect(newSessionDangerous(toolId)).toBe(false);
 });
 
-it("uses legacy fallback values in remember mode without overriding fixed settings", () => {
+it("ignores old checkbox choices unless remember is explicitly set", () => {
   stored.set(AGENT_DEFAULTS_KEY, JSON.stringify({ codex: { dangerous: true }, claude: { dangerousDefaultMode: "off", dangerous: true } }));
   expect(newSessionDangerous("codex")).toBe(true);
   expect(newSessionDangerous("claude")).toBe(false);
   rememberNewSession("codex", false);
   rememberNewSession("claude", true);
-  expect(newSessionDangerous("codex")).toBe(false);
+  expect(newSessionDangerous("codex")).toBe(true);
   expect(newSessionDangerous("claude")).toBe(false);
 });
 

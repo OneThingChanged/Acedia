@@ -255,3 +255,12 @@ it('uses the same remembered Dangerous selection as the creation UI and rejects 
   f.policy.preferences = async () => ({ launchOptions: { args: ['--model', 'other'] } });
   await expect(f.policy.resolve({ ownerId: 'owner', aiToolId: 'codex' })).rejects.toThrow('model/effort');
 });
+
+it('defaults child creation to Dangerous even after an old unchecked launch', () => {
+  for (const provider of ['codex', 'claude']) {
+    expect(childLaunchPreferences({
+      'multiagent.agentDefaults.v1': JSON.stringify({ [provider]: { dangerous: false } }),
+      'multiagent.newSessionPreferences.v1': JSON.stringify({ dangerousByTool: { [provider]: false } }),
+    }, provider).dangerous).toBe(true);
+  }
+});

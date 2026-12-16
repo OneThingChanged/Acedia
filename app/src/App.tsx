@@ -7,7 +7,7 @@ import { openSessionNotes, sessionNotes } from './lib/sessionNotes';
 import { viewedImagePaths } from './lib/viewedImagePath';
 import { LS_SIDEBAR_WIDTH, loadSidebarWidth, recordSidebarSessionOpen, sidebarInactiveChildrenVisible } from "./lib/sidebarNavigation";
 import { findSshHost } from "./lib/sshHosts";
-import { loadAgentDefaults } from "./lib/agentDefaults";
+import { loadAgentDefaults, subscribeAgentDefaults } from "./lib/agentDefaults";
 import { newSessionDangerous } from "./lib/newSessionPreferences";
 import { canParentSession, normalizeSessionHierarchy, removeSessionFromHierarchy, repairSessionHierarchy, resolveSessionSettings, withSessionModelOverride } from "./lib/sessionHierarchy";
 import { isAbsoluteFsPath, joinFsPath, relativeIfInside } from "./lib/path";
@@ -814,6 +814,8 @@ function App() {
   );
   const storedViewJsonRef = useRef(readLocalStorageValue(workspace.viewKey));
   const remoteAgentsJsonRef = useRef<string | null>(null);
+  const [defaultsRevision, setDefaultsRevision] = useState(0);
+  useEffect(() => subscribeAgentDefaults(() => setDefaultsRevision(value => value + 1)), []);
   const remoteViewJsonRef = useRef<string | null>(null);
   const monitorStateJsonRef = useRef<string | null>(null);
   const usageCatalogJsonRef = useRef<string | null>(null);
@@ -1194,6 +1196,7 @@ function App() {
         id: tool.id,
         label: tool.label,
         supportsDangerous: Boolean(tool.dangerousFlag),
+        dangerousDefault: newSessionDangerous(tool.id),
       })),
       groups: groups.flatMap((group) => {
         // Remote clients only understand agent ids — hide doc tabs.
@@ -1208,6 +1211,7 @@ function App() {
     remoteViewJsonRef.current = view;
     invoke("sync_remote_view", { view }).catch(() => {});
   }, [
+    defaultsRevision,
     projects,
     projectFolders,
     agents,
