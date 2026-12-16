@@ -4,7 +4,7 @@ import { toolForId } from "../types";
 import { useAppLanguage } from "../lib/appLanguage";
 import { isStandbySession } from "../lib/sessionStandby";
 import { isAgentRuntimeActive, backgroundWaitingLabels } from "../lib/agentActivity";
-import { LS_SIDEBAR_FILTER, LS_SIDEBAR_SHOW_SLEEPING, LS_SIDEBAR_SHOW_IDLE, LS_SIDEBAR_COLLAPSED_FAMILIES,
+import { ACTIVE_ORDER_KEY, activeOrderFor, loadActiveOrder, moveActiveSession, LS_SIDEBAR_FILTER, LS_SIDEBAR_SHOW_SLEEPING, LS_SIDEBAR_SHOW_IDLE, LS_SIDEBAR_COLLAPSED_FAMILIES,
   loadSidebarFilter, loadSidebarCollapsedFamilies, matchesSidebarFilter, isSidebarIdleSession, recentSidebarSessions,
   searchSidebarItems, sidebarRecentFamilyGroups, sidebarScreens, sidebarWidth, sidebarSessionFamilies, type SidebarRecentGroup } from "../lib/sidebarNavigation";
 import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
@@ -175,14 +175,34 @@ function WorkspaceSidebar(props: SidebarProps) {
     isVisible: showSleeping && showIdle ? undefined : (agent: Agent) =>
       isStandbySession(agent) ? showSleeping : showIdle || !isSidebarIdleSession(agent),
   }), [filter, sortByName, showSleeping, showIdle]);
-  const families = useMemo(() => sidebarSessionFamilies(recent, navigable, familyOptions), [recent, navigable, familyOptions]);
+  const [savedOrder, setSavedOrder] = useState(loadActiveOrder);
+  const manual = filter === "active" && !sortByName;
+  const order = useMemo(() => manual ? activeOrderFor(agents, savedOrder) : savedOrder, [manual, agents, savedOrder]);
+  useEffect(() => {
+    if (order !== savedOrder) setSavedOrder(order);
+  }, [order, savedOrder]);
+  useEffect(() => {
+    if (savedOrder.length) {
+      try { localStorage.setItem(ACTIVE_ORDER_KEY, JSON.stringify(savedOrder)); } catch { /* Keep in memory. */ }
+    }
+  }, [savedOrder]);
+  const families = useMemo(() => {
+    const tree = sidebarSessionFamilies(recent, navigable, familyOptions);
+    if (manual) {
+      const rank = new Map(order.map((id, i) => [id, i]));
+      for (const rows of [tree.roots, ...tree.children.values()]) {
+        rows.sort((a, b) => Number(!!b.sidebarPinned) - Number(!!a.sidebarPinned) || rank.get(a.id)! - rank.get(b.id)!);
+      }
+    }
+    return tree;
+  }, [recent, navigable, familyOptions, manual, order]);
   const recentGroups = useMemo(() => sidebarRecentFamilyGroups(families, filter, today), [families, filter, today]);
   const searchResults = useMemo(() => searchSidebarItems(agents, projects, projectFolders, searchQuery), [agents, projects, projectFolders, searchQuery]);
   const screens = useMemo(() => sidebarScreens(props.groups, agents, projects, activeAgentId), [props.groups, agents, projects, activeAgentId]);
   const projectById = useMemo(() => new Map(projects.map(project => [project.id, project])), [projects]);
   const sessionSettings = useMemo(() => new Map(navigable.map(agent => [agent.id, resolveSessionSettings(agent, navigable, projects)])), [navigable, projects]);
   const screenByAgent = new Map(screens.flatMap((screen, index) => screen.members.map(agent => [agent.id, { number: index + 1, groupId: screen.group.id, color: SCREEN_COLORS[index % SCREEN_COLORS.length] }] as const)));
-  const labels: Record<SidebarRecentGroup, string> = { pinned: text("고정", "Pinned"), working: text("작업 중", "Working"), today: text("오늘", "Today"), yesterday: text("어제", "Yesterday"), week: text("이번 주", "This week"), older: text("이전 대화", "Earlier") };
+  const labels: Record<SidebarRecentGroup, string> = { pinned: text("고정", "Pinned"), active: text("활성", "Active"), today: text("오늘", "Today"), yesterday: text("어제", "Yesterday"), week: text("이번 주", "This week"), older: text("이전 대화", "Earlier") };
   const clearFilters = () => { setScope(null); setFilter("all"); };
   const changeSearch = (value: string) => {
     if (!searching && value.trim()) browseScrollRef.current = scrollRef.current?.scrollTop || 0;
@@ -243,13 +263,42 @@ function WorkspaceSidebar(props: SidebarProps) {
     if (event.button !== 0 || props.detachedAgentIds.has(agent.id) || (event.target as HTMLElement).closest("button")) return;
     pointerCleanupRef.current?.();
     const start = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
-    const cleanup = () => { window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", cancel, true); pointerCleanupRef.current = null; };
+    const source = event.currentTarget;
+    const canMove = manual && !fromSearch && source.closest(".sidebar-recents");
+    let marker: HTMLElement | null = null;
+    const dropAt = (next: PointerEvent) => {
+      if (!canMove) return;
+      const row = document.elementFromPoint(next.clientX, next.clientY)?.closest<HTMLElement>("[data-sidebar-agent-id]");
+      const id = row?.dataset.sidebarAgentId;
+      if (!row || !id || row === source || row.parentElement !== source.parentElement ||
+          !!agentById.get(id)?.sidebarPinned !== !!agent.sidebarPinned) return;
+      const rect = row.getBoundingClientRect();
+      return { row, id, after: next.clientY >= rect.top + rect.height / 2 };
+    };
+    const cleanup = () => { marker?.removeAttribute("data-order-edge"); window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", cancel, true); pointerCleanupRef.current = null; };
     const move = (next: PointerEvent) => {
       if (next.pointerId !== start.id) return;
       if (!start.dragging && Math.hypot(next.clientX - start.x, next.clientY - start.y) > 4) { start.dragging = true; props.onDragStart(agent.id); }
-      if (start.dragging) next.preventDefault();
+      if (start.dragging) {
+        next.preventDefault();
+        const drop = dropAt(next);
+        marker?.removeAttribute("data-order-edge");
+        marker = drop?.row ?? null;
+        if (marker) marker.dataset.orderEdge = drop?.after ? "after" : "before";
+      }
     };
-    const up = (next: PointerEvent) => { if (next.pointerId !== start.id) return; cleanup(); if (start.dragging) next.preventDefault(); else if (!(next.target as HTMLElement)?.closest("button")) selectAgent(agent.id, fromSearch); };
+    const up = (next: PointerEvent) => {
+      if (next.pointerId !== start.id) return;
+      cleanup();
+      if (start.dragging) {
+        next.preventDefault();
+        const drop = dropAt(next);
+        if (drop) {
+          setSavedOrder(current => moveActiveSession(current, agent.id, drop.id, drop.after));
+          props.onDragEnd();
+        }
+      } else if (!(next.target as HTMLElement)?.closest("button")) selectAgent(agent.id, fromSearch);
+    };
     const cancel = (next: PointerEvent) => { if (next.pointerId !== start.id) return; cleanup(); if (start.dragging) props.onDragEnd(); };
     pointerCleanupRef.current = cleanup;
     window.addEventListener("pointermove", move, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", cancel, true);
@@ -407,7 +456,7 @@ function WorkspaceSidebar(props: SidebarProps) {
             aria-label={text("대기 세션 표시", "Show idle sessions")}
             title={showIdle ? text("대기 세션 숨기기", "Hide idle sessions") : text("대기 세션 표시", "Show idle sessions")}
             onClick={() => setShowIdle(value => !value)}><SidebarIcon name="pause" /></button>
-          <button className="sidebar-icon-button sidebar-sort" aria-label={sortByName ? text("정렬: 이름순", "Sort: name") : text("정렬: 최근 사용 순", "Sort: recently opened")} title={sortByName ? text("이름순 · 최근 사용 순으로 변경", "Name · switch to recently opened") : text("최근 사용 순 · 이름순으로 변경", "Recently opened · switch to name")} onClick={() => setSortByName(value => !value)}><SidebarIcon name="sort" /></button>
+          <button className="sidebar-icon-button sidebar-sort" aria-label={sortByName ? text("정렬: 이름순", "Sort: name") : manual ? text("정렬: 직접 지정", "Sort: manual") : text("정렬: 최근 사용 순", "Sort: recently opened")} title={sortByName ? filter === "active" ? text("직접 지정 순으로 변경", "Switch to manual order") : text("이름순 · 최근 사용 순으로 변경", "Name · switch to recently opened") : manual ? text("드래그로 순서 변경 · 클릭하면 이름순", "Drag to reorder · click to sort by name") : text("최근 사용 순 · 이름순으로 변경", "Recently opened · switch to name")} onClick={() => setSortByName(value => !value)}><SidebarIcon name="sort" /></button>
         </header>
         <div className="sidebar-session-filters" role="group" aria-label={text("대화 상태 필터", "Conversation status filter")}>{(["all", "active", "sleeping"] as const).map(value => <button key={value} className="sidebar-session-filter" data-session-filter={value} aria-pressed={filter === value} onClick={() => { if (value === "sleeping") setShowSleeping(true); setFilter(value); }}><span className="sidebar-session-filter-label">{value === "all" ? text("전체", "All") : value === "active" ? text("활성", "Active") : text("휴면", "Sleeping")}</span><span className="sidebar-session-filter-count">{counts[value]}</span></button>)}</div>
         {sortByName ? <><span className="sidebar-date-label">{text("이름순", "By name")}</span><ul className="sidebar-recent-list">{families.roots.map(agent => renderFamily(agent))}</ul></> : recentGroups.map(([group, members]) => <Fragment key={group}>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadSidebarFilter, loadSidebarWidth, matchesSidebarFilter, recentSidebarSessions, recordSidebarSessionOpen, searchSidebarItems, sidebarDateGroup, sidebarScreens, sidebarWidth } from "./sidebarNavigation";
+import { activeOrderFor, moveActiveSession, loadSidebarFilter, loadSidebarWidth, matchesSidebarFilter, recentSidebarSessions, recordSidebarSessionOpen, searchSidebarItems, sidebarDateGroup, sidebarScreens, sidebarWidth } from "./sidebarNavigation";
 import { loadStoredAgents, normalizeStoredGroups } from "./persistence";
 import type { Agent, Group, Project } from "../types";
 import { sidebarSessionFamilies, sidebarInactiveChildrenVisible, loadSidebarCollapsedFamilies, LS_SIDEBAR_COLLAPSED_FAMILIES } from './sidebarNavigation';
@@ -256,4 +256,12 @@ describe("sidebar navigation", () => {
     const screens = sidebarScreens([normalized[0], tab], members, projects, "b");
     expect(screens).toHaveLength(1); expect(screens[0].members).toHaveLength(2); expect(screens[0].targetAgentId).toBe("b");
   });
+});
+
+it("retains manual order through activity, reopening and new arrivals", () => {
+  const saved = activeOrderFor([agent("a"), agent("b"), agent("c")], []);
+  const moved = moveActiveSession(saved, "a", "c", true);
+  expect(moved).toEqual(["b", "c", "a"]);
+  expect(activeOrderFor([agent("a", {lastOpenedAt: 500, status: "working"}), agent("c"), agent("b"), agent("d")], moved)).toEqual(["b","c","a","d"]);
+  expect(moveActiveSession(moved, "a", "b", false)).toEqual(saved);
 });

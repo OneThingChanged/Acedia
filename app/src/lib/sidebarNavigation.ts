@@ -1,7 +1,7 @@
 import type { Agent, Group, LayoutNode, Project, ProjectFolder } from "../types";
 import { toolForId } from "../types";
 import { collectAgentIdsInOrder } from "./layout";
-import { isAgentActivelyWorking, isAgentRuntimeActive, runtimeStatusOf } from "./agentActivity";
+import { isAgentRuntimeActive, runtimeStatusOf } from "./agentActivity";
 import { isStandbySession } from "./sessionStandby";
 import { matchesSessionSearch, normalizeSessionSearch } from "./sessionSearch";
 import { repairSessionHierarchy } from './sessionHierarchy';
@@ -88,7 +88,7 @@ export function sidebarSessionFamilies(visible: Agent[], all: Agent[], options: 
 
 export type SidebarFilter = "all" | "active" | "sleeping";
 export type SidebarDateGroup = "pinned" | "today" | "yesterday" | "week" | "older";
-export type SidebarRecentGroup = SidebarDateGroup | "working";
+export type SidebarRecentGroup = SidebarDateGroup | "active";
 export const LS_SIDEBAR_WIDTH = "multiagent.sidebarWidth.v1";
 export const LS_SIDEBAR_FILTER = "multiagent.sessionFilter.v1";
 export const LS_SIDEBAR_SHOW_SLEEPING = "multiagent.sidebarShowSleeping.v1";
@@ -168,15 +168,10 @@ export function sidebarDateGroup(agent: Agent, now: number): SidebarDateGroup {
 
 export function sidebarRecentFamilyGroups(families: ReturnType<typeof sidebarSessionFamilies>, filter: SidebarFilter, now: number) {
   const groups = new Map<SidebarRecentGroup, Agent[]>([
-    ["pinned", []], ["working", []], ["today", []], ["yesterday", []], ["week", []], ["older", []],
+    ["pinned", []], ["active", []], ["today", []], ["yesterday", []], ["week", []], ["older", []],
   ]);
-  const familyHasWork = (agent: Agent): boolean =>
-    (matchesSidebarFilter(agent, "active") && isAgentActivelyWorking(agent, now)) ||
-    (families.children.get(agent.id)?.some(familyHasWork) ?? false);
-
   for (const root of families.roots) {
-    const dateGroup = sidebarDateGroup(root, now);
-    const group = filter === "active" && dateGroup !== "pinned" && familyHasWork(root) ? "working" : dateGroup;
+    const group = filter === "active" && !root.sidebarPinned ? "active" : sidebarDateGroup(root, now);
     groups.get(group)?.push(root);
   }
   return [...groups].filter(([, members]) => members.length > 0);
@@ -223,4 +218,27 @@ export function sidebarScreens(groups: Group[], agents: Agent[], projects: Proje
     return [{ group, members, name: group.name || `${projectNames.join(" + ")} · ${members.map(agent => agent.name).join(" / ")}`,
       targetAgentId: members.find(agent => agent.id === activeAgentId)?.id || members[0].id }];
   });
+}
+
+export const ACTIVE_ORDER_KEY = "multiagent.sidebarActiveOrder.v1";
+export function loadActiveOrder(): string[] {
+  try {
+    const ids = JSON.parse(localStorage.getItem(ACTIVE_ORDER_KEY) || "[]");
+    return Array.isArray(ids) ? ids.filter(id => typeof id === "string") : [];
+  } catch { return []; }
+}
+
+export function activeOrderFor(agents: Agent[], saved: string[]) {
+  if (!agents.length) return saved;
+  const remaining = new Map(agents.map(a => [a.id, a]));
+  const ids = saved.filter(id => remaining.delete(id));
+  if (!remaining.size && ids.length === saved.length) return saved;
+  return ids.concat([...remaining.values()].sort((a,b) => compareSidebarSessions(a,b)).map(a => a.id));
+}
+
+export function moveActiveSession(order: string[], source: string, target: string, after: boolean) {
+  if (source === target || !order.includes(source) || !order.includes(target)) return order;
+  const next = order.filter(id => id !== source);
+  next.splice(next.indexOf(target) + Number(after), 0, source);
+  return next;
 }

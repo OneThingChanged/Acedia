@@ -122,7 +122,7 @@ describe("Sidebar", () => {
     expect(html).not.toContain("status-sleeping");
   });
 
-  it("surfaces a working child ahead of idle sessions even when its parent is old and stopped", () => {
+  it("keeps a family in place when a child starts and stops working", () => {
     const projects = [{ id: "p", name: "Project", folder: "C:/p", createdAt: 1 }];
     const parent = agent("old-parent", "p");
     const child = { ...agent("working-child", "p"), status: "working" as const, sessionHierarchy: { parentId: parent.id } };
@@ -133,7 +133,7 @@ describe("Sidebar", () => {
     stubSidebarState({ "multiagent.sessionFilter.v1": "active" });
     const active = renderRows([ready, parent, child]);
     expect([...active.matchAll(/data-sidebar-agent-id="([^"]+)"/g)].map(([, id]) => id)).toEqual([
-      parent.id, child.id, ready.id,
+      ready.id, parent.id, child.id,
     ]);
     expect(active).toContain(`data-sidebar-parent-id="${parent.id}"`);
 
