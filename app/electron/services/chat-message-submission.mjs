@@ -1,5 +1,5 @@
 import { submitPtyMessage } from './pty-submit.mjs';
-import { clearDeliveryDraft, deliveryComposerHasDraft } from './session-delivery.mjs';
+import { codexDeliveryDraftReady, clearDeliveryDraft, deliveryComposerHasDraft } from './session-delivery.mjs';
 
 const composerNotReady = () => Object.assign(
   new Error('Terminal input is not empty or ready; check the terminal before sending again. Nothing sent.'),
@@ -11,7 +11,7 @@ const composerNotReady = () => Object.assign(
 // transcript caches in the caller.
 export function createChatMessageSubmitter({
   terminalSessions, isClosing, questionResponder, currentQuestion, getSessionId,
-  composerReady, modelChanging = () => false, cancelRetry, confirmReset, onReset,
+  latestHook = () => null, composerReady, modelChanging = () => false, cancelRetry, confirmReset, onReset,
 }) {
   const accepted = new WeakMap();
   const awaitingTurn = (entry, current) => {
@@ -38,7 +38,7 @@ export function createChatMessageSubmitter({
     return composerReady(entry, { allowWorking: false }) ? { ...base, ready: true, reason: 'ready' }
       : { ...base, reason: 'composer-not-ready' };
   };
-  const submit = async ({ id, sessionId, message, steering, replaceDraft }) => {
+  const submit = async ({ id, sessionId, message, steering, replaceDraft }, desktop = false) => {
     const entry = terminalSessions.get(id);
     if (!entry?.process || isClosing() || questionResponder.isBusy(id)) return false;
     const process = entry.process;
@@ -48,7 +48,7 @@ export function createChatMessageSubmitter({
     const sameConversation = () => !sessionId || !conversationId() || conversationId() === sessionId;
     const sameProcess = () => terminalSessions.get(id) === entry && entry.process === process;
     const isCurrent = () => sameProcess() && sameConversation() && !modelChanging(id);
-    const current = await currentQuestion(id), pending = current?.question;
+    let current = await currentQuestion(id), pending = current?.question;
     if (!isCurrent() || (pending && !pending.async) || questionResponder.isBusy(id)) return false;
     const localCodex = !entry.ssh && entry.aiToolId === 'codex';
     const localClaude = !entry.ssh && entry.aiToolId === 'claude';
@@ -59,19 +59,42 @@ export function createChatMessageSubmitter({
     const ownsInput = () => isCurrent() && sameInput() && (!previousSessionId || conversationId() === previousSessionId);
     const ready = (allowDraft = false) => composerReady(entry, { allowWorking: steering === true && !resetting })
       || (allowDraft && sameInput() && deliveryComposerHasDraft(entry));
-    if ((localCodex && !steering && !resetting && awaitingTurn(entry, current))
-      || ((localCodex || localClaude && (steering === true || replaceDraft === true)) && !ready(canReplaceDraft))) {
+    const blocked = () => (localCodex && !steering && !resetting && awaitingTurn(entry, current))
+      || ((localCodex || localClaude && (steering === true || replaceDraft === true)) && !ready(canReplaceDraft));
+    if (desktop && localCodex && !steering && !resetting && blocked()) {
+      // Only retry readiness, never the write. Do not clear a draft that
+      // appeared while waiting or cross a turn, question or process change.
+      if (!ownsInput() || pending || current?.lifecycle === 'working') return false;
+      const turn = current?.turn?.id;
+      for (const delay of [250, 500, 1000]) {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        if (!ownsInput() || conversationId() !== previousSessionId) return false;
+        current = await currentQuestion(id);
+        pending = current?.question;
+        if (!ownsInput() || conversationId() !== previousSessionId || pending ||
+          current?.lifecycle === 'working' || current?.turn?.id !== turn) return false;
+        if (!awaitingTurn(entry, current) && ready()) break;
+      }
+      if (!ready()) return false;
+    }
+    if (blocked()) {
       // Check the live composer before *any* paste, including explicit retries.
       // A previous timed-out request or terminal draft must not be concatenated.
-      if (resetting) return false;
+      if (resetting || desktop) return false;
       throw composerNotReady();
     }
     cancelRetry(id);
+    const verifyTurn = desktop && localCodex && !steering && !message.trim().startsWith('/');
+    const normalize = text => text.replace(/\r\n?/g, '\n').trim();
+    let beforeEnter, enterAt, nextRead = 0;
     const sent = await submitPtyMessage({
       ptyProcess: process, message,
-      isCurrent: canReplaceDraft ? ownsInput : isCurrent,
+      isCurrent: canReplaceDraft || (desktop && localCodex && !resetting) ? ownsInput : isCurrent,
+      settledDraft: desktop && localCodex && !steering && !resetting
+        ? () => ownsInput() && codexDeliveryDraftReady(entry, message) : null,
       waitForOutputQuiet: !steering,
       writeInput: value => {
+        if (verifyTurn && value === '\r') { beforeEnter = latestHook(id); enterAt = Date.now(); }
         terminalSessions.write(id, value);
         inputRevision = entry.inputRevision;
       },
@@ -82,6 +105,20 @@ export function createChatMessageSubmitter({
         });
         if (!cleared) throw composerNotReady();
         return true;
+      } } : {}),
+      ...(verifyTurn ? { confirmTimeoutMs: 5000, confirm: async () => {
+        if (!ownsInput()) throw new Error('Terminal changed after Enter; submission outcome unknown.');
+        const hook = latestHook(id);
+        if (hook && hook !== beforeEnter && hook.hook_event_name === 'UserPromptSubmit'
+          && hook.session_id && hook.session_id === conversationId() && typeof hook.prompt === 'string'
+          && hook.prompt.length < 500 && normalize(hook.prompt) === normalize(message)) return true;
+        // Long prompts can be truncated by the hook. Check the new native
+        // turn instead of matching a prefix or repeating the paste/Enter.
+        if (Date.now() < nextRead) return false;
+        nextRead = Date.now() + 350;
+        const live = await currentQuestion(id);
+        return !!(ownsInput() && live?.sessionId && live.sessionId === conversationId()
+          && live.turn?.id && live.turn.at >= enterAt && live.turn.id !== current?.turn?.id);
       } } : {}),
       ...(resetting ? { confirm: async () => {
         // A reset intentionally changes the conversation, but must still be
@@ -97,6 +134,13 @@ export function createChatMessageSubmitter({
       else accepted.set(entry, { sessionId: getSessionId(id) || previousSessionId, turnId: current?.turn?.id || null, sawWorking: false });
     }
     return sent;
+  };
+  submit.desktop = async args => {
+    try { return await submit(args, true); }
+    catch (error) {
+      if (error?.outcome === 'not-sent') return false;
+      throw error;
+    }
   };
   submit.readiness = readiness;
   submit.reset = id => { const entry = terminalSessions.get(id); if (entry) accepted.delete(entry); };

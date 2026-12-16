@@ -24,6 +24,7 @@ export async function submitPtyMessage({
   forceBracketedPaste = false,
   prepareInput = null,
   draftReady = null,
+  settledDraft = null,
   confirm = null,
   confirmTimeoutMs = 8000,
   isCurrent = () => true,
@@ -48,10 +49,17 @@ export async function submitPtyMessage({
     await wait(PTY_SUBMIT_DELAY_MS);
     // For verified handoffs, the draft itself is the readiness signal.
     // Footer repaints can continue even after the full paste is visible.
+    let matchedAt;
     while (bracketedPaste && !draftReady && ((observesOutput && !sawOutput) || (waitForOutputQuiet && now() - lastOutput < PTY_SUBMIT_QUIET_MS))) {
       if (!isCurrent() || now() - started >= PTY_SUBMIT_TIMEOUT_MS) {
         throw new Error("Terminal changed or paste did not settle; submission outcome unknown.");
       }
+      // A continuously repainting footer is not evidence of an incomplete paste.
+      // Only advance to the original Enter when the entire draft stays visible.
+      if (sawOutput && settledDraft?.()) {
+        matchedAt ??= now();
+        if (now() - matchedAt >= PTY_SUBMIT_QUIET_MS) break;
+      } else matchedAt = undefined;
       const quietRemaining = bracketedPaste && observesOutput && !sawOutput
         ? PTY_SUBMIT_QUIET_MS : PTY_SUBMIT_QUIET_MS - (now() - lastOutput);
       await wait(Math.min(quietRemaining, PTY_SUBMIT_TIMEOUT_MS - (now() - started)));
@@ -80,7 +88,9 @@ export async function submitPtyMessage({
       const deadline = now() + confirmTimeoutMs;
       while (!(await confirm())) {
         if (!isCurrent() || now() >= deadline) {
-          throw new Error("Conversation reset was not confirmed; submission outcome unknown. Check the terminal before retrying.");
+          throw new Error(/^\/(?:clear|new)(?:\s|$)/.test(value.trim())
+            ? "Conversation reset was not confirmed; submission outcome unknown. Check the terminal before retrying."
+            : "Submission outcome unknown. Check the terminal before retrying.");
         }
         await wait(100);
       }

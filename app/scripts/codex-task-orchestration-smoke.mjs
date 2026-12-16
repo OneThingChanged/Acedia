@@ -110,6 +110,28 @@ try {
   assert.ok(calls.length > 0 && calls.every(c => c.model === model.model && c.reasoning.effort === model.effort));
   engine.close(); engine = new TaskOrchestration(options); await engine.tick(); assert.equal(engine.data.runs[0].tasks[0].state, 'completed');
   console.log('TASK_ORCHESTRATION_INSTALLED_CODEX_FIRST_TURN_MODEL_EFFORT_RESULT_REVIEW_RESTART_OK');
+  if (process.argv.includes('--chat')) {
+    const { createChatMessageSubmitter } = await import('../electron/services/chat-message-submission.mjs');
+    const id = attempt.sessionId, entry = live.get(id), writes = [];
+    const submit = createChatMessageSubmitter({
+      terminalSessions: { get: key => live.get(key), write: (key, value) => {
+        writes.push(value);
+        entry.inputRevision = (entry.inputRevision || 0) + 1;
+        live.get(key).process.write(value);
+      } },
+      currentQuestion: read, getSessionId: key => workers.get(key)?.conversationId,
+      isClosing: () => false, questionResponder: { isBusy: () => false },
+      composerReady: deliveryComposerReady, cancelRetry: () => {},
+    });
+    await until(() => deliveryComposerReady(entry), 'empty composer after first turn');
+    const message = ['CHAT_MULTILINE_FIXTURE', ...Array.from({ length: 19 }, (_, i) => (i + 1) + '.')].join('\n');
+    assert.equal(await submit.desktop({ id, sessionId: workers.get(id).conversationId, message, replaceDraft: true }), true);
+    await until(() => calls.some(c => JSON.stringify(c.input).includes('CHAT_MULTILINE_FIXTURE')), 'multiline model input');
+    assert.equal(writes.length, 2);
+    assert.equal(writes[1], '\r');
+    assert.equal(calls.filter(c => JSON.stringify(c.input).includes('CHAT_MULTILINE_FIXTURE')).length, 1);
+    console.log('CODEX_CHAT_MULTILINE_NATIVE_TURN_ONCE_OK');
+  }
 } catch (error) {
   console.error('Native task diagnostics', JSON.stringify(engine?.data.runs.map(r => r.tasks.map(t => ({ state: t.state, reason: t.reason })))));
   console.error('Fixture hooks:', JSON.stringify(hook?.recentEvents));

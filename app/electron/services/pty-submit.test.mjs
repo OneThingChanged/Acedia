@@ -232,3 +232,12 @@ describe("PTY message submission", () => {
     expect(write).toHaveBeenCalledTimes(1);
   });
 });
+
+it('allows a fully visible multiline draft through continuous footer redraws', async () => {
+  let clock = 0, output;
+  const write = vi.fn();
+  await submitPtyMessage({ ptyProcess: { write, onData(fn) { output = fn; } }, message: '1.\n2.',
+    now: () => clock, wait: async ms => { clock += ms; output(); }, settledDraft: () => clock >= 750 });
+  expect(clock).toBe(1000);
+  expect(write.mock.calls).toEqual([[preparePtySubmission('1.\n2.')], ['\r']]);
+});

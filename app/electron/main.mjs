@@ -5723,6 +5723,7 @@ async function readStorageSnapshot() {
 }
 
 const submitChatMessage = createChatMessageSubmitter({
+    latestHook: id => monitorHooks.get(id),
     terminalSessions, isClosing: () => forceClosing, questionResponder, currentQuestion,
     getSessionId: id => agentSessionIds.get(id) || accountBindings.get(id)?.sessionId,
     composerReady: deliveryComposerReady, modelChanging: id => sessionModels.liveChanging.has(id),
@@ -5740,7 +5741,7 @@ const submitChatMessage = createChatMessageSubmitter({
 const terminalHandlers = createTerminalHandlers({
   terminalSessions,
   spawnPty,
-  submitChatMessage,
+  submitChatMessage: submitChatMessage.desktop,
   confirmClose: (webContentsId) =>
     closeCoordinator?.confirm(webContentsId) ?? false,
 });

@@ -1,3 +1,4 @@
+import { hasSubmissionReceipt, sameSubmission, type ChatFailure } from "../lib/chatSubmission";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatCopyButton } from "./ChatCopyButton";
@@ -51,7 +52,7 @@ type SendMode = "now" | "queue";
 type QueuedMessage = { text: string; editable?: string; mode: SendMode };
 const queueStore = new Map<string, QueuedMessage[]>();
 const sendModeStore = new Map<string, SendMode>();
-const failedSubmissionStore = new Map<string, string>();
+const failedSubmissionStore = new Map<string, ChatFailure>();
 // The in-progress composer draft + image attachments, likewise kept per session
 // so switching to the terminal and back doesn't lose them.
 const draftStore = new Map<string, string>();
@@ -480,9 +481,9 @@ export function ChatView({
   // its reset effect runs.
   const queue = queueState.key === storeKey ? queueState.items : [];
   const lastDispatchRef = useRef(0);
-  const submissionInFlight = useRef<{ key: string; sessionId?: string } | null>(null);
+  const submissionInFlight = useRef<{ key: string; sessionId?: string; text: string } | null>(null);
   const [submittingMessage, setSubmittingMessage] = useState(false);
-  const [failedSubmission, setFailedSubmission] = useState(() => failedSubmissionStore.get(storeKey) || "");
+  const [failedSubmission, setFailedSubmission] = useState(() => failedSubmissionStore.get(storeKey));
   // Messages just sent from the composer, echoed instantly so the chat updates
   // without waiting for the next poll; dropped once the transcript includes them.
   const [pending, setPending] = useState<string[]>([]);
@@ -542,7 +543,7 @@ export function ChatView({
     setShowJumpToLatest(false);
     if (!submittingHere) setPending([]);
     setSubmittingMessage(submittingHere);
-    setFailedSubmission(failedSubmissionStore.get(storeKey) || "");
+    setFailedSubmission(failedSubmissionStore.get(storeKey));
     setQueueState({ key: storeKey, items: queueStore.get(storeKey) ?? [] });
     setAnsweredPromptSig("");
     setPendingQuestion(null);
@@ -991,12 +992,23 @@ export function ChatView({
     return () => window.removeEventListener("keydown", onKey);
   }, [active, busy, initializing, startupPrompt, interrupt]);
 
+  // Reconcile late transcript updates even if the IPC reply was lost or
+  // the user switched to the terminal and back while checking the draft.
+  useEffect(() => {
+    if (!failedSubmission || failedSubmissionStore.get(storeKey) !== failedSubmission ||
+        !hasSubmissionReceipt(failedSubmission, conversationIdRef.current, blocks)) return;
+    failedSubmissionStore.delete(storeKey);
+    setFailedSubmission(undefined);
+  }, [blocks, failedSubmission, storeKey]);
+
   // The host serializes paste + Enter after the TUI has settled. An optimistic
   // echo is not a persisted user message until that submission succeeds.
   const dispatch = useCallback(
-    async (value: string, continuing = false, replaceDraft = false) => {
+    async (value: string, continuing = false, replaceDraft = false, editable = value) => {
       if (submissionInFlight.current?.key === storeKey) return;
-      const submission = { key: storeKey, sessionId };
+      const submission = { key: storeKey, sessionId, text: value };
+      const failure: ChatFailure = { text: value, editable, notSent: false,
+        conversationId: conversationIdRef.current, after: newestCursorRef.current };
       submissionInFlight.current = submission;
       setSubmittingMessage(true);
       lastDispatchRef.current = Date.now();
@@ -1006,7 +1018,10 @@ export function ChatView({
       if (value.trim() !== "/clear") setPending((p) => [...p, value]);
       try {
         const sent = await invoke("submit_chat_message", { id: agentId, sessionId, message: value, steering: continuing, ...(replaceDraft ? { replaceDraft: true } : {}) });
-        if (!sent) throw new Error("The session did not accept this message.");
+        if (!sent) {
+          failure.notSent = sent === false;
+          throw new Error("The session did not accept this message.");
+        }
         if (currentStoreKey.current !== submission.key) return;
         if (value.trim() === "/clear") {
           // Suppress pre-clear history only after the CLI accepts the reset.
@@ -1039,9 +1054,9 @@ export function ChatView({
       } catch {
         // Text may already be in the terminal. Preserve it for review, stop
         // draining, and never replay an uncertain paste automatically.
-        failedSubmissionStore.set(submission.key, value);
+        failedSubmissionStore.set(submission.key, failure);
         if (currentStoreKey.current !== submission.key) return;
-        setFailedSubmission(value);
+        setFailedSubmission(failure);
         setPending(p => { const next = [...p]; const index = next.lastIndexOf(value); if (index >= 0) next.splice(index, 1); return next; });
         if (!continuing) setDispatchAt(0);
       } finally {
@@ -1056,14 +1071,17 @@ export function ChatView({
   // startup prompt, model change, dead session or unsettled preceding write.
   const supportsSteering = (provider || tool) === "codex" || (provider || tool) === "claude";
   const sendMessage = (raw: string, mode: SendMode, editable: string) => {
-    if (isChatSessionModelChanging(agentId)) return;
+    if (isChatSessionModelChanging(agentId)) return false;
     const value = raw.trim();
-    if (!value) return;
+    if (!value) return false;
+    const sending = submissionInFlight.current;
+    if ((sending?.key === storeKey && sameSubmission(sending.text, value)) ||
+        (failedSubmission && sameSubmission(failedSubmission.text, value))) return false;
     const cooled = Date.now() - lastDispatchRef.current >= QUEUE_COOLDOWN_MS;
     const liveStartup = canReadStartupPrompt && parseTerminalStartupPrompt(readTerminalScreen!(), "codex");
     const ready = alive && !initializing && !prompt && !liveStartup && !failedSubmission;
     const delivery: SendMode = ready && supportsSteering && mode === "now" ? "now" : "queue";
-    if (ready && cooled && submissionInFlight.current?.key !== storeKey && ((delivery === "now" && !queue.some(item => item.mode === "now")) || (!busy && queue.length === 0))) void dispatch(value, busy, !busy);
+    if (ready && cooled && submissionInFlight.current?.key !== storeKey && ((delivery === "now" && !queue.some(item => item.mode === "now")) || (!busy && queue.length === 0))) void dispatch(value, busy, !busy, editable);
     else mutateQueue(q => {
       const item = { text: value, mode: delivery, editable };
       // A short input cooldown must not change a requested steer into a
@@ -1071,6 +1089,7 @@ export function ChatView({
       const before = delivery === "now" ? q.findIndex(candidate => candidate.mode === "queue") : -1;
       return before < 0 ? [...q, item] : [...q.slice(0, before), item, ...q.slice(before)];
     });
+    return true;
   };
 
   // Drain the queue one message per cooldown while the agent is ready.
@@ -1083,7 +1102,7 @@ export function ChatView({
       if (submissionInFlight.current?.key === storeKey) return;
       if (canReadStartupPrompt && parseTerminalStartupPrompt(readTerminalScreen!(), "codex")) return;
       if (queueStore.get(storeKey)?.[0] !== queue[0]) return;
-      dispatch(queue[0].text, busy);
+      dispatch(queue[0].text, busy, false, queue[0].editable);
       mutateQueue((q) => q.slice(1));
     }, wait);
     return () => window.clearTimeout(timer);
@@ -1182,10 +1201,17 @@ export function ChatView({
         <button type="button" className="chat-work-details" onClick={() => { const details = scrollRef.current?.querySelectorAll<HTMLDetailsElement>(".chat-work-tools"); const latest = details?.[details.length - 1]; if (latest) { latest.open = true; latest.scrollIntoView({ block: "center", behavior: "smooth" }); } else jumpToLatest(); }}>{text("작업 내역", "Work details")}</button>
       </div>}
       {failedSubmission && <div className="chat-submission-error" role="alert">
-        <span>{text("전송 완료를 확인하지 못했습니다. 터미널 입력란을 확인해 주세요.", "Could not confirm submission. Check the terminal input before sending again.")}</span>
-        <pre>{failedSubmission}</pre>
+        <span>{failedSubmission.notSent
+          ? text("터미널이 입력을 받을 수 없어 전송하지 않았습니다.", "Terminal not ready. Message not sent.")
+          : text("제출 확인 대기 중입니다. 중복 전송을 막기 위해 대기열을 일시 정지했습니다.", "Submission unconfirmed. Queue paused to prevent duplicate sends.")}</span>
+        <pre>{failedSubmission.text}</pre>
         <button type="button" onClick={onOpenTerminal}>{text("터미널 확인", "Check terminal")}</button>
-        <button type="button" onClick={() => { failedSubmissionStore.delete(storeKey); setFailedSubmission(""); }}>{text("확인했어요", "Reviewed")}</button>
+        {failedSubmission.notSent && <button type="button" onClick={() => {
+          setComposerIntent({ storageKey: storeKey, mode: "dequeue", value: failedSubmission.editable });
+          failedSubmissionStore.delete(storeKey);
+          setFailedSubmission(undefined);
+        }}>{text("입력창으로 복원", "Restore to composer")}</button>}
+        <button type="button" onClick={() => { failedSubmissionStore.delete(storeKey); setFailedSubmission(undefined); }}>{text("확인 후 대기열 재개", "Reviewed · resume queue")}</button>
       </div>}
       {queue.length > 0 && (
         <div className="chat-queue" role="region" aria-label={text("메시지 대기열", "Message queue")}>
@@ -1258,7 +1284,7 @@ function ChatComposer({
   modelSettingsKey?: string;
   modelBusy: boolean;
   storageKey: string;
-  onSend: (text: string, mode: SendMode, editable: string) => void;
+  onSend: (text: string, mode: SendMode, editable: string) => boolean;
   busy: boolean;
   waitingForAnswer: boolean;
   authenticationRequired: boolean;
@@ -1399,7 +1425,7 @@ function ChatComposer({
     const request = [remoteAttachmentMessage(text.trim(), images), ...texts, pastedText].filter(Boolean).join("\n").trim();
     if (!request) return;
     const value = context?.mode === "quote" ? `${context.value.split(/\r?\n/).map(line => `> ${line}`).join("\n")}\n\n${request}` : request;
-    onSend(taskMode && tool === 'codex' && !value.startsWith('/') ? taskDelegationRequest(value) : value, effectiveSendMode, value);
+    if (!onSend(taskMode && tool === 'codex' && !value.startsWith('/') ? taskDelegationRequest(value) : value, effectiveSendMode, value)) return;
     updateText("");
     updateAttachments(() => []);
     setContext(null); composerContextStore.delete(storageKey);

@@ -310,3 +310,53 @@ describe('host chat submission coordination', () => {
     expect(f.process.write.mock.calls).toEqual([['/clear'], ['\r']]);
   });
 });
+
+describe('desktop Codex delivery', () => {
+  it('waits out a busy composer then writes once and verifies a fresh turn', async () => {
+    const f = fixture();
+    f.state.ready = false;
+    f.dependencies.currentQuestion.mockImplementation(async () => ({
+      sessionId: request.sessionId, turn: { id: f.process.write.mock.calls.length === 2 ? 'new' : 'old', at: Date.now() }
+    }));
+    const send = f.submit.desktop(request);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(f.process.write).not.toHaveBeenCalled();
+    f.state.ready = true;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await send).toBe(true);
+    expect(f.process.write.mock.calls).toEqual([[request.message], ['\r']]);
+  });
+  it.each(['question','typing','session','timeout'])('does not paste after a readiness conflict (%s)', async change => {
+    const f = fixture();
+    f.state.ready = false;
+    const send = f.submit.desktop(request);
+    await vi.advanceTimersByTimeAsync(100);
+    if (change === 'question') f.state.question = { async: false };
+    if (change === 'typing') f.entry.inputRevision = 42;
+    if (change === 'session') f.state.sessionId = 'other';
+    f.state.ready = change !== 'timeout';
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await send).toBe(false);
+    expect(f.process.write).not.toHaveBeenCalled();
+  });
+  it('accepts an exact new submission hook in the same session', async () => {
+    const f = fixture();
+    let hook;
+    const submit = createChatMessageSubmitter({ ...f.dependencies, latestHook: () => hook });
+    const send = submit.desktop(request);
+    await vi.advanceTimersByTimeAsync(600);
+    hook = { session_id: request.sessionId, hook_event_name: 'UserPromptSubmit', prompt: request.message };
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await send).toBe(true);
+    expect(f.process.write).toHaveBeenCalledTimes(2);
+  });
+  it('never replays Enter or text on stale evidence or missing acknowledgement', async () => {
+    const f = fixture();
+    const hook = { session_id: request.sessionId, hook_event_name: 'UserPromptSubmit', prompt: request.message };
+    const submit = createChatMessageSubmitter({ ...f.dependencies, latestHook: () => hook });
+    const outcome = expect(submit.desktop(request)).rejects.toThrow(/outcome unknown/i);
+    await vi.advanceTimersByTimeAsync(6000);
+    await outcome;
+    expect(f.process.write.mock.calls).toEqual([[request.message], ['\r']]);
+  });
+});
