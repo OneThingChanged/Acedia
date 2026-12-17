@@ -3,6 +3,16 @@ import { t, getLanguage } from './i18n.js';
 import { codexQuotaInfo } from './codex-quota.js';
 import { createClaudeAccountsView } from './claude-accounts.js';
 
+function quotaTime(ms) {
+  return new Date(ms).toLocaleString(getLanguage(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+export function displayCredit(balance) {
+  const amount = Number(balance);
+  if (!Number.isFinite(amount) || !String(balance).trim()) return balance;
+  return amount > 0 && amount < 0.01 ? '<0.01' : amount.toLocaleString(getLanguage(), { maximumFractionDigits: 2 });
+}
+
 export function creditPresentation(limits) {
   const quota = codexQuotaInfo(limits);
   const bucket = limits?.rateLimitsByLimitId?.codex || limits?.rateLimits;
@@ -67,6 +77,16 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
   const claudeView = createClaudeAccountsView(claudePanel);
   const routingSummary = el('div', '', 'pool-routing-summary'); routingSummary.setAttribute('role', 'status'); routingSummary.setAttribute('aria-live', 'polite');
   let summarySignature = '';
+  const expanded = new Set();
+  function disclosure(label, key) {
+    const node = el('details', '', 'pool-details');
+    node.append(el('summary', label));
+    node.open = expanded.has(key);
+    node.ontoggle = () => {
+      if (node.isConnected) node.open ? expanded.add(key) : expanded.delete(key);
+    };
+    return node;
+  }
   const intro = el('p', '분산 전용 계정을 등록하면 새로 시작하는 Codex 세션에 적용됩니다. 진행 중인 세션은 다시 열어야 합니다.');
   const status = el('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   const toolbar = el('div', '', 'pool-toolbar');
@@ -81,9 +101,16 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
   const cancelEdit = el('button', '취소'); cancelEdit.type = 'button'; cancelEdit.hidden = true;
   form.append(label, add, cancelEdit);
   const list = el('div', '', 'pool-list');
-  const recordsTitle = el('h3', '최근 분산 요청'); const records = el('div', '', 'pool-records');
+  const editor = disclosure('계정 추가', 'editor');
+  editor.classList.add('pool-editor');
+  editor.append(form);
+  const recordsTitle = disclosure('최근 분산 요청', 'records'); const records = el('div', '', 'pool-records');
+  recordsTitle.classList.add('pool-history');
   const recordsHint = el('p', '요청별 토큰 정보가 없어도 사용량이 발생할 수 있습니다. 대화 기록의 토큰 합계는 위 계정 카드에서 확인하세요.', 'pool-records-hint');
-  codexPanel.append(routingSummary, toolbar, intro, refreshStatus, form, status, list, recordsTitle, recordsHint, records);
+  recordsTitle.append(recordsHint, records);
+  const controls = el('div', '', 'pool-controls');
+  controls.append(toolbar, refreshStatus);
+  codexPanel.append(routingSummary, controls, intro, editor, status, list, recordsTitle);
   panel.append(providers, codexPanel, claudePanel); root.append(tabs, panel);
   if (loginAccountId) {
     provider = 'codex';
@@ -115,7 +142,9 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
     if (busy) return;
     busy = true; codexPanel.setAttribute('aria-busy', 'true');
     if (!quiet) status.textContent = t('처리 중…');
-    for (const node of codexPanel.querySelectorAll('button,input')) node.disabled = true;
+    for (const node of codexPanel.querySelectorAll('button,input')) {
+      if (!quiet || node !== input) node.disabled = true;
+    }
     try {
       data = await task(); loadFailed = false; status.textContent = '';
       const signature = JSON.stringify(data.accounts.map(account => [account.id, account.label, account.enabled, account.state, account.limitsAt]));
@@ -133,28 +162,33 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
     const admin = data?.canManage === true;
     const canWrite = admin && data.storage?.writable !== false;
     const presentation = routingPresentation(data, loadFailed);
-    const nextSummary = JSON.stringify([presentation, admin, getLanguage()]);
+    const nextSummary = JSON.stringify([presentation, admin, data?.directModelRequests, getLanguage()]);
     routingSummary.hidden = Boolean(loginAccountId);
     if (summarySignature !== nextSummary) {
       summarySignature = nextSummary;
       routingSummary.dataset.state = presentation.state;
       const heading = el('strong', presentation.label, 'pool-routing-heading');
+      if (admin && !loadFailed) heading.prepend(el('span', '새 세션 계정 배정', 'pool-scope'));
       routingSummary.replaceChildren(heading);
       if (admin) {
         const metrics = el('div', '', 'pool-routing-metrics');
-        for (const [name, count] of [['참여 계정', presentation.participating], ['사용 가능한 계정', presentation.available], ['처리 중인 요청', presentation.active]]) {
+        for (const [name, count] of [['참여 계정', presentation.participating], ['사용 가능한 계정', presentation.available], [data.directModelRequests ? '처리 중인 세션' : '처리 중인 요청', presentation.active]]) {
           const metric = el('div'); metric.append(el('span', name), el('b', String(count))); metrics.append(metric);
         }
         const hint = presentation.state === 'error' ? '이전 조회 상태를 표시합니다. 목록을 새로고침해 다시 확인하세요.'
           : presentation.state === 'storage-error' ? '계정·한도·배정은 계속 표시합니다. 새 요청은 저장 복구 후 사용할 수 있습니다.'
-          : presentation.state === 'off' ? '분산을 켜면 새 Codex 세션에 분산 계정을 사용할 수 있습니다.'
+          : presentation.state === 'off' ? '새 세션은 기본 로그인을 사용합니다. 기존 세션은 다시 열 때까지 현재 계정을 유지합니다.'
           : presentation.state === 'unavailable' ? '계정 로그인·분산 참여·한도를 확인하세요.'
           : presentation.state === 'connecting' ? '분산 서버가 아직 준비되지 않았습니다. 목록을 새로고침해 상태를 확인하세요.'
           : presentation.active ? '아래 계정 카드에서 현재 요청을 처리하는 계정을 확인하세요.' : '분산이 켜져 있으며 현재 처리 중인 요청은 없습니다.';
-        routingSummary.append(metrics, el('p', hint));
+        routingSummary.append(metrics);
+        if (!['working', 'ready', 'enabled'].includes(presentation.state)) routingSummary.append(el('p', hint));
       }
     }
-    form.hidden = !canWrite || Boolean(loginAccountId);
+    editor.hidden = !canWrite || Boolean(loginAccountId);
+    editor.firstElementChild.textContent = t(editingId ? '이름 변경' : '계정 추가');
+    intro.hidden = !loginAccountId;
+    recordsTitle.hidden = !admin || Boolean(loginAccountId);
     toolbar.hidden = (!admin && !loadFailed) || Boolean(loginAccountId);
     refreshStatus.hidden = !admin || Boolean(loginAccountId);
     for (const node of codexPanel.querySelectorAll('button,input')) node.disabled = !canWrite || busy;
@@ -183,15 +217,16 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
         if (visible && entered && !returnTimer) returnTimer = setTimeout(() => location.replace(dashboardUrl.href), 1200);
       }
     }
+    if (!data.accounts.length && canWrite) editor.open = true;
     if (!data.accounts.length) list.append(el('p', '등록한 분산 계정이 없습니다. 계정을 추가한 뒤 로그인하세요.'));
     for (const account of data.accounts.filter(account => !loginAccountId || account.id === loginAccountId)) {
       const quotaResult = job?.results?.find(item => item.id === account.id);
       const quotaBusy = job?.running && quotaResult?.status === 'running';
       const card = el('article', '', 'pool-card'); const title = el('h3'); title.textContent = account.label;
       const badges = el('div', '', 'pool-account-badges');
-      badges.append(el('span', account.enabled ? '분산 참여' : '분산 제외', `pool-account-badge ${account.enabled ? 'participating' : ''}`));
+      badges.append(el('span', account.enabled ? '분산 대상' : '분산 대상 아님', `pool-account-badge ${account.enabled ? 'participating' : ''}`));
       const working = Number.isSafeInteger(account.active) && account.active > 0;
-      if (working) badges.append(el('span', t('요청 처리 중 {0}건', [account.active]), 'pool-account-badge working'));
+      if (working) badges.append(el('span', t(data.directModelRequests ? '세션 {0}개 처리 중' : '요청 처리 중 {0}건', [account.active]), 'pool-account-badge working'));
       else if (account.available === true) badges.append(el('span', data.enabled ? '요청 대기' : '분산 대기', 'pool-account-badge ready'));
       card.dataset.routingActive = String(working);
       const state = el('p', `${account.email || ''} ${account.plan || ''} · ${t(names[account.state] || '확인 필요')}`);
@@ -212,23 +247,28 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
         : measured
           ? `${t('확인된 입력 토큰')} ${statistics.inputTokens.toLocaleString()} · ${t('확인된 출력 토큰')} ${statistics.outputTokens.toLocaleString()}`
           : t('토큰 사용량 미집계'));
-      card.append(title, badges, state);
-      if (!data.directModelRequests || statistics.requests > 0) card.append(numbers);
-      card.append(usage);
-      if (transcript?.events > 0) card.append(el('small', '기록된 계정 배정 기간의 Codex 대화 토큰입니다.'));
-      if (legacy) card.append(el('small', t('기존 실패·취소 혼합 {0}건은 분리할 수 없습니다.', [legacy.toLocaleString()])));
-      if (legacyDisconnected) card.append(el('small', t('기존 연결 종료 {0}건은 완료 여부를 확인할 수 없습니다.', [legacyDisconnected.toLocaleString()])));
-      if (statistics.unmeasuredRequests > 0) card.append(el('small', t('응답 토큰 정보가 없는 생성 요청 {0}건', [statistics.unmeasuredRequests.toLocaleString()])));
+      const header = el('div', '', 'pool-card-header');
+      header.append(title, badges);
+      state.className = 'pool-identity';
+      card.append(header, state);
+      const stats = disclosure('사용량 상세', 'usage-' + account.id);
+      if (!data.directModelRequests || statistics.requests > 0) stats.append(numbers);
+      stats.append(usage);
+      if (transcript?.events > 0) stats.append(el('small', '기록된 계정 배정 기간의 Codex 대화 토큰입니다.'));
+      if (legacy) stats.append(el('small', t('기존 실패·취소 혼합 {0}건은 분리할 수 없습니다.', [legacy.toLocaleString()])));
+      if (legacyDisconnected) stats.append(el('small', t('기존 연결 종료 {0}건은 완료 여부를 확인할 수 없습니다.', [legacyDisconnected.toLocaleString()])));
+      if (statistics.unmeasuredRequests > 0) stats.append(el('small', t('응답 토큰 정보가 없는 생성 요청 {0}건', [statistics.unmeasuredRequests.toLocaleString()])));
       if (account.error) card.append(el('p', account.error));
       if (quotaResult?.status === 'failed') card.append(el('p', '한도 갱신에 실패했습니다. 이전 조회값을 유지합니다.'));
       if (quotaResult?.reason === 'login_required') card.append(el('small', '로그인이 필요해 한도 갱신을 건너뛰었습니다.'));
       if (quotaResult?.reason === 'login_pending') card.append(el('small', '로그인 진행 중인 계정은 한도 갱신을 건너뜁니다.'));
       const bucket = account.limits?.rateLimitsByLimitId?.codex || account.limits?.rateLimits;
       const credit = creditPresentation(account.limits);
+      const creditInfo = el('div', '', 'pool-credit-info');
       if (credit.creditsAvailable) {
         const label = credit.unlimited ? t('추가 크레딧 무제한') : t('추가 크레딧 사용 가능');
-        card.append(el('p', label + (!credit.unlimited && credit.balance !== null ? ' · ' + t('크레딧 잔액 {0}', [credit.balance]) : ''), 'usage-credit'));
-        if (credit.includedExhausted) card.append(el('small', '포함 한도를 소진했지만 추가 크레딧으로 요청할 수 있습니다.'));
+        creditInfo.append(el('p', label + (!credit.unlimited && credit.balance !== null ? ' · ' + t('크레딧 잔액 {0}', [displayCredit(credit.balance)]) : ''), 'usage-credit'));
+        if (credit.includedExhausted) creditInfo.append(el('small', '포함 한도를 소진했지만 추가 크레딧으로 요청할 수 있습니다.'));
       }
       for (const [name, w] of [[t('기본 한도'), bucket?.primary], [t('추가 한도'), bucket?.secondary]]) {
         if (typeof w?.usedPercent !== 'number') continue;
@@ -236,14 +276,17 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
         const description = quota.state === 'expired' ? t('한도 갱신 필요')
           : quota.state === 'stale' ? `${t('마지막 조회 당시 남음')} ${quota.remaining.toFixed(0)}%`
           : `${t('남음')} ${quota.remaining.toFixed(0)}%`;
-        const row = el('label', `${name} · ${description}`);
+        const row = el('div', '', 'pool-quota');
+        row.dataset.state = quota.state;
+        row.append(el('span', name), el('strong', description));
         if (quota.state !== 'expired') {
           const meter = el('meter'); meter.min = 0; meter.max = 100; meter.value = quota.remaining; meter.setAttribute('aria-label', name); row.append(meter);
         }
-        if (w.resetsAt) row.append(el('span', ' · ' + t(quota.state === 'expired' ? '지난 초기화' : '초기화') + ' ' + new Date(w.resetsAt * 1000).toLocaleString()));
+        if (w.resetsAt) row.append(el('small', t(quota.state === 'expired' ? '지난 초기화' : '초기화') + ' ' + quotaTime(w.resetsAt * 1000)));
         card.append(row);
       }
-      card.append(el('small', account.limitsAt ? `${t('한도 조회')} ${new Date(account.limitsAt).toLocaleString()}` : '한도를 아직 조회하지 않았습니다.'));
+      if (credit.creditsAvailable) card.append(creditInfo);
+      card.append(el('small', account.limitsAt ? `${t('한도 조회')} ${quotaTime(account.limitsAt)}` : '한도를 아직 조회하지 않았습니다.'));
       const actions = el('div', '', 'pool-toolbar');
       if (account.login) {
         const login = el('div', '', 'pool-login');
@@ -281,13 +324,20 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
         if (data.defaultLoginMethod === 'device') card.append(el('small', '다른 기기에서는 기기 코드 로그인을 사용하세요. ChatGPT 보안 설정에서 기기 코드 로그인을 활성화해야 합니다.'));
         button(account.enabled ? '분산 제외' : '분산 참여', () => api({ action: 'update', id: account.id, enabled: !account.enabled }), actions, account.state !== 'ready' && !account.enabled);
         const rename = el('button', '이름 변경'); rename.type = 'button'; rename.disabled = !canWrite || busy;
-        rename.onclick = () => { editingId = account.id; input.value = account.label; render(); input.focus(); }; actions.append(rename);
+        rename.onclick = () => { editingId = account.id; input.value = account.label; editor.open = true; render(); input.focus(); }; actions.append(rename);
         button('제거', async () => {
           if (!window.confirm(`${account.label}: ${t('계정을 제거하면 이 계정에 연결된 대화를 계속할 수 없습니다. 제거할까요?')}`)) return data;
           return api({ action: 'remove', id: account.id });
         }, actions, account.active > 0 || quotaBusy);
       }
-      card.append(actions); list.append(card);
+      if (account.login || account.state !== 'ready') card.append(actions);
+      else if (!loginAccountId) {
+        const manage = disclosure('계정 관리', 'manage-' + account.id);
+        manage.append(actions);
+        card.append(manage);
+      }
+      card.append(stats);
+      list.append(card);
     }
     if (loginAccountId) return;
     if (data.directModelRequests) records.append(el('p', '직접 연결의 사용량은 계정 카드의 대화 기록 토큰에서 확인할 수 있습니다.'));
@@ -337,7 +387,7 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
   form.onsubmit = event => { event.preventDefault(); void run(async () => {
     const account = data?.accounts.find(a => a.id === editingId);
     const result = await api(editingId ? { action: 'update', id: editingId, label: input.value, enabled: Boolean(account?.enabled) } : { action: 'create', label: input.value });
-    input.value = ''; editingId = null; return result;
+    input.value = ''; editingId = null; editor.open = false; return result;
   }); };
   cancelEdit.onclick = () => { editingId = null; input.value = ''; render(); input.focus(); };
   refresh.onclick = () => { refresh.textContent = t('갱신 중…'); void run(() => data?.storage?.writable === false || !data ? api() : api({ action: 'refresh_all' })); };

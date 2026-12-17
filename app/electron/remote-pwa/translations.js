@@ -1,6 +1,11 @@
 // Remote UI messages. Columns: Korean, English, Simplified Chinese, Traditional Chinese, Japanese, Spanish.
 // Missing translations use English, matching the desktop language policy.
 export const messages = [
+  ["처리 중인 세션", "Sessions processing requests"], ["세션 {0}개 처리 중", "Busy sessions · {0}"],
+  ["새 세션 계정 배정", "New session routing"], ["분산 대상", "Included"], ["분산 대상 아님", "Excluded"],
+  ["계정 관리", "Manage account"], ["사용량 상세", "Usage details"],
+  ["남음", "Remaining"], ["초기화", "Resets"],
+  ["새 세션은 기본 로그인을 사용합니다. 기존 세션은 다시 열 때까지 현재 계정을 유지합니다.", "New sessions use the default login. Existing sessions keep their current account until reopened."],
   ["자식 세션 표시","Show child sessions","显示子会话","顯示子工作階段","子セッションを表示","Mostrar sesiones secundarias"],
   ["{0} 자식 세션 숨기기","Hide {0} child sessions","隐藏 {0} 子会话","隱藏 {0} 子工作階段","{0} の子セッションを非表示","Ocultar sesiones secundarias {0}"],
   ["{0} 자식 세션 보기","Show {0} child sessions","显示 {0} 子会话","顯示 {0} 子工作階段","{0} の子セッションを表示","Mostrar sesiones secundarias {0}"],

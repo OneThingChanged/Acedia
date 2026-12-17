@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creditPresentation, quotaPresentation, recordedTokens, requestStatus, routingPresentation } from './account-pool.js';
+import { displayCredit, creditPresentation, quotaPresentation, recordedTokens, requestStatus, routingPresentation } from './account-pool.js';
 
 describe('Routing status summary', () => {
   const account = { enabled: true, available: true, active: 0 };
@@ -63,4 +63,15 @@ describe('Routed request token availability', () => {
     expect(requestStatus({ status: 'completed', completionObserved: true })).toBe('완료');
     expect(requestStatus({ status: 'failed' })).toBe('실패');
   });
+});
+
+it('rounds balances for display without hiding small positive credits', () => {
+  expect(displayCredit('58706.5543745000')).toBe('58,706.55');
+  expect(displayCredit('0.00019')).toBe('<0.01');
+  expect(displayCredit('0')).toBe('0');
+});
+it('keeps existing activity visible when routing is disabled for new sessions', () => {
+  expect(routingPresentation({ canManage: true, enabled: false, directModelRequests: true, accounts: [
+    { enabled: true, available: true, active: 3 }, { enabled: false, available: false, active: 2 },
+  ] })).toMatchObject({ state: 'off', active: 5, available: 1, participating: 1 });
 });
