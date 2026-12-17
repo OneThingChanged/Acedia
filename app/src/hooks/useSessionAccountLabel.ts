@@ -6,6 +6,7 @@ import { useAppLanguage } from '../lib/appLanguage';
 type AccountStatus = {
   mode: 'pool' | 'pool_next' | 'direct' | 'inactive';
   label: string | null;
+  directTransition?: string;
   assigned?: boolean;
   preferred?: boolean;
 };
@@ -42,6 +43,19 @@ export function useSessionAccountLabel(agent: Agent | undefined): string | null 
   const { status } = result;
   if (!status) return text('계정 확인 실패', 'Account unavailable');
   const account = status.label || text('계정 확인 필요', 'Account unavailable');
+  if (status.mode === 'pool' && status.directTransition) {
+    const reasons: Record<string, string> = {
+      working: text('작업 완료 대기', 'Waiting for work to finish'),
+      input: text('터미널 입력·대기열 확인', 'Check terminal input and queue'),
+      question: text('응답 대기', 'Waiting for an answer'),
+      conversation: text('대화 확인 대기', 'Waiting for conversation verification'),
+      window: text('기본 창 또는 작업 종료 대기', 'Waiting for the main window or task completion'),
+      switching: text('기본 로그인으로 전환 중', 'Switching to direct login'),
+      failed: text('전환 확인 실패 · 세션 확인 필요', 'Switch unconfirmed · check session'),
+      waiting: text('기본 로그인 전환 대기', 'Waiting to switch to direct login'),
+    };
+    return account + ' · ' + (reasons[status.directTransition] || reasons.waiting);
+  }
   if (status.mode === 'pool') return status.assigned
     ? `${text('분산', 'Routing')} · ${account}`
     : text('분산 · 배정 대기', 'Routing · awaiting assignment');

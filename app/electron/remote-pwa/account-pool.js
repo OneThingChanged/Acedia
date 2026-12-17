@@ -162,7 +162,7 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
     const admin = data?.canManage === true;
     const canWrite = admin && data.storage?.writable !== false;
     const presentation = routingPresentation(data, loadFailed);
-    const nextSummary = JSON.stringify([presentation, admin, data?.directModelRequests, getLanguage()]);
+    const nextSummary = JSON.stringify([presentation, admin, data?.directModelRequests, data?.directTransitions, getLanguage()]);
     routingSummary.hidden = Boolean(loginAccountId);
     if (summarySignature !== nextSummary) {
       summarySignature = nextSummary;
@@ -177,12 +177,32 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
         }
         const hint = presentation.state === 'error' ? '이전 조회 상태를 표시합니다. 목록을 새로고침해 다시 확인하세요.'
           : presentation.state === 'storage-error' ? '계정·한도·배정은 계속 표시합니다. 새 요청은 저장 복구 후 사용할 수 있습니다.'
-          : presentation.state === 'off' ? '새 세션은 기본 로그인을 사용합니다. 기존 세션은 다시 열 때까지 현재 계정을 유지합니다.'
+          : presentation.state === 'off' ? '새 세션은 기본 로그인을 사용합니다. 기존 분산 세션은 작업이 끝나고 터미널 입력이 비면 같은 대화로 자동 전환됩니다.'
           : presentation.state === 'unavailable' ? '계정 로그인·분산 참여·한도를 확인하세요.'
           : presentation.state === 'connecting' ? '분산 서버가 아직 준비되지 않았습니다. 목록을 새로고침해 상태를 확인하세요.'
           : presentation.active ? '아래 계정 카드에서 현재 요청을 처리하는 계정을 확인하세요.' : '분산이 켜져 있으며 현재 처리 중인 요청은 없습니다.';
         routingSummary.append(metrics);
         if (!['working', 'ready', 'enabled'].includes(presentation.state)) routingSummary.append(el('p', hint));
+        if (presentation.state === 'off' && data.directTransitions?.length) {
+          const reasons = {
+            working: '작업 완료 대기',
+            input: '터미널 입력·대기열 확인',
+            question: '응답 대기',
+            conversation: '대화 확인 대기',
+            window: '기본 창 또는 작업 종료 대기',
+            switching: '기본 로그인으로 전환 중',
+            failed: '전환 확인 실패 · 세션 확인 필요',
+            waiting: '기본 로그인 전환 대기',
+          };
+          const list = disclosure('기본 로그인 전환 상태', 'transitions');
+          list.firstElementChild.append(' (' + data.directTransitions.length + ')');
+          for (const { id, reason } of data.directTransitions) {
+            const row = el('p');
+            row.textContent = sessionLabel(id) + ' · ' + t(reasons[reason] || reasons.waiting);
+            list.append(row);
+          }
+          routingSummary.append(list);
+        }
       }
     }
     editor.hidden = !canWrite || Boolean(loginAccountId);

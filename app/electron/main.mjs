@@ -68,6 +68,7 @@ import {
 } from "./services/miracontrol-integration.mjs";
 import { ReopenJournal } from "./services/reopen-journal.mjs";
 import { CodexAccounts } from "./services/codex-accounts.mjs";
+import { RoutingOff } from "./services/routing-off.mjs";
 import { AccountPool } from "./services/account-pool.mjs";
 import { prepareLaunchCommand } from "./services/agent-launch.mjs";
 import { findExecutableOnPath, refreshWindowsPath } from './services/executable-path.mjs';
@@ -659,6 +660,7 @@ async function pollActiveQuestions() {
     activeQuestions.prune(ptys.keys());
     capacityRetry.prune(ptys.keys());
     sessionDeliveries.poll();
+    void routingOff.tick().catch(error => console.warn("[electron] routing transition", error.message));
     if (!sessionRecovery.waitingDecision()) void sessionMessages.poll().catch(error => console.warn('[electron] message queue unavailable', error.message));
     for (const id of ptys.keys()) startupAutomation.check(id);
     if (!sessionRecovery.waitingDecision()) { await taskOrchestration.tick(); await sessionRuns.tick(); }
@@ -1534,13 +1536,17 @@ function dispatchRemoteSessionActivation(payload) {
   return true;
 }
 
-function assertWorkspaceRestart(id, expectedConversationId, previousRuntime) {
+function assertWorkspaceRestart(id, expectedConversationId, previousRuntime, directGuard) {
   const conflict = message => Object.assign(new Error(message), { statusCode: 409 });
   if (!previousRuntime || ptys.get(id) !== previousRuntime || previousRuntime.ssh || accountSwitches.has(id)
     || !sessionRegistry.writable(id) || !['codex', 'claude'].includes(previousRuntime.aiToolId)) {
     throw conflict('기본 작업창의 실행 중인 로컬 Codex 또는 Claude 세션을 다시 확인하세요.');
   }
-  if (previousRuntime.aiToolId === 'codex' && Boolean(previousRuntime.poolRouted) !== accountPool.state.enabled) {
+  if (directGuard) {
+    if (previousRuntime.aiToolId !== 'codex' || !previousRuntime.poolRouted || accountPool.state.enabled || directGuard()) {
+      throw conflict('계정 전환 중 세션 상태가 변경되었습니다.');
+    }
+  } else if (previousRuntime.aiToolId === 'codex' && Boolean(previousRuntime.poolRouted) !== accountPool.state.enabled) {
     throw conflict('현재 실행과 계정 분산 설정이 다릅니다. 계정 상태를 확인하세요.');
   }
   const agent = sessionModels.agent(id);
@@ -4038,6 +4044,7 @@ async function testPasswordSshConnection(ssh, password) {
 
 const accountPool = new AccountPool(path.join(app.getPath("userData"), "account-pool"), {
   safeStorage,
+  directTransitions: () => routingOff.snapshot(),
   onRateLimitsChanged: () => sendEventToAll("usage:changed", {}),
   nativeCommand: (args, env, context) => {
     const file = context.cliExecutable || (process.platform === "win32" ? findExecutableOnPath("codex.exe") : "codex");
@@ -4053,6 +4060,25 @@ const accountPool = new AccountPool(path.join(app.getPath("userData"), "account-
     return native ? { file: native, args: ["app-server", "-c", "cli_auth_credentials_store=file"] }
       : { file: defaultShell(null), args: ["-NoLogo", "-NoProfile", "-Command", "codex.cmd app-server -c cli_auth_credentials_store=file"] };
   },
+});
+const routingOff = new RoutingOff({
+  entries: ptys,
+  disabled: () => !accountPool.state.enabled && !accountPool.storageError && !accountPool.loadError &&
+    !forceClosing && !sessionRecovery.waitingDecision(),
+  conversation: id => agentSessionIds.get(id) || sessionModelAgent(id)?.lastSessionId,
+  read: currentQuestion,
+  reason: (id, entry, conversationId) => {
+    if (!sessionRegistry.writable(id) || !runtimeByWebContents.get(coordinatorWebContentsId)?.ready) return 'window';
+    if (accountSwitches.has(id) || sessionModels.liveChanging.has(id) || capacityRetry.isActive(id)) return 'waiting';
+    if (questionResponder.isBusy(id) || startupPrompt(entry)) return 'question';
+    const channel = accountPool.nativeChannelFor(id, conversationId);
+    if (channel?.state === 'active' || channel?.pendingStarts?.size || channel?.pending?.kind === 'start'
+      || deliveryContext(id)?.state === 'WORK') return 'working';
+    if (!modelInputReady(entry)) return 'input';
+    return sessionModels.canRestart(id) ? null : 'waiting';
+  },
+  restart: (id, expectedConversationId, directGuard) =>
+    remoteSessionActivationBroker.activate(id, { restart: true, expectedConversationId, directGuard }),
 });
 usageIndex.codexUsageAccounts = new CodexUsageAccounts(codexAccounts, accountPool);
 const spawnPty = createTerminalLauncher({
@@ -6635,7 +6661,7 @@ async function invokeCommand(event, command, rawArgs) {
     case "account_session_status": {
       const live = ptys.get(args.id);
       if (live?.poolRouted && live.aiToolId === "codex") {
-        return { mode: "pool", ...accountPool.sessionAssignment(args.id) };
+        return { mode: "pool", directTransition: routingOff.pending.get(args.id)?.reason, ...accountPool.sessionAssignment(args.id) };
       }
       if (!live && args.aiToolId === "codex" && accountPool.state.enabled) {
         const choices = accountPool.choices().accounts;
@@ -6832,7 +6858,7 @@ async function invokeCommand(event, command, rawArgs) {
       const restartAllowed = () => {
         if (pending && remoteSessionActivationBroker.pending.get(args.activationRequestId) !== pending) return false;
         if (pending?.expectedConversationId) {
-          assertWorkspaceRestart(id, pending.expectedConversationId, pending.previousRuntime);
+          assertWorkspaceRestart(id, pending.expectedConversationId, pending.previousRuntime, pending.directGuard);
           return true;
         }
         return manualRestart || sessionModels.canRestart(id);
@@ -6860,8 +6886,9 @@ async function invokeCommand(event, command, rawArgs) {
         if (agent.aiToolId === "codex" && !agent.sshHostId) accountPool.launchAccount(id, args.codexPoolAccountId ?? null);
       };
       if (manualRestart) checkLaunchAccount();
-      const poolResumeOwnerId = !manualRestart && agent.aiToolId === "codex" && (live ? live.poolRouted : accountPool.state.enabled) ? accountPool.state.sessions[id]?.accountId : undefined;
-      if (!manualRestart && ((live?.poolRouted && !poolResumeOwnerId) || (poolResumeOwnerId && (!accountPool.state.enabled || !accountPool.eligible(accountPool.account(poolResumeOwnerId)))))) {
+      const toDirect = !!pending?.directGuard;
+      const poolResumeOwnerId = !manualRestart && !toDirect && agent.aiToolId === "codex" && (live ? live.poolRouted : accountPool.state.enabled) ? accountPool.state.sessions[id]?.accountId : undefined;
+      if (!manualRestart && !toDirect && ((live?.poolRouted && !poolResumeOwnerId) || (poolResumeOwnerId && (!accountPool.state.enabled || !accountPool.eligible(accountPool.account(poolResumeOwnerId)))))) {
         throw new Error("현재 분산 계정을 사용할 수 없습니다. 계정 상태를 확인한 뒤 다시 시도하세요.");
       }
       await rememberSessionModel(id);

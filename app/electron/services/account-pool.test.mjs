@@ -898,3 +898,12 @@ it('advertises and applies a server-selected default login method for each acces
     expect(calls.at(-1)).toEqual(['fixture',local?'browser':'device']);
   }
 });
+
+it('only exposes direct login transitions to administrators while routing is off', () => {
+  const transitions = [{ id: 'qa', reason: 'input' }];
+  const { pool } = fixture({ directTransitions: () => transitions });
+  expect(pool.snapshot().directTransitions).toEqual(transitions);
+  expect(pool.snapshot(false)).not.toHaveProperty('directTransitions');
+  pool.state.enabled = true;
+  expect(pool.snapshot()).not.toHaveProperty('directTransitions');
+});

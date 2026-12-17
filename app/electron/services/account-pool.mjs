@@ -50,12 +50,13 @@ const backendOrigin = raw => {
 
 export class AccountPool {
   constructor(root, { safeStorage, command, nativeCommand, rpcFactory, sessionFactory = options => new AccountPoolSession(options),
-    legacyModelProxy = false, fetchImpl = fetch, port = legacyModelProxy ? 3020 : 0,
+    directTransitions = () => [], legacyModelProxy = false, fetchImpl = fetch, port = legacyModelProxy ? 3020 : 0,
     upstream = DEFAULT_UPSTREAM, now = Date.now, transcriptUsageForPeriods = null, onRateLimitsChanged = () => {}, requestBodyBudget = new CodexRequestBodyBudget() } = {}) {
     this.root = root; this.file = path.join(root, 'pool.json'); this.safeStorage = safeStorage;
     this.command = command; this.rpcFactory = rpcFactory || ((env, home) => new AccountPoolRpc(command(), env, home));
     this.nativeCommand = nativeCommand; this.sessionFactory = sessionFactory; this.nativeSessions = new Map();
     this.legacyModelProxy = legacyModelProxy;
+    this.directTransitions = directTransitions;
     this.fetch = fetchImpl; this.port = port; this.upstream = upstream; this.now = now;
     this.transcriptUsageForPeriods = transcriptUsageForPeriods;
     this.onRateLimitsChanged = onRateLimitsChanged;
@@ -115,6 +116,7 @@ export class AccountPool {
       }
     }
     return { canManage: true, enabled: this.state.enabled, running: Boolean(this.server?.listening), directModelRequests: !this.legacyModelProxy,
+      ...(!this.state.enabled ? { directTransitions: this.directTransitions() } : {}),
       storage: { writable: !this.storageError, ...(this.storageError || {}) },
       accounts: this.state.accounts.map(a => ({ id: a.id, label: a.label, email: a.email || null, plan: a.plan || null,
         enabled: a.enabled, state: this.jobs.has(a.id) ? 'login_pending' : a.status, error: a.status === 'ready' ? null : a.loginError || null, limits: a.limits || null,
