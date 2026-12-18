@@ -1,3 +1,4 @@
+import { directHookArgs } from './direct-hook-args.mjs';
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -66,6 +67,7 @@ export function createTerminalLauncher({
   ensureBrowserIntegrationReady,
   waitForHooks,
   setupAntigravityUsage = () => {},
+  allowedHookRoot = () => null,
   accountPoolLaunch = () => null,
   accountsForTool,
   accountBindings,
@@ -203,9 +205,23 @@ export function createTerminalLauncher({
       const nativeArgs = poolLaunch?.native ? codexRemoteTuiArgs([
         ...splitGeneratedCommand(asString(args.initCommand)).slice(1), ...(launchOptions?.args ?? []), ...modelArgs, ...referenceArgs,
       ], cwd) : null;
+      const startupHookInventory = poolLaunch?.startupHookInventory;
+      const captureHooks = nativeInventory => hookService.captureStartupHooks?.({
+        cwd, home: launchEnvironment.CODEX_HOME || path.join(os.homedir(), '.codex'),
+        args: [...splitGeneratedCommand(asString(args.initCommand)).slice(1), ...(launchOptions?.args ?? [])],
+        nativeInventory,
+      });
+      const startupHookProof = !ssh && aiToolId === 'codex' ? captureHooks(typeof startupHookInventory === 'function') : null;
+      const hookArgs = !ssh && !poolLaunch && aiToolId === 'codex' && !startupHookProof
+        && platform === 'win32' && /^(?:pwsh|powershell)(?:\.exe)?$/i.test(path.basename(executable))
+        && /^codex(?:\s|$)/.test(asString(args.initCommand).trim())
+        ? await directHookArgs({
+          allowedRoot: () => allowedHookRoot(id), env: launchEnvironment, executable: launchOptions?.executable,
+          capture: () => captureHooks(true),
+        }) : [];
       const launchCommand = ssh ? "" : prepareLaunchCommand(nativeArgs ? "codex" : asString(args.initCommand).trim(), nativeArgs ? { ...launchOptions, args: [] } : args.launchOptions, {
         shell: executable, toolId: aiToolId, env: launchEnvironment, platform,
-        extraArgs: [...(nativeArgs ?? []), ...(poolLaunch?.args ?? []), ...(nativeArgs ? [] : [...modelArgs, ...referenceArgs]),
+        extraArgs: [...hookArgs, ...(nativeArgs ?? []), ...(poolLaunch?.args ?? []), ...(nativeArgs ? [] : [...modelArgs, ...referenceArgs]),
           ...localModelArgs, ...instructionArgs, ...(initialPrompt ? [initialPrompt] : [])],
       });
       if (localModel) {
@@ -213,12 +229,6 @@ export function createTerminalLauncher({
         if (!status.ready) throw new Error(`Qwen 로컬 모델 연결 실패 (${status.reason}) · ${localModel.model} · ${localModel.baseUrl}`);
       }
       const ptyRows = asPositiveInt(args.rows, 30);
-      const startupHookInventory = poolLaunch?.startupHookInventory;
-      const startupHookProof = !ssh && aiToolId === 'codex' ? hookService.captureStartupHooks?.({
-        cwd, home: launchEnvironment.CODEX_HOME || path.join(os.homedir(), '.codex'),
-        args: [...splitGeneratedCommand(asString(args.initCommand)).slice(1), ...(launchOptions?.args ?? [])],
-        nativeInventory: typeof startupHookInventory === 'function',
-      }) : null;
       return {
         ssh, executable, shellArgs, reversePort, cwd, accountId, startupHookInventory,
         ptyCols, ptyRows, launchEnvironment, launchCommand, startupHookProof, poolRouted: Boolean(poolLaunch), release,

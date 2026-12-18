@@ -1,3 +1,5 @@
+import { directHookArgs } from './direct-hook-args.mjs';
+import { parse } from 'smol-toml';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -104,4 +106,40 @@ it.each(['bad source', 'wrong command', 'warning', 'changed config', 'duplicate 
     if (mode === 'duplicate key') f.hooks[0].key = f.hooks[1].key;
     if (mode === 'no inventory') f.data.length = 0;
     expect(f.verify()).toBeNull();
+  });
+
+it.each(['verified', 'outside', 'plugin', 'changed', 'timeout', 'bad key', 'trusted'])(
+  'limits direct launch trust to verified Acedia hashes (%s)', async mode => {
+    const f = await routedFixture();
+    for (const h of f.hooks) h.key = h.sourcePath + ':' + h.eventName + ':0:0';
+    if (mode === 'bad key') f.hooks[0].key += "'}, other={";
+    if (mode === 'plugin') f.hooks[0].pluginId = 'other';
+    if (mode === 'trusted') for (const h of f.hooks) h.trustStatus = 'trusted';
+    const calls = [];
+    let closed = false;
+    const result = await directHookArgs({
+      capture: () => f.capture([], { nativeInventory: true }),
+      allowedRoot: () => mode === 'outside' ? f.home : f.cwd,
+      executable: path.join(f.root, 'codex.exe'),
+      createRpc: () => ({
+        async call(method) {
+          calls.push(method);
+          if (method === 'hooks/list') {
+            if (mode === 'timeout') throw Error('Timeout');
+            if (mode === 'changed') fs.appendFileSync(f.config, '\n[plugins.other]\nenabled=true\n');
+            return { data: f.data };
+          }
+        },
+        send() {}, close() { closed = true; },
+      }),
+    });
+    expect(calls).toEqual(mode === 'outside' ? [] : ['initialize', 'hooks/list']);
+    expect(closed).toBe(mode !== 'outside');
+    if (mode !== 'verified') expect(result).toEqual([]);
+    else {
+      expect(result).toHaveLength(2);
+      expect(result[0]).toBe('-c');
+      const state = Object.fromEntries(f.hooks.map(h => [h.key, { trusted_hash: h.currentHash }]));
+      expect(parse(result[1])).toEqual({ hooks: { state } });
+    }
   });

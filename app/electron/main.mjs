@@ -4082,6 +4082,7 @@ const routingOff = new RoutingOff({
 });
 usageIndex.codexUsageAccounts = new CodexUsageAccounts(codexAccounts, accountPool);
 const spawnPty = createTerminalLauncher({
+  allowedHookRoot: id => taskOrchestration.startupTrustRoot(id),
   terminalSessions,
   prepareQwenLocalModel: qwenLocalModelStartup.ensure,
   resolveModelSettings: args => sessionModelMemory.resolve(args),

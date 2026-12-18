@@ -127,3 +127,9 @@ Claude가 네이티브 붙여넣기 태그로 사용자 입력을 감쌌다면 �
 `ACEDIA_SESSION_MESSAGE_API=1`, `ACEDIA_DELIVERY_FIRST_MESSAGE=1`,
 `ACEDIA_DELIVERY_IMMEDIATE=1`로 `app/scripts/codex-session-delivery-smoke.mjs`를 실행한다.
 각 fixture는 설치된 실행 파일 경로 환경 변수와 현재 node-pty에 맞는 Electron 런타임이 필요하다.
+
+## Windows Codex Hook Review
+
+기본 로그인으로 실행하는 로컬 하위 세션에서 플러그인 때문에 파일 검사만으로 훅을 확인할 수 없으면 기존 폴더 신뢰 범위 내에서 Codex의 `hooks/list`를 조회합니다. 조회용 프로세스는 대화나 턴을 만들지 않습니다. 실행 전후 설치 파일과 훅 명령이 일치하고 검토 대상 전체가 Acedia 관리 훅이면 해당 키와 해시를 이번 실행에만 지정합니다. 전역 신뢰 설정을 변경하지 않습니다.
+
+플러그인 자체의 미확인 훅, 변경된 명령, 조회 오류, 범위 밖의 폴더는 자동 선택하지 않습니다. 기존 세션에는 소급 적용되지 않습니다.
