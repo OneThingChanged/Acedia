@@ -1,3 +1,4 @@
+import { pastedGifFiles, readGifFile } from "../lib/clipboardGif";
 import { hasSubmissionReceipt, sameSubmission, type ChatFailure } from "../lib/chatSubmission";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ChatMarkdown } from "./ChatMarkdown";
@@ -1483,11 +1484,26 @@ function ChatComposer({
 
   // Keep short text inline and save large clipboard strings before PTY submission.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const gifs = pastedGifFiles(e.clipboardData);
+    if (gifs.length) {
+      e.preventDefault();
+      setAttachmentError("");
+      attachPaths(gifs.map(file => readGifFile(file).then(gifBytes =>
+        invoke<string | null>("save_clipboard_image", { gifBytes }))));
+      return;
+    }
     const items = e.clipboardData?.items;
     const hasImage = items && Array.from(items).some((it) => it.type.startsWith("image/"));
     if (hasImage) {
       e.preventDefault();
-      attachPaths([invoke<string | null>("save_clipboard_image")]);
+      setAttachmentError("");
+      const expectsGif = /<img\b[^>]*\bsrc=["'][^"']*\.gif(?:[?#"'])/i.test(e.clipboardData.getData("text/html"));
+      attachPaths([invoke<string | null>("save_clipboard_image").then(path => {
+        if (expectsGif && path?.endsWith(".png")) setAttachmentError(localize(
+          "정지 PNG만 복사됐습니다. 애니메이션을 보내려면 원본 GIF를 끌어 놓거나 +로 첨부하세요.",
+          "Only a still PNG was copied. Drop the original GIF or attach it with + to send the animation."));
+        return path;
+      })]);
       return;
     }
     const pasted = e.clipboardData?.getData("text") ?? "";
@@ -1607,6 +1623,7 @@ function ChatComposer({
           {attachments.map((a, i) =>
             a.kind === "image" ? (
               <div key={`img-${a.imageNumber}`} className="chat-attachment" title={a.path}>
+                {/\.(gif|png)$/i.test(a.path) && <span className="chat-image-format">{a.path.slice(-3).toUpperCase()}</span>}
                 {a.dataUrl ? (
                   <img src={a.dataUrl} alt={localize("첨부 이미지", "Attached image")} />
                 ) : (

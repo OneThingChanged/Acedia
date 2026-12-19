@@ -31,7 +31,9 @@ export async function copyImageToClipboard(source: HTMLImageElement | string) {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Could not create image canvas");
   context.drawImage(image, 0, 0);
-  await invoke("clipboard_write_image", { dataUrl: canvas.toDataURL("image/png") });
+  const original = typeof source === "string" ? source : image.currentSrc || image.src;
+  const gif = /^data:image\/gif;base64,/i.test(original);
+  await invoke("clipboard_write_image", { dataUrl: canvas.toDataURL("image/png"), ...(gif ? { gifDataUrl: original } : {}) });
 }
 
 export async function copyImagePath(path: string, folder?: string | null) {

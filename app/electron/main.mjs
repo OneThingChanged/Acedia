@@ -1,3 +1,4 @@
+import { gifClipboardHtml, readClipboardGif } from './services/clipboard-gif.mjs';
 import { listSubagents } from './services/subagent-monitor.mjs';
 import { assertRemoteConfigured } from "./shared/tunnel-config.mjs";
 import { sessionWebServers, openServerChrome } from './services/session-web-servers.mjs';
@@ -6569,18 +6570,18 @@ async function invokeCommand(event, command, rawArgs) {
       if (!/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/i.test(dataUrl) || dataUrl.length > Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 128) throw new Error("올바른 이미지 데이터가 필요합니다.");
       const image = nativeImage.createFromDataURL(dataUrl);
       if (image.isEmpty()) throw new Error("이미지를 복사하지 못했습니다.");
-      clipboard.writeImage(image);
+      if (args.gifDataUrl != null) clipboard.write({ image, html: gifClipboardHtml(args.gifDataUrl, MAX_IMAGE_BYTES) });
+      else clipboard.writeImage(image);
       return null;
     }
     case "save_clipboard_image": {
-      // Write the current clipboard image to a temp PNG and return its path so
-      // the chat/terminal composer can reference it (Codex/Claude read the file).
-      const image = clipboard.readImage();
-      if (!image || image.isEmpty()) return null;
+      const gif = readClipboardGif(clipboard, args.gifBytes, MAX_IMAGE_BYTES);
+      const image = gif ? null : clipboard.readImage();
+      if (!gif && (!image || image.isEmpty())) return null;
       const dir = path.join(os.tmpdir(), "multiagent-pasted");
       await fsPromises.mkdir(dir, { recursive: true });
-      const file = path.join(dir, `paste-${Date.now()}.png`);
-      await fsPromises.writeFile(file, image.toPNG());
+      const file = path.join(dir, "paste-" + randomUUID() + (gif ? ".gif" : ".png"));
+      await fsPromises.writeFile(file, gif || image.toPNG(), { flag: "wx" });
       return file;
     }
     case "show_native_notification": {
