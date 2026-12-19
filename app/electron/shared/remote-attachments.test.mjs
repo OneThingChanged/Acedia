@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { REMOTE_ATTACHMENT_ACCEPT, remoteAttachmentType, remoteAttachmentIsText, remoteAttachmentMessage } from "./remote-attachments.mjs";
+import { remoteAttachmentMaxBytes, REMOTE_ATTACHMENT_ACCEPT, remoteAttachmentType, remoteAttachmentIsText, remoteAttachmentMessage } from "./remote-attachments.mjs";
 
 it.each(["", "application/octet-stream", "text/plain", "text/markdown", "text/x-markdown; charset=utf-8"])(
   "recognizes Markdown reported by browsers as %j", type => {
@@ -65,4 +65,13 @@ it("resolves tags at their first position and keeps image numbers stable after r
     '먼저 [Image #3] "C:/세 번째.jpg" 그리고 [Image1] "C:/첫 장.png"을 비교, [Image1]은 참고. [Image2]는 설명용.\n\n[Image4] "C:/추가.webp"\n\n첨부 파일:\n"C:/별도 문서.json"');
   expect(remoteAttachmentMessage('', [attachments[0]])).toBe('[Image1] "C:/첫 장.png"');
   expect(remoteAttachmentMessage('[Image1]은 지난번 예시', [])).toBe('[Image1]은 지난번 예시');
+});
+
+it('accepts dropped GIF files with generic MIME and keeps the server path inline', () => {
+  for (const type of ['', 'application/octet-stream', 'image/gif'])
+    expect(remoteAttachmentType({ name: 'animation.GIF', type })).toBe('image/gif');
+  expect(remoteAttachmentMaxBytes('image/gif')).toBe(25 * 1024 * 1024);
+  expect(remoteAttachmentMaxBytes('image/png')).toBe(8 * 1024 * 1024);
+  expect(remoteAttachmentMessage('a [Image1] b', [{ type: 'image/gif', path: 'C:/uploads/clip.gif' }]))
+    .toBe('a [Image1] "C:/uploads/clip.gif" (GIF) b');
 });

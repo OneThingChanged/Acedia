@@ -1,3 +1,4 @@
+import { gifReference } from "../../electron/shared/gif-reference.mjs";
 import { canAutoFocusTerminal } from "../lib/workspaceFocus";
 import {
   useCallback,
@@ -715,7 +716,8 @@ export function PaneSlot({
       dataTransfer,
       bridge ? (file) => bridge.getPathForFile(file) : undefined
     )
-      .map(formatDroppedPathForTerminal)
+      .map(file => activeAgent && !activeAgent.sshHostId && ["codex", "claude"].includes(activeAgent.aiToolId)
+        ? gifReference(file) ?? formatDroppedPathForTerminal(file) : formatDroppedPathForTerminal(file))
       .filter(Boolean)
       .join(" ");
     if (!text) return false;
@@ -1268,7 +1270,7 @@ export function PaneSlot({
             setTermMenu(null);
             if (!entry) return;
             const read = isElectronRuntime()
-              ? invoke<string>("clipboard_read_text")
+              ? invoke<string>("clipboard_read_text", { terminalId: activeAgentId })
               : navigator.clipboard.readText();
             read
               .then((text) => {

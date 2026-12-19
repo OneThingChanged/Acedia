@@ -48,17 +48,20 @@ export function remoteAttachmentType(file) {
   // Browsers can report ZIPs with an empty or generic MIME type. The host
   // verifies the actual bytes before storing a file with this classification.
   if (zipTypes.has(type) || /\.zip$/i.test(name)) return "application/zip";
+  if (/\.gif$/i.test(name) && (!type || type === "application/octet-stream")) return "image/gif";
   const text = textExtensions.get(remoteTextAttachmentExtension(name));
   if (text) return genericTextTypes.has(type) || text.includes(type) ? text[0] : "";
   return imageTypes.has(type) ? type : "";
 }
 
 export function remoteAttachmentMaxBytes(type) {
+  if (type === "image/gif") return 25 * 1024 * 1024;
   return type === "application/zip" ? MAX_REMOTE_ZIP_BYTES
     : remoteAttachmentIsText(type) ? MAX_REMOTE_DOCUMENT_BYTES : MAX_REMOTE_IMAGE_BYTES;
 }
 
 export function remoteAttachmentSizeError(type) {
+  if (type === "image/gif") return "GIF는 25MB 이하여야 합니다.";
   return type === "application/zip" ? "ZIP 파일은 32MB 이하여야 합니다."
     : remoteAttachmentIsText(type) ? "문서 파일은 8MB 이하여야 합니다." : "이미지는 8MB 이하여야 합니다.";
 }
@@ -79,7 +82,7 @@ export function remoteAttachmentMessage(message, attachments) {
     if (image) imageCount += 1;
     if (!attachment.path || attachment.error) continue;
     const quoted = `"${String(attachment.path).replaceAll('"', '\\"')}"`;
-    if (image) images.set(attachment.imageNumber ?? imageCount, quoted);
+    if (image) images.set(attachment.imageNumber ?? imageCount, /\.gif$/i.test(attachment.path) ? quoted + " (GIF)" : quoted);
     else files.push(quoted);
   }
   const body = replaceRemoteImageTags(message, (tag, number) => {

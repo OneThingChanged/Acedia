@@ -3842,6 +3842,7 @@ function renderComposerAttachments() {
       : attachment.error
         ? t("{0} · 실패", [attachment.name])
         : attachment.name);
+    if (attachment.type === "image/gif") meta.prepend("GIF · ");
     meta.title = attachment.error || attachment.name;
     const remove = make("button", "composer-attachment-remove", "×");
     remove.type = "button";
@@ -4059,7 +4060,7 @@ function handleComposerImageDragOver(event) {
 }
 
 function handleComposerImageDragLeave(event) {
-  if (!ui.composerForm.contains(event.relatedTarget)) clearComposerDragState();
+  if (!event.currentTarget.contains(event.relatedTarget)) clearComposerDragState();
 }
 
 function handleComposerImageDrop(event) {
@@ -6606,10 +6607,12 @@ ui.attachmentInput.addEventListener("change", () => {
   ui.attachmentInput.value = "";
 });
 ui.messageInput.addEventListener("paste", handleComposerPaste);
-ui.composerForm.addEventListener("dragenter", handleComposerImageDragEnter);
-ui.composerForm.addEventListener("dragover", handleComposerImageDragOver);
-ui.composerForm.addEventListener("dragleave", handleComposerImageDragLeave);
-ui.composerForm.addEventListener("drop", handleComposerImageDrop);
+for (const zone of [ui.composerForm, ui.chatView, ui.terminalMount]) {
+  zone.addEventListener("dragenter", handleComposerImageDragEnter);
+  zone.addEventListener("dragover", handleComposerImageDragOver);
+  zone.addEventListener("dragleave", handleComposerImageDragLeave);
+  zone.addEventListener("drop", handleComposerImageDrop);
+}
 window.addEventListener("dragend", clearComposerDragState);
 setInterval(() => { void drainQueues(); }, 500);
 // ---- Slash-command autocomplete (composer) ----

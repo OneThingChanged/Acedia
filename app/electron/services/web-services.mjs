@@ -696,7 +696,7 @@ async function saveRemoteAttachment(request, baseDir) {
     body = await readJson(request, MAX_REMOTE_ATTACHMENT_REQUEST_BYTES);
   } catch (error) {
     if (error?.message === "request too large") {
-      throw new RemoteDocumentError(413, "첨부 요청이 너무 큽니다. 이미지·문서는 8MB, ZIP은 32MB 이하여야 합니다.");
+      throw new RemoteDocumentError(413, "첨부 요청이 너무 큽니다. GIF는 25MB, 기타 이미지·문서는 8MB, ZIP은 32MB 이하여야 합니다.");
     }
     throw new RemoteDocumentError(400, "올바른 첨부 파일 요청이 아닙니다.");
   }

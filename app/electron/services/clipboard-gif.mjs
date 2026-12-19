@@ -1,3 +1,4 @@
+import { gifReference } from '../shared/gif-reference.mjs';
 // Keep the original bytes alongside the bitmap used by other clipboard clients.
 // Never fetch URLs or open paths found inside clipboard markup.
 const prefix = 'data:image/gif;base64,';
@@ -38,4 +39,28 @@ export function readClipboardGif(clipboard, file, limit) {
   if (html.length > 4 * Math.ceil(limit / 3) + 4096 || !/data:image\/gif;base64,/i.test(html)) return null;
   const match = /<img\s+src=["'](data:image\/gif;base64,[^"']+)["']/i.exec(html);
   return match ? decodeGif(match[1], limit) : null;
+}
+
+export function explorerGifPath(clipboard) {
+  // Explorer advertises a UTF-16 filename separately from the image bitmap.
+  // Return only the filename, never read a file named by clipboard metadata.
+  try {
+    const raw = clipboard.readBuffer('FileNameW');
+    if (!raw?.length || raw.length % 2 || raw.length > 65536) return null;
+    const value = raw.toString('utf16le').replace(/\0+$/, '');
+    return gifReference(value) ? value : null;
+  } catch { return null; }
+}
+
+export async function terminalClipboardText(clipboard, limit, save, windows) {
+  const text = clipboard.readText();
+  if (text) {
+    const value = text.trim();
+    const unquoted = value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1) : value;
+    return gifReference(unquoted) ?? text;
+  }
+  const path = windows && explorerGifPath(clipboard);
+  if (path) return gifReference(path);
+  const bytes = readClipboardGif(clipboard, null, limit);
+  return bytes ? gifReference(await save(bytes)) : '';
 }

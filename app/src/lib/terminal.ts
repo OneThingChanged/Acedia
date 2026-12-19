@@ -1065,7 +1065,7 @@ export function createEntry(
   el.addEventListener("contextmenu", event => {
     if (!isPasteClick(event)) return;
     event.preventDefault(); event.stopImmediatePropagation();
-    const read = isElectronRuntime() ? invoke<string>("clipboard_read_text") : navigator.clipboard.readText();
+    const read = isElectronRuntime() ? invoke<string>("clipboard_read_text", { terminalId: id }) : navigator.clipboard.readText();
     void read.then(value => { if (value) term.paste(value); }).catch(() => {});
     term.focus();
   }, { capture: true });
@@ -1157,7 +1157,7 @@ export function createEntry(
     ) {
       event.preventDefault();
       const read = isElectronRuntime()
-        ? invoke<string>("clipboard_read_text")
+        ? invoke<string>("clipboard_read_text", { terminalId: id })
         : navigator.clipboard.readText();
       read
         .then((text) => {

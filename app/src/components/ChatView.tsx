@@ -1,6 +1,6 @@
 import { pastedGifFiles, readGifFile } from "../lib/clipboardGif";
 import { hasSubmissionReceipt, sameSubmission, type ChatFailure } from "../lib/chatSubmission";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, useImperativeHandle, type Ref, type KeyboardEvent, type ReactNode } from "react";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatCopyButton } from "./ChatCopyButton";
 import { ChatSessionMessage } from './ChatSessionMessage';
@@ -489,6 +489,7 @@ export function ChatView({
   // without waiting for the next poll; dropped once the transcript includes them.
   const [pending, setPending] = useState<string[]>([]);
   const keyRef = useRef("");
+  const dropFiles = useRef<((data: DataTransfer) => void) | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
   const followBottomRef = useRef(true);
@@ -1116,7 +1117,21 @@ export function ChatView({
   };
 
   return (
-    <div className="chat-view chat-view-modern">
+    <div className="chat-view chat-view-modern"
+      onDragOver={event => {
+        if (!hasExternalFiles(event.dataTransfer)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = dropFiles.current ? "copy" : "none";
+      }}
+      onDrop={event => {
+        if (!hasExternalFiles(event.dataTransfer)) return;
+        event.preventDefault();
+        // This view lives inside the terminal pane. Only the visible composer
+        // should receive the files, never the hidden PTY as a second paste.
+        event.stopPropagation();
+        dropFiles.current?.(event.dataTransfer);
+      }}>
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         {status === "unsupported" && (
           <div className="chat-empty">{text("대화 보기를 지원하지 않는 세션입니다.", "This session does not support conversation view.")}</div>
@@ -1239,7 +1254,7 @@ export function ChatView({
         </div>
       )}
       {status !== "unsupported" && (
-        <ChatComposer storageKey={storeKey} onSend={sendMessage} busy={busy || !!prompt} waitingForAnswer={!!prompt} authenticationRequired={prompt?.kind === "authentication"} tool={provider || tool} folder={folder}
+        <ChatComposer dropFiles={dropFiles} storageKey={storeKey} onSend={sendMessage} busy={busy || !!prompt} waitingForAnswer={!!prompt} authenticationRequired={prompt?.kind === "authentication"} tool={provider || tool} folder={folder}
           forceQueue={!alive || initializing || !!prompt}
           agentId={agentId} active={active} sessionId={sessionId} modelEditingSupported={modelEditingSupported} canAttachLocalText={canAttachLocalText} modelSettingsKey={modelSettingsKey}
           modelBusy={busy || !!prompt || initializing || submittingMessage || !!failedSubmission || queue.length > 0}
@@ -1257,6 +1272,7 @@ export function ChatView({
 type AcItem = { value: string; label: string; desc?: string };
 
 function ChatComposer({
+  dropFiles,
   agentId,
   active,
   sessionId,
@@ -1277,6 +1293,7 @@ function ChatComposer({
   onInterrupt,
   intent,
 }: {
+  dropFiles: Ref<(data: DataTransfer) => void>;
   agentId: string;
   active: boolean;
   sessionId?: string;
@@ -1488,8 +1505,16 @@ function ChatComposer({
     if (gifs.length) {
       e.preventDefault();
       setAttachmentError("");
-      attachPaths(gifs.map(file => readGifFile(file).then(gifBytes =>
-        invoke<string | null>("save_clipboard_image", { gifBytes }))));
+      const bridge = electronBridge();
+      attachPaths(gifs.map(file => {
+        // Files copied from Explorer have a real path. Keep it even when
+        // the WebView also offers a flattened PNG representation.
+        try {
+          const path = bridge?.getPathForFile(file);
+          if (path && /\.gif$/i.test(path)) return path;
+        } catch { /* Browser-provided GIF bytes are still available. */ }
+        return readGifFile(file).then(gifBytes => invoke<string | null>("save_clipboard_image", { gifBytes }));
+      }));
       return;
     }
     const items = e.clipboardData?.items;
@@ -1520,23 +1545,13 @@ function ChatComposer({
     // else: let the small paste insert inline.
   };
 
-  // Drag & drop a file/image → insert its path (Electron resolves the real path).
-  const onDragOver = (e: DragEvent<HTMLTextAreaElement>) => {
-    if (hasExternalFiles(e.dataTransfer)) {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-    }
-  };
-  const onDrop = (e: DragEvent<HTMLTextAreaElement>) => {
-    if (!hasExternalFiles(e.dataTransfer)) return;
-    e.preventDefault();
+  useImperativeHandle(dropFiles, () => (data: DataTransfer) => {
     const bridge = electronBridge();
-    const paths = extractDroppedFilePaths(
-      e.dataTransfer,
-      bridge ? (file) => bridge.getPathForFile(file) : undefined
-    );
-    attachPaths(paths);
-  };
+    const paths = extractDroppedFilePaths(data, bridge ? file => bridge.getPathForFile(file) : undefined);
+    if (paths.length) attachPaths(paths);
+    else attachPaths(pastedGifFiles(data).map(file => readGifFile(file).then(gifBytes =>
+      invoke<string | null>("save_clipboard_image", { gifBytes }))));
+  });
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
@@ -1708,8 +1723,6 @@ function ChatComposer({
           onKeyDown={onKeyDown}
           onBlur={() => window.setTimeout(() => setAc(null), 120)}
           onPaste={onPaste}
-          onDragOver={onDragOver}
-          onDrop={onDrop}
           placeholder={
             authenticationRequired ? localize('로그인 필요 · 터미널에서 /login을 실행하세요', 'Sign-in required · run /login in the terminal') : waitingForAnswer ? localize('답변 대기 중 · 새 메시지는 예약됩니다', 'Waiting for an answer · new messages will be queued') : busy
               ? effectiveSendMode === "now" ? localize("진행 중인 작업에 추가 지시를 보내세요", "Add instructions to the current work") : localize("작업이 끝난 후 보낼 메시지를 작성하세요", "Write a message to send after completion")

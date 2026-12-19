@@ -1,4 +1,4 @@
-import { gifClipboardHtml, readClipboardGif } from './services/clipboard-gif.mjs';
+import { gifClipboardHtml, readClipboardGif, terminalClipboardText } from './services/clipboard-gif.mjs';
 import { listSubagents } from './services/subagent-monitor.mjs';
 import { assertRemoteConfigured } from "./shared/tunnel-config.mjs";
 import { sessionWebServers, openServerChrome } from './services/session-web-servers.mjs';
@@ -5644,6 +5644,14 @@ async function qwenRegionSet(region) {
   return { ok: true, region: target, changed, count };
 }
 
+async function saveClipboardBytes(bytes, extension) {
+  const dir = path.join(os.tmpdir(), "multiagent-pasted");
+  await fsPromises.mkdir(dir, { recursive: true });
+  const file = path.join(dir, "paste-" + randomUUID() + extension);
+  await fsPromises.writeFile(file, bytes, { flag: "wx" });
+  return file;
+}
+
 async function readImageDataUrl(requested, folder) {
   const resolved = resolveExistingPath(asString(folder), requested);
   const mime = IMAGE_MIME.get(path.extname(resolved).toLowerCase());
@@ -6558,8 +6566,11 @@ async function invokeCommand(event, command, rawArgs) {
     case "play_system_sound":
       shell.beep();
       return null;
-    case "clipboard_read_text":
-      return clipboard.readText();
+    case "clipboard_read_text": {
+      const entry = ptys.get(args.terminalId);
+      if (!entry || entry.ssh || !["codex", "claude"].includes(entry.aiToolId)) return clipboard.readText();
+      return terminalClipboardText(clipboard, MAX_IMAGE_BYTES, bytes => saveClipboardBytes(bytes, ".gif"), process.platform === "win32");
+    }
     case "clipboard_write_text":
       clipboard.writeText(asString(args.text));
       return null;
@@ -6578,11 +6589,7 @@ async function invokeCommand(event, command, rawArgs) {
       const gif = readClipboardGif(clipboard, args.gifBytes, MAX_IMAGE_BYTES);
       const image = gif ? null : clipboard.readImage();
       if (!gif && (!image || image.isEmpty())) return null;
-      const dir = path.join(os.tmpdir(), "multiagent-pasted");
-      await fsPromises.mkdir(dir, { recursive: true });
-      const file = path.join(dir, "paste-" + randomUUID() + (gif ? ".gif" : ".png"));
-      await fsPromises.writeFile(file, gif || image.toPNG(), { flag: "wx" });
-      return file;
+      return saveClipboardBytes(gif || image.toPNG(), gif ? ".gif" : ".png");
     }
     case "show_native_notification": {
       return nativeNotifications.show({
