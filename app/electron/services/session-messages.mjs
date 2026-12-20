@@ -9,6 +9,8 @@ const sha = value => createHash('sha256').update(value, 'utf8').digest('hex');
 const validId = value => typeof value === 'string' && value.length > 0 && value.length <= 256 && !/[\x00-\x1f]/.test(value);
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const maxText = 64 * 1024, maxStore = 16 * 1024 * 1024;
+const queueLifetime = 24 * 60 * 60 * 1000;
+const queued = r => r.notify && !r.readAt && r.delivery?.status === 'queued';
 const pendingNotification = status => ['queued', 'notifying', 'sending', 'sent', 'received'].includes(status);
 const byAttemptTime = (a, b) => (a.delivery.nextAttemptAt || 0) - (b.delivery.nextAttemptAt || 0);
 const validRecord = r => r && /^[a-f0-9-]{36}$/.test(r.messageId)
@@ -145,7 +147,7 @@ export class SessionMessages {
         const status = r.delivery?.status;
         const settled = ['inbox', 'started', 'failed', 'notification-error'].includes(status)
           || (status === 'unconfirmed' && this.now() - (r.delivery.updatedAt || r.createdAt) >= UNCONFIRMED_RECHECK_MS);
-        if (!r.readAt || !settled || this.#awaitingQwen(r) || this.inflight.has(r.messageId)
+        if ((!r.readAt && !r.cancelledAt) || !settled || this.#awaitingQwen(r) || this.inflight.has(r.messageId)
           || this.persisted.get(r.messageId) !== encoded.get(r.messageId)) continue;
         archived.push(r); count--; bytes -= Buffer.byteLength(encoded.get(r.messageId), 'utf8') + 1;
       }
@@ -167,7 +169,7 @@ export class SessionMessages {
   }
   async view(record, { content = false, includeBase64 = false, refreshReceipt = true } = {}) {
     const { message, signature, notificationKey, pinConversationId, pinStartedAt, pinProvider, ...value } = record;
-    if (record.pinProvider !== 'qwen' && refreshReceipt && record.notify && record.notificationKey) {
+    if (!record.cancelledAt && record.pinProvider !== 'qwen' && refreshReceipt && record.notify && record.notificationKey) {
       const current = await this.receipt(record.sourceId, notificationKey).catch(() => null);
       if (current && !(['queued', 'notifying'].includes(record.delivery?.status) && current.status === 'failed' && current.reason === 'not-sent')) value.delivery = current;
     }
@@ -179,6 +181,33 @@ export class SessionMessages {
     if (this.unavailable) throw fail('메시지 저장소를 확인할 수 없습니다.', 503);
     if (!this.sessionFor(agentId)) throw fail('호출 세션을 찾을 수 없습니다.', 404);
     return action === 'message-send' ? this.send(agentId, body) : action === 'message-receive' ? this.receive(agentId, body) : Promise.reject(fail('지원하지 않는 메시지 작업입니다.', 404));
+  }
+  queueSummary(id) {
+    const rows = this.records.filter(r => r.targetId === id && queued(r));
+    const head = this.records.find(r => r.targetId === id && r.notify && pendingNotification(r.delivery?.status));
+    return { count: rows.length, through: rows.at(-1)?.sequence ?? 0,
+      reason: head?.delivery.reason || head?.delivery.status || '', sender: head?.sourceName || '' };
+  }
+  clearQueue(id, through) {
+    if (!validId(id) || !Number.isSafeInteger(through) || through < 1) throw fail('Invalid queue selection');
+    return this.#cancelWaiting(r => r.targetId === id && r.sequence <= through, 'queue-cleared');
+  }
+  #cancelWaiting(matches, reason) {
+    if (this.closed || this.unavailable) throw fail('Mailbox unavailable', 503);
+    const rows = this.records.filter(r => queued(r) && !this.inflight.has(r.messageId) && matches(r));
+    if (!rows.length) return 0;
+    // Keep the request signature and sequence so retries cannot resurrect cancelled work.
+    const before = this.records, removed = new Set(rows.map(r => r.messageId)), cancelledAt = this.now();
+    this.records = before.map(r => removed.has(r.messageId) ? { ...r, cancelledAt, activation: undefined,
+      ...(reason === 'queue-cleared' ? { message: '', sha256: sha('') } : {}), delivery: { status: 'notification-error', reason, nothingSent: true } } : r);
+    try { this.save(); } catch (error) { this.records = before; throw error; }
+    const latest = new Map();
+    for (const r of this.records) if (r.cancelledAt && removed.has(r.messageId)) {
+      this.observe(r);
+      latest.set(r.sourceId + ':' + r.targetId, r);
+    }
+    for (const r of latest.values()) void this.view(r, { refreshReceipt: false }).then(value => this.publish(value)).catch(() => {});
+    return rows.length;
   }
   async list(id) {
     const archived = this.archiveRead(() => this.archive.select({ agentId: id, recent: true, limit: 20, exclude: this.records.map(r => r.messageId) }));
@@ -267,7 +296,14 @@ export class SessionMessages {
     return { status: refreshed.delivery.status, reason: refreshed.delivery.reason };
   }
   async dispatch(record, waitMs = 0, activationOnly = false, replaceDraft = false) {
-    if (this.closed || record.delivery?.status !== 'queued') return;
+    if (this.closed || record.delivery?.status !== 'queued' || !this.records.includes(record)) return;
+    if (queued(record) && this.now() - record.createdAt >= queueLifetime) {
+      this.#cancelWaiting(r => this.now() - r.createdAt >= queueLifetime, 'queue-expired');
+      return;
+    }
+    if (!this.sessionFor(record.sourceId) && !this.inflight.has(record.messageId)) {
+      this.#state(record, { status: 'notification-error', reason: 'sender-removed', nothingSent: true }); return;
+    }
     if (activationOnly && record.activation?.status !== 'pending') return;
     if (!activationOnly && record.activation?.status === 'pending') return;
     if (this.inflight.has(record.messageId)) {
@@ -288,7 +324,6 @@ export class SessionMessages {
   }
   async #activate(record, waitMs) {
     if (this.closed || this.unavailable || record.readAt) return;
-    if (!this.context(record.sourceId)?.entry) { this.#queue(record, 'sender-offline'); return; }
     let context = this.context(record.targetId);
     const matches = current => {
       const target = this.sessionFor(record.targetId);
@@ -330,7 +365,7 @@ export class SessionMessages {
     const prior = record.pinProvider !== 'qwen' && await this.receipt(record.sourceId, record.notificationKey).catch(() => null);
     if (prior && !(prior.status === 'failed' && prior.reason === 'not-sent')) { this.#state(record, prior); return; }
     const context = this.context(record.targetId);
-    if (!context?.entry || !this.context(record.sourceId)?.entry) { this.#queue(record, !context?.entry ? 'target-offline' : 'sender-offline'); return; }
+    if (!context?.entry) { this.#queue(record, 'target-offline'); return; }
     if (context.entry.ssh || context.entry.aiToolId !== record.pinProvider || record.pinConversationId && context.conversationId !== record.pinConversationId
       || !record.pinConversationId && record.pinStartedAt !== null && context.entry.startedAt !== record.pinStartedAt) {
       this.#state(record, { status: 'notification-error', reason: 'session-or-conversation-changed', nothingSent: true }); return;
@@ -440,6 +475,8 @@ export class SessionMessages {
     this.polling = true;
     try {
       this.#settleReadQueue();
+      const cutoff = this.now() - queueLifetime;
+      this.#cancelWaiting(r => r.createdAt <= cutoff, 'queue-expired');
       if (this.qwen) {
         for (const r of this.records.filter(r => this.#awaitingQwen(r) && !this.inflight.has(r.messageId))) {
           if (this.closed || this.unavailable) return;
@@ -488,6 +525,7 @@ export class SessionMessages {
       || this.archiveRead(() => this.archive.byKey(sourceId, body.requestKey));
     if (old) {
       if (old.signature !== signature) throw fail('같은 requestKey에 다른 메시지를 보낼 수 없습니다.', 409);
+      if (old.cancelledAt) return this.view(old);
       if (!old.readAt && old.startIfOffline && ['failed', 'unconfirmed'].includes(old.activation?.status) && old.delivery?.nothingSent) {
         old.activation = { status: 'pending' }; this.#state(old, { status: 'queued', reason: 'explicit-start-retry' });
       }
@@ -537,6 +575,7 @@ export class SessionMessages {
     const deadline = performance.now() + waitMs;
     if (needsStart) await this.dispatch(record, waitMs, true);
     const earlier = this.records.some(r => r !== record && r.targetId === record.targetId && r.notify && pendingNotification(r.delivery?.status));
+    if (earlier) this.publish(await this.view(record, { refreshReceipt: false }));
     if (!earlier) await this.dispatch(record, Math.max(0, Math.floor(deadline - performance.now())), false, body.replaceDraft === true);
     return { ...await this.view(record), hint: WAIT_HINT };
   }
@@ -550,7 +589,9 @@ export class SessionMessages {
     const archived = body.messageId ? [this.findRecord(body.messageId)].filter(r => r && !this.records.includes(r))
       : outgoing || body.unreadOnly === false ? this.archiveRead(() => this.archive.select({ agentId, outgoing, after: body.after || 0,
         limit: (body.limit || 10) + 1, exclude: this.records.map(r => r.messageId) })) : [];
+    const cutoff = this.now() - queueLifetime;
     const candidates = [...this.records, ...archived].filter(r => (outgoing ? r.sourceId : r.targetId) === agentId
+      && (outgoing || body.unreadOnly === false || (!r.cancelledAt && !(queued(r) && r.createdAt <= cutoff && !this.inflight.has(r.messageId))))
       && (!body.messageId || r.messageId === body.messageId) && (body.messageId || r.sequence > (body.after || 0))
       && (body.messageId || outgoing || body.unreadOnly === false || !r.readAt)).sort((a, b) => a.sequence - b.sequence);
     if (body.messageId && !candidates.length) throw fail('이 세션의 메시지를 찾을 수 없습니다.', 404);

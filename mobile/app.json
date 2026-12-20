@@ -2,7 +2,7 @@
   "expo": {
     "name": "Acedia",
     "slug": "multiagent-mobile",
-    "version": "1.8.2.88",
+    "version": "1.8.2.89",
     "scheme": "multiagent",
     "orientation": "default",
     "icon": "./assets/icon.png",

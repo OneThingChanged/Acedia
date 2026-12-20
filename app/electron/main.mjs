@@ -5907,6 +5907,14 @@ async function invokeCommand(event, command, rawArgs) {
       if (!runtime?.workspace_window) throw new Error('작업창에서 작업 분담을 확인하세요.');
       return taskOrchestration.handle({ action: args.action, body: args.body, operator: true });
     }
+    case 'session_queue_get':
+      return sessionMessages.queueSummary(args.id);
+    case 'session_queue_clear': {
+      if (!runtimeByWebContents.get(event.sender.id)?.workspace_window || !claimAgentForWindow(args.id, event.sender.id))
+        throw new Error('이 세션의 작업창에서 대기열을 비우세요.');
+      const cleared = sessionMessages.clearQueue(args.id, args.through);
+      return { cleared, ...sessionMessages.queueSummary(args.id) };
+    }
     case 'session_deliveries_get':
       { const notices = (await sessionMessages.list(args.id)).map(value => sessionMessages.notice(value));
         return [...new Map([...sessionDeliveries.list(args.id), ...notices].map(value => [value.sourceId + ':' + value.requestKey, value])).values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20); }

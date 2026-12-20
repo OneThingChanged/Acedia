@@ -14,6 +14,67 @@ import { HookService } from './hook-service.mjs';
 const cleanups = [], hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 const text = '한글 명령: 폴더·세션을 확인해 주세요. 🚀\n\t들여쓰기와 줄바꿈, "따옴표", ${변수}도 그대로 보존합니다.';
+it('delivers durable work after the sender goes offline without bypassing receiver questions', async () => {
+  const f = fixture();
+  f.service.prepare = async () => ({ ready: false, reason: 'question-pending' });
+  await f.call('message-send', { sessionId: 'receiver', message: text, requestKey: 'offline-source' });
+  f.active.delete('sender');
+  await f.service.wake('receiver', [0]);
+  expect(f.service.queueSummary('receiver')).toMatchObject({ count: 1, reason: 'question-pending' });
+  f.service.prepare = async () => ({ ready: true });
+  await f.service.wake('receiver', [0]);
+  expect(f.notify).toHaveBeenCalledTimes(1);
+  expect(f.service.queueSummary('receiver').count).toBe(0);
+});
+
+it('clears only the confirmed waiting range and keeps idempotency across restart', async () => {
+  const f = fixture();
+  f.service.prepare = async () => ({ ready: false, reason: 'turn-working' });
+  const msg = { sessionId: 'receiver', message: text, requestKey: 'one' };
+  await f.call('message-send', msg);
+  const { through } = f.service.queueSummary('receiver');
+  f.options.context('other').entry.aiToolId = 'claude';
+  await f.call('message-send', { ...msg, requestKey: 'two' });
+  await f.call('message-send', { ...msg, sessionId: 'other', requestKey: 'three' });
+  expect(f.service.clearQueue('receiver', through)).toBe(1);
+  f.service.close();
+  const restarted = new SessionMessages(f.options);
+  expect(restarted.queueSummary('receiver').count).toBe(1);
+  expect(restarted.queueSummary('other').count).toBe(1);
+  expect((await restarted.receive('receiver', { markRead: false })).messages.map(m => m.requestKey)).toEqual(['two']);
+  expect((await restarted.send('sender', msg)).delivery.reason).toBe('queue-cleared');
+  expect(restarted.records[0].message).toBe('');
+  expect(f.notify).not.toHaveBeenCalled();
+  restarted.close();
+});
+
+it('expires untouched notifications before waking and keeps fresh work and inbox-only messages', async () => {
+  const f = fixture();
+  f.service.prepare = async () => ({ ready: false, reason: 'turn-working' });
+  const msg = { sessionId: 'receiver', message: text, requestKey: 'stale' };
+  await f.call('message-send', msg);
+  await f.call('message-send', { ...msg, requestKey: 'manual', notify: false });
+  f.service.now = () => 1000 + 86400000;
+  await f.call('message-send', { ...msg, requestKey: 'fresh' });
+  await f.service.wake('receiver', [0]);
+  expect(f.service.records[0].delivery.reason).toBe('queue-expired');
+  expect(f.service.records[0].message).toBe(text);
+  expect((await f.service.receive('receiver', { markRead: false })).messages.map(m => m.requestKey)).toEqual(['manual', 'fresh']);
+  expect(f.service.records[1].message).toBe(text);
+  expect(f.service.queueSummary('receiver').count).toBe(1);
+  expect(f.notify).not.toHaveBeenCalled();
+});
+
+it('never clears a notification while readiness is being checked', async () => {
+  const f = fixture();
+  f.service.prepare = async () => {
+    expect(f.service.clearQueue('receiver', 99)).toBe(0);
+    return { ready: true };
+  };
+  await f.call('message-send', { sessionId:'receiver', message:text, requestKey:'busy' });
+  expect(f.notify).toHaveBeenCalledTimes(1);
+});
+
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-session-text-'));
   cleanups.push(() => { if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('acedia-session-text-')) throw Error('Unexpected cleanup path'); fs.rmSync(root, { recursive: true }); });

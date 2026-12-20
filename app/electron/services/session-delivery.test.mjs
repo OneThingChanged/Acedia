@@ -12,6 +12,14 @@ import { PTY_DRAFT_TIMEOUT_MS, submitPtyMessage } from './pty-submit.mjs';
 
 const cleanups = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
+it('allows a saved sender without a terminal only for internal mailbox delivery', async () => {
+  const f = fixture();
+  delete f.contexts.caller.entry;
+  await expect(f.send()).rejects.toThrow('Calling session is not active');
+  await f.service.handle({ action: 'send', agentId: 'caller', body: f.body, mailboxNotification: true });
+  expect(f.options.submit).toHaveBeenCalledTimes(1);
+});
+
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-delivery-test-'));
   cleanups.push(() => { if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('acedia-delivery-test-')) throw Error('Unexpected cleanup'); fs.rmSync(root, { recursive: true }); });

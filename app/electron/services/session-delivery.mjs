@@ -325,7 +325,8 @@ export class SessionDeliveries {
     this.locks.add(body.sessionId); let inputAttempted = false;
     try {
       const source = this.context(sourceId), target = this.context(body.sessionId);
-      if (!source?.entry) throw fail('Calling session is not active');
+      // Only an internal, durable mailbox notification can outlive its sender PTY.
+      if (!source || (!mailboxNotification && !source.entry)) throw fail('Calling session is not active');
       if (!target?.entry || target.entry.ssh || !['codex', 'claude'].includes(target.entry.aiToolId)) throw fail('Receiving session must be an active local Codex or Claude session');
       const unbound = freshSession && body.expectedConversationId == null && target.conversationId == null;
       if (!unbound && target.conversationId !== body.expectedConversationId) throw fail('Receiving conversation changed; refresh acedia_projects');
@@ -358,7 +359,7 @@ export class SessionDeliveries {
         : this.context(body.sessionId)?.entry !== entry ? 'session-changed'
         : entry.lastInputAt !== inputAt ? 'input-changed' : null;
       if (blocked) throw fail(`Receiving session is not ready (${blocked}); nothing sent`);
-      const isCurrent = () => this.context(sourceId)?.entry === source.entry
+      const isCurrent = () => (mailboxNotification ? !!this.context(sourceId) : this.context(sourceId)?.entry === source.entry)
         && this.context(body.sessionId)?.entry === entry && (unbound || this.context(body.sessionId)?.conversationId === target.conversationId)
         && entry.lastInputAt === inputAt;
       const deliveryId = randomUUID();

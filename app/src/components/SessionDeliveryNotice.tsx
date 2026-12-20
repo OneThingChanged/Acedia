@@ -4,7 +4,63 @@ import { useAppLanguage } from '../lib/appLanguage';
 import { deliveryStatusMessage, isDeliveryWarning, isMailboxConversationChanged, type SessionDelivery } from '../lib/sessionDelivery';
 import './SessionDeliveryNotice.css';
 
+type Queue = { count: number; through: number; reason: string; sender: string };
+
+function InboxQueue({ agentId }: { agentId: string }) {
+  const { text } = useAppLanguage();
+  const [queue, setQueue] = useState<Queue | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true, revision = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      const current = ++revision;
+      const value = await invoke<Queue>('session_queue_get', { id: agentId });
+      if (active && revision === current) setQueue(value);
+    };
+    const stop = listen<SessionDelivery>('agent:session-delivery', event => {
+      if (!active || event.payload.targetId !== agentId) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void refresh().catch(() => {}), 80);
+    });
+    void stop.then(refresh).catch(() => {});
+    return () => { active = false; clearTimeout(timer); void stop.then(fn => fn()).catch(() => {}); };
+  }, [agentId]);
+  if (!queue?.count) return null;
+  const clear = async () => {
+    if (!window.confirm(text(
+      `이 세션에서 대기 중인 ${queue.count}건의 메시지를 삭제할까요? 전송 중인 항목은 유지됩니다.`,
+      `Delete ${queue.count} waiting messages for this session? In-flight messages will be kept.`
+    ))) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await invoke<Queue>('session_queue_clear', { id: agentId, through: queue.through });
+      setQueue(result);
+      if (result.count) setError(text('전송 중이거나 새로 도착한 메시지가 남았습니다.', 'New or in-flight messages remain.'));
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  };
+  const reasons: Record<string, string> = {
+    'turn-working': text('작업 중', 'Working'), 'target-offline': text('수신 세션 꺼짐', 'Receiver offline'),
+    'question-pending': text('답변 대기', 'Question pending'), 'composer-draft': text('입력 중', 'Draft present'),
+    'queued': text('전달 대기', 'Waiting'), 'sent': text('수신 확인 중', 'Awaiting receipt'),
+    'received': text('작업 시작 대기', 'Awaiting start'),
+  };
+  return <div className="session-inbox-queue" role="status">
+    <strong>{text(`수신 대기 ${queue.count}건`, `Inbox queue · ${queue.count}`)}</strong>
+    <span>{queue.sender} · {reasons[queue.reason] || queue.reason}</span>
+    {error && <span role="alert">{error}</span>}
+    <button className="btn-secondary" type="button" disabled={busy} onClick={() => void clear()}>{text('대기열 비우기', 'Clear queue')}</button>
+  </div>;
+}
+
 export function SessionDeliveryNotice({ agentId }: { agentId: string }) {
+  return <><InboxQueue agentId={agentId} /><LatestDelivery agentId={agentId} /></>;
+}
+
+function LatestDelivery({ agentId }: { agentId: string }) {
   const [records, setRecords] = useState<SessionDelivery[]>([]);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const { text } = useAppLanguage();
@@ -28,7 +84,7 @@ export function SessionDeliveryNotice({ agentId }: { agentId: string }) {
     return () => { cancelled = true; unsubscribe?.(); };
   }, [agentId]);
   const record = records[0];
-  if (!record || dismissed === record.deliveryId + ':' + record.status) return null;
+  if (!record || record.reason === 'queue-cleared' || record.reason === 'queue-expired' || dismissed === record.deliveryId + ':' + record.status) return null;
   const bad = isDeliveryWarning(record);
   const stages = [
     ...(record.isMessage ? [{ ko: '저장됨', en: 'Saved', at: record.savedAt }] : []),

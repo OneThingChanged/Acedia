@@ -6,6 +6,13 @@ const require = createRequire(import.meta.url);
 const contract = require("./ipc-contract.cjs");
 
 describe("Electron IPC contract", () => {
+  it('requires a positive queue boundary when clearing an inbox', () => {
+    expect(contract.assertInvokeRequest('session_queue_get', { id: 'receiver' })).toBeTruthy();
+    expect(contract.assertInvokeRequest('session_queue_clear', { id: 'receiver', through: 20482 })).toBeTruthy();
+    for (const through of [undefined, 0, -1, 2.5, '5']) {
+      expect(() => contract.assertInvokeRequest('session_queue_clear', { id: 'receiver', through })).toThrow();
+    }
+  });
   it('accepts bounded resume metadata and rejects malformed identity or folders', () => {
     const base = { id: 'fixture', cols: 120, rows: 30 };
     expect(contract.assertInvokeRequest('spawn_pty', { ...base, resumeContext: { sessionId: 'existing-thread', folder: 'C:/fixture' } })).toBeTruthy();
