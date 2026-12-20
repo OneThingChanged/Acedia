@@ -86,7 +86,16 @@ export function sidebarSessionFamilies(visible: Agent[], all: Agent[], options: 
   return { roots, children };
 }
 
-export type SidebarFilter = "all" | "active" | "sleeping";
+export type SidebarFilter = "all" | "active" | "sleeping" | "favorites";
+export const LS_SIDEBAR_FAVORITES = "multiagent.sidebarFavorites.v1";
+
+export function loadSidebarFavorites(): Set<string> {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(LS_SIDEBAR_FAVORITES) ?? "[]");
+    if (Array.isArray(ids)) return new Set(ids.filter(id => typeof id === "string" && id.length > 0));
+  } catch { /* Storage may be unavailable. */ }
+  return new Set();
+}
 export type SidebarDateGroup = "pinned" | "today" | "yesterday" | "week" | "older";
 export type SidebarRecentGroup = SidebarDateGroup | "active";
 export const LS_SIDEBAR_WIDTH = "multiagent.sidebarWidth.v1";
@@ -116,12 +125,13 @@ export function loadSidebarWidth(): number {
 export function loadSidebarFilter(): SidebarFilter {
   try {
     const value = localStorage.getItem(LS_SIDEBAR_FILTER);
-    if (value === "all" || value === "active" || value === "sleeping") return value;
+    if (value === "all" || value === "active" || value === "sleeping" || value === "favorites") return value;
     return localStorage.getItem("multiagent.activeOnly.v1") === "1" ? "active" : "all";
   } catch { return "all"; }
 }
 
-export function matchesSidebarFilter(agent: Agent, filter: SidebarFilter): boolean {
+export function matchesSidebarFilter(agent: Agent, filter: SidebarFilter, favorites?: ReadonlySet<string>): boolean {
+  if (filter === "favorites") return favorites?.has(agent.id) ?? false;
   return filter === "all" || (filter === "sleeping" ? isStandbySession(agent) : !isStandbySession(agent) && isAgentRuntimeActive(agent));
 }
 
@@ -178,14 +188,14 @@ export function sidebarRecentFamilyGroups(families: ReturnType<typeof sidebarSes
 }
 
 export function recentSidebarSessions(agents: Agent[], projects: Project[], folders: ProjectFolder[], options: {
-  projectId: string | null; filter: SidebarFilter; query: string; sortByName?: boolean;
+  projectId: string | null; filter: SidebarFilter; favorites?: ReadonlySet<string>; query: string; sortByName?: boolean;
 }): Agent[] {
   const projectById = new Map(projects.map(project => [project.id, project]));
   const folderById = new Map(folders.map(folder => [folder.id, folder]));
   const query = normalizeSessionSearch(options.query);
   return agents.filter(agent => {
     const project = projectById.get(agent.projectId);
-    if (agent.sidebarArchived || !project || (options.projectId && agent.projectId !== options.projectId) || !matchesSidebarFilter(agent, options.filter)) return false;
+    if (agent.sidebarArchived || !project || (options.projectId && agent.projectId !== options.projectId) || !matchesSidebarFilter(agent, options.filter, options.favorites)) return false;
     const folder = project.projectFolderId ? folderById.get(project.projectFolderId) : undefined;
     return !query || matchesSessionSearch(query, agent.name, agent.folder, agent.remoteFolder, project.name, project.folder, project.remoteFolder, folder?.name, toolForId(agent.aiToolId).label);
   }).sort((a, b) => compareSidebarSessions(a, b, options.sortByName));

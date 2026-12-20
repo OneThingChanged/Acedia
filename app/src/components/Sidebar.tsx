@@ -5,7 +5,7 @@ import { useAppLanguage } from "../lib/appLanguage";
 import { isStandbySession } from "../lib/sessionStandby";
 import { isAgentRuntimeActive, backgroundWaitingLabels } from "../lib/agentActivity";
 import { ACTIVE_ORDER_KEY, activeOrderFor, loadActiveOrder, moveActiveSession, LS_SIDEBAR_FILTER, LS_SIDEBAR_SHOW_SLEEPING, LS_SIDEBAR_SHOW_IDLE, LS_SIDEBAR_COLLAPSED_FAMILIES,
-  loadSidebarFilter, loadSidebarCollapsedFamilies, matchesSidebarFilter, isSidebarIdleSession, recentSidebarSessions,
+  LS_SIDEBAR_FAVORITES, loadSidebarFavorites, loadSidebarFilter, loadSidebarCollapsedFamilies, matchesSidebarFilter, isSidebarIdleSession, recentSidebarSessions,
   searchSidebarItems, sidebarRecentFamilyGroups, sidebarScreens, sidebarWidth, sidebarSessionFamilies, type SidebarRecentGroup } from "../lib/sidebarNavigation";
 import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
 import { SCREEN_COLORS, SidebarProjectTree, type SidebarProjectTreeProps } from "./SidebarProjectTree";
@@ -79,6 +79,20 @@ function WorkspaceSidebar(props: SidebarProps) {
   const { agents, projects, projectFolders, activeAgentId, activeGroupId, collapsed = false } = props;
   const sessionModels = useSidebarSessionModels(!collapsed && agents.some(agent =>
     !agent.sidebarArchived && !agent.sshHostId && (agent.aiToolId === "codex" || agent.aiToolId === "claude")));
+  const [favorites, setFavorites] = useState(loadSidebarFavorites);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === LS_SIDEBAR_FAVORITES || event.key === null) setFavorites(loadSidebarFavorites());
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  function toggleFavorite(id: string) {
+    const next = new Set(favorites);
+    if (!next.delete(id)) next.add(id);
+    setFavorites(next);
+    try { localStorage.setItem(LS_SIDEBAR_FAVORITES, JSON.stringify([...next])); } catch { /* Keep in memory. */ }
+  }
   const [showSleeping, setShowSleeping] = useState(() => readBoolean(LS_SIDEBAR_SHOW_SLEEPING, true));
   const [showIdle, setShowIdle] = useState(() => readBoolean(LS_SIDEBAR_SHOW_IDLE, true));
   const [filter, setFilter] = useState(() => {
@@ -168,8 +182,8 @@ function WorkspaceSidebar(props: SidebarProps) {
   }, [activeFamilyPath]);
   const taskLabels: Record<string, string> = { planned: text('선행 대기', 'Pending'), ready: text('배정 준비', 'Ready'), dispatching: text('전달 확인 중', 'Dispatching'), running: text('진행', 'Running'), waiting_user: text('답변 필요', 'Answer needed'), waiting_approval: text('승인 필요', 'Approval needed'), result_submitted: text('결과 검토', 'Review needed'), verifying: text('검증 중', 'Verifying'), completed: text('작업 완료', 'Task complete'), failed: text('검증 실패', 'Validation failed'), cancelled: text('취소됨', 'Cancelled'), reconcile_required: text('상태 확인', 'Reconcile needed') };
   const scoped = useMemo(() => navigable.filter(agent => !scope || agent.projectId === scope), [navigable, scope]);
-  const counts = { all: scoped.length, active: scoped.filter(agent => matchesSidebarFilter(agent, "active")).length, sleeping: scoped.filter(agent => matchesSidebarFilter(agent, "sleeping")).length };
-  const recent = useMemo(() => recentSidebarSessions(agents, projects, projectFolders, { projectId: scope, filter, query: "", sortByName }), [agents, projects, projectFolders, scope, filter, sortByName]);
+  const counts = { favorites: scoped.filter(a => favorites.has(a.id)).length, all: scoped.length, active: scoped.filter(agent => matchesSidebarFilter(agent, "active")).length, sleeping: scoped.filter(agent => matchesSidebarFilter(agent, "sleeping")).length };
+  const recent = useMemo(() => recentSidebarSessions(agents, projects, projectFolders, { projectId: scope, filter, favorites, query: "", sortByName }), [agents, projects, projectFolders, scope, filter, favorites, sortByName]);
   const familyOptions = useMemo(() => ({
     includeDescendants: filter === "active", respectInactiveChildrenVisibility: true, sortByName,
     isVisible: showSleeping && showIdle ? undefined : (agent: Agent) =>
@@ -187,6 +201,8 @@ function WorkspaceSidebar(props: SidebarProps) {
     }
   }, [savedOrder]);
   const families = useMemo(() => {
+    // A favorite can be a nested session. Do not add its unstarred relatives.
+    if (filter === "favorites") return sidebarSessionFamilies(recent, recent);
     const tree = sidebarSessionFamilies(recent, navigable, familyOptions);
     if (manual) {
       const rank = new Map(order.map((id, i) => [id, i]));
@@ -195,7 +211,7 @@ function WorkspaceSidebar(props: SidebarProps) {
       }
     }
     return tree;
-  }, [recent, navigable, familyOptions, manual, order]);
+  }, [recent, navigable, familyOptions, manual, order, filter]);
   const recentGroups = useMemo(() => sidebarRecentFamilyGroups(families, filter, today), [families, filter, today]);
   const searchResults = useMemo(() => searchSidebarItems(agents, projects, projectFolders, searchQuery), [agents, projects, projectFolders, searchQuery]);
   const screens = useMemo(() => sidebarScreens(props.groups, agents, projects, activeAgentId), [props.groups, agents, projects, activeAgentId]);
@@ -305,6 +321,8 @@ function WorkspaceSidebar(props: SidebarProps) {
   };
 
   const renderAgent = (agent: Agent, nested = false, fromSearch = false, familyChildren = families.children.get(agent.id) || []) => {
+    const favorite = favorites.has(agent.id);
+    const favoriteLabel = favorite ? text("즐겨찾기 해제", "Remove from favorites") : text("즐겨찾기 추가", "Add to favorites");
     const sleeping = isStandbySession(agent);
     const question = !sleeping && agent.status === "question";
     const delegatedCount = delegatedWait[agent.id]?.count || 0;
@@ -369,6 +387,12 @@ function WorkspaceSidebar(props: SidebarProps) {
         </span>}
       </div>
       {familyToggle}
+      <button type="button" className="sidebar-icon-button sidebar-favorite" aria-pressed={favorite}
+        aria-label={favoriteLabel + " · " + agent.name} title={favoriteLabel}
+        onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+        onClick={event => { event.stopPropagation(); toggleFavorite(agent.id); }}>
+        <span aria-hidden="true">{favorite ? "★" : "☆"}</span>
+      </button>
       <div className="sidebar-session-trailing">
       {screen && <span className="agent-screen-badge" title={text(`Screen ${screen.number} 분할 그룹`, `Screen ${screen.number} split group`)}>S{screen.number}</span>}
       {agent.dangerous && <span className="agent-danger" title={text("권한 확인을 생략하는 세션", "Session skips permission prompts")}>!</span>}
@@ -385,7 +409,7 @@ function WorkspaceSidebar(props: SidebarProps) {
     return <Fragment key={agent.id}>{renderAgent(agent, nested, false, children)}{!collapsedFamilies.has(agent.id) && children.length > 0 && <li className="sidebar-session-children" data-sidebar-parent-id={agent.id} role="presentation"><ul id={`sidebar-session-children-${nested ? 'project' : 'recent'}-${agent.id}`} className="sidebar-recent-list">{children.map(child => renderFamily(child, nested, tree))}</ul></li>}</Fragment>;
   };
   const renderProjectFamilies = (members: Agent[]) => {
-    const tree = sidebarSessionFamilies(members, navigable, familyOptions);
+    const tree = filter === "favorites" ? sidebarSessionFamilies(members, members) : sidebarSessionFamilies(members, navigable, familyOptions);
     return tree.roots.map(agent => renderFamily(agent, true, tree));
   };
 
@@ -439,7 +463,7 @@ function WorkspaceSidebar(props: SidebarProps) {
           <p className="sidebar-search-hint">{text("↑↓ 이동 · Enter 열기 · Esc 지우기", "↑↓ Move · Enter Open · Esc Clear")}</p>
         </div>}
         <div className="sidebar-workspace-browse" hidden={searching}><section className="sidebar-section"><header className="sidebar-section-head"><button className="sidebar-section-toggle" aria-expanded={projectsOpen} onClick={() => setProjectsOpen(value => !value)}><SidebarIcon name="chevron" />{text("프로젝트", "Projects")}</button><span className="sidebar-section-count">{projects.length}</span><button className="sidebar-icon-button sidebar-add-folder" onClick={() => props.onNewProjectFolder("local")} title={text("새 프로젝트 폴더", "New project folder")} aria-label={text("새 프로젝트 폴더", "New project folder")}><SidebarIcon name="folder" /></button><button className="sidebar-icon-button" onClick={props.onNewProject} title={text("새 프로젝트", "New project")} aria-label={text("새 프로젝트", "New project")}><SidebarIcon name="plus" /></button></header>
-        {projectsOpen && <SidebarProjectTree {...props} agents={navigable} navigationOnly navigationSearch="" navigationFilter={filter} revealProject={revealProject} renderProjectSessions={renderProjectFamilies} activeProjectId={scope} onSelectProject={id => { setScope(id); props.onSelectProject(id); props.onShowSessions?.(); }} />}
+        {projectsOpen && <SidebarProjectTree {...props} agents={navigable} navigationOnly navigationSearch="" navigationFilter={filter} favoriteIds={favorites} revealProject={revealProject} renderProjectSessions={renderProjectFamilies} activeProjectId={scope} onSelectProject={id => { setScope(id); props.onSelectProject(id); props.onShowSessions?.(); }} />}
       </section>
       {screens.length > 0 && <section className="sidebar-section screen-groups"><header className="sidebar-section-head"><button className="sidebar-section-toggle" aria-expanded={screensOpen} onClick={() => setScreensOpen(value => !value)}><SidebarIcon name="chevron" />{text("분할 화면", "Split views")}</button><span className="sidebar-section-count">{screens.length}</span></header>{screensOpen && <div className="sidebar-screen-list">{screens.map((screen, index) => <div className="sidebar-screen-item" key={screen.group.id} data-sidebar-screen-id={screen.group.id} style={{ "--screen-color": SCREEN_COLORS[index % SCREEN_COLORS.length] } as CSSProperties}><button className={`screen-group-row${screen.group.id === activeGroupId ? " screen-group-row-active" : ""}`} title={screen.members.map(agent => `${projectById.get(agent.projectId)?.name} / ${agent.name}`).join("\n")} onClick={() => props.onSelectScreen(screen.group.id, screen.targetAgentId)} onContextMenu={event => { event.preventDefault(); props.onScreenContextMenu?.(screen.group.id, event.clientX, event.clientY); }}><SidebarIcon name="split" /><span className="screen-group-name">{screen.name}</span><span className="sidebar-section-count">{screen.members.length}</span><span className="sidebar-screen-number" aria-label={`Screen ${index + 1}`}>S{index + 1}</span></button><button className="sidebar-icon-button sidebar-row-menu" title={text("분할 화면 메뉴", "Split view menu")} aria-label={text(`${screen.name} 분할 화면 메뉴`, `${screen.name} split view menu`)} aria-haspopup="menu" onClick={event => props.onScreenContextMenu?.(screen.group.id, ...menuPosition(event))}>···</button></div>)}</div>}</section>}
       <section className="sidebar-section sidebar-recents">
@@ -458,13 +482,13 @@ function WorkspaceSidebar(props: SidebarProps) {
             onClick={() => setShowIdle(value => !value)}><SidebarIcon name="pause" /></button>
           <button className="sidebar-icon-button sidebar-sort" aria-label={sortByName ? text("정렬: 이름순", "Sort: name") : manual ? text("정렬: 직접 지정", "Sort: manual") : text("정렬: 최근 사용 순", "Sort: recently opened")} title={sortByName ? filter === "active" ? text("직접 지정 순으로 변경", "Switch to manual order") : text("이름순 · 최근 사용 순으로 변경", "Name · switch to recently opened") : manual ? text("드래그로 순서 변경 · 클릭하면 이름순", "Drag to reorder · click to sort by name") : text("최근 사용 순 · 이름순으로 변경", "Recently opened · switch to name")} onClick={() => setSortByName(value => !value)}><SidebarIcon name="sort" /></button>
         </header>
-        <div className="sidebar-session-filters" role="group" aria-label={text("대화 상태 필터", "Conversation status filter")}>{(["all", "active", "sleeping"] as const).map(value => <button key={value} className="sidebar-session-filter" data-session-filter={value} aria-pressed={filter === value} onClick={() => { if (value === "sleeping") setShowSleeping(true); setFilter(value); }}><span className="sidebar-session-filter-label">{value === "all" ? text("전체", "All") : value === "active" ? text("활성", "Active") : text("휴면", "Sleeping")}</span><span className="sidebar-session-filter-count">{counts[value]}</span></button>)}</div>
+        <div className="sidebar-session-filters" role="group" aria-label={text("대화 상태 필터", "Conversation status filter")}>{(["all", "active", "sleeping", "favorites"] as const).map(value => <button key={value} className="sidebar-session-filter" data-session-filter={value} aria-pressed={filter === value} onClick={() => { if (value === "sleeping") setShowSleeping(true); setFilter(value); }}><span className="sidebar-session-filter-label">{value === "all" ? text("전체", "All") : value === "active" ? text("활성", "Active") : value === "sleeping" ? text("휴면", "Sleeping") : text("즐겨찾기", "Favorites")}</span><span className="sidebar-session-filter-count">{counts[value]}</span></button>)}</div>
         {sortByName ? <><span className="sidebar-date-label">{text("이름순", "By name")}</span><ul className="sidebar-recent-list">{families.roots.map(agent => renderFamily(agent))}</ul></> : recentGroups.map(([group, members]) => <Fragment key={group}>
           <span className="sidebar-date-label">{group === "pinned" && <SidebarIcon name="pin" />}{labels[group]}</span>
           <ul className="sidebar-recent-list">{members.map(agent => renderFamily(agent))}</ul>
         </Fragment>)}
         {!families.roots.length && <div className="sidebar-empty">
-          <p>{recent.length ? text("현재 표시 설정에 맞는 대화가 없습니다.", "No conversations match the visibility settings.") : filter === "sleeping" ? text("휴면 대화가 없습니다.", "No sleeping conversations.") : filter === "active" ? text("활성 대화가 없습니다.", "No active conversations.") : text("대화를 시작해 보세요.", "Start a conversation.")}</p>
+          <p>{recent.length ? text("현재 표시 설정에 맞는 대화가 없습니다.", "No conversations match the visibility settings.") : filter === "favorites" ? text("세션 옆 ☆을 눌러 즐겨찾기에 추가하세요.", "Select ☆ beside a session to add it to favorites.") : filter === "sleeping" ? text("휴면 대화가 없습니다.", "No sleeping conversations.") : filter === "active" ? text("활성 대화가 없습니다.", "No active conversations.") : text("대화를 시작해 보세요.", "Start a conversation.")}</p>
           {filter !== "all" || scope || !showSleeping || !showIdle
             ? <button onClick={() => { clearFilters(); setShowSleeping(true); setShowIdle(true); }}>{text("필터 초기화 · 전체 보기", "Clear filters · show all")}</button>
             : <button onClick={newSession}>{text("새 대화", "New conversation")}</button>}

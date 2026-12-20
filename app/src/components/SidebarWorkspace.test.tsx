@@ -5,7 +5,7 @@ import type { Agent } from "../types";
 import { useDelegatedWait } from '../hooks/useDelegatedWait';
 import { useCodexContextUsage } from "../hooks/useCodexContextUsage";
 import { useSidebarSessionModels } from "../hooks/useSidebarSessionModels";
-import { LS_SIDEBAR_FILTER, LS_SIDEBAR_SHOW_IDLE, LS_SIDEBAR_SHOW_SLEEPING } from "../lib/sidebarNavigation";
+import { LS_SIDEBAR_FAVORITES, LS_SIDEBAR_FILTER, LS_SIDEBAR_SHOW_IDLE, LS_SIDEBAR_SHOW_SLEEPING } from "../lib/sidebarNavigation";
 vi.mock('../hooks/useDelegatedWait', () => ({ useDelegatedWait: vi.fn(() => ({})) }));
 vi.mock("../hooks/useCodexContextUsage", () => ({ useCodexContextUsage: vi.fn(() => ({})) }));
 vi.mock("../hooks/useSidebarSessionModels", () => ({ useSidebarSessionModels: vi.fn(() => ({})) }));
@@ -18,6 +18,26 @@ function render(agents: Agent[], extra: Partial<Parameters<typeof Sidebar>[0]> =
 }
 
 describe("workspace sidebar", () => {
+  it("restores a fourth tab with only starred sessions regardless of idle and sleeping visibility", () => {
+    const stored: Record<string,string> = {
+      [LS_SIDEBAR_FILTER]: "favorites", [LS_SIDEBAR_SHOW_IDLE]: "false", [LS_SIDEBAR_SHOW_SLEEPING]: "false",
+      "multiagent.sidebarExpandedProjects.v1": '["p"]',
+      [LS_SIDEBAR_FAVORITES]: JSON.stringify(["star", "nap", "archived", "gone", "star"]),
+    };
+    vi.stubGlobal("localStorage", { getItem: (key: string) => stored[key] ?? null, setItem: vi.fn() });
+    const html = render([agent("parent", { sidebarPinned: true }), agent("star", { sessionHierarchy: { parentId: "parent" } }),
+      agent("nap", { deferredStart: true, resumeEligible: true }), agent("archived", { sidebarArchived: true })]);
+    expect(html.match(/data-session-filter="/g)).toHaveLength(4);
+    expect(html).toMatch(/data-session-filter="favorites" aria-pressed="true"[^]*?sidebar-session-filter-count">2</);
+    expect(html.match(/data-sidebar-agent-id="star"/g)).toHaveLength(2);
+    expect(html).toContain('data-sidebar-agent-id="nap"');
+    expect(html).not.toContain('data-sidebar-agent-id="parent"');
+    expect(html).toContain('aria-label="즐겨찾기 해제 · star"');
+  });
+  it("offers a separate favorite action on an unstarred session", () => {
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === LS_SIDEBAR_FILTER ? "all" : null, setItem: vi.fn() });
+    expect(render([agent("test")])).toContain('aria-label="즐겨찾기 추가 · test"');
+  });
   it("keeps large Codex input counts in row details and removes them after compaction", () => {
     vi.stubGlobal("localStorage", { getItem: (key: string) => key === "multiagent.sidebarExpandedProjects.v1" ? '["p"]' : null, setItem: vi.fn() });
     const agents = [

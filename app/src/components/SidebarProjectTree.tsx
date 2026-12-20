@@ -171,6 +171,7 @@ export function SidebarProjectTree({
   navigationOnly = false,
   navigationSearch = "",
   navigationFilter = "all",
+  favoriteIds,
   renderProjectSession,
   renderProjectSessions,
   revealProject,
@@ -224,7 +225,8 @@ export function SidebarProjectTree({
   detachedLabel?: string;
   navigationOnly?: boolean;
   navigationSearch?: string;
-  navigationFilter?: SessionFilter;
+  navigationFilter?: SessionFilter | "favorites";
+  favoriteIds?: ReadonlySet<string>;
   renderProjectSession?: (agent: Agent) => ReactNode;
   renderProjectSessions?: (agents: Agent[]) => ReactNode;
   revealProject?: { id: string };
@@ -518,7 +520,7 @@ export function SidebarProjectTree({
       result = result
         .map((s) => ({
           ...s,
-          members: s.members.filter((agent) => matchesSessionFilter(agent, sessionFilter)),
+          members: s.members.filter((agent) => sessionFilter === "favorites" ? favoriteIds?.has(agent.id) : matchesSessionFilter(agent, sessionFilter)),
         }))
         .filter((s) => s.members.length > 0);
       return result.length > 0 ? result : null;
