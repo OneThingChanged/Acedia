@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { activeOrderFor, moveActiveSession, loadSidebarFilter, loadSidebarWidth, matchesSidebarFilter, recentSidebarSessions, recordSidebarSessionOpen, searchSidebarItems, sidebarDateGroup, sidebarScreens, sidebarWidth } from "./sidebarNavigation";
+import { retainSessionIds, activeOrderFor, moveActiveSession, loadSidebarFilter, loadSidebarWidth, matchesSidebarFilter, recentSidebarSessions, recordSidebarSessionOpen, searchSidebarItems, sidebarDateGroup, sidebarScreens, sidebarWidth } from "./sidebarNavigation";
 import { loadStoredAgents, normalizeStoredGroups } from "./persistence";
 import type { Agent, Group, Project } from "../types";
 import { sidebarSessionFamilies, sidebarInactiveChildrenVisible, loadSidebarCollapsedFamilies, LS_SIDEBAR_COLLAPSED_FAMILIES } from './sidebarNavigation';
@@ -264,4 +264,12 @@ it("retains manual order through activity, reopening and new arrivals", () => {
   expect(moved).toEqual(["b", "c", "a"]);
   expect(activeOrderFor([agent("a", {lastOpenedAt: 500, status: "working"}), agent("c"), agent("b"), agent("d")], moved)).toEqual(["b","c","a","d"]);
   expect(moveActiveSession(moved, "a", "b", false)).toEqual(saved);
+});
+
+it("avoids a workspace refresh on identical membership but detects ownership changes", () => {
+  const previous = new Set(["a", "b"]);
+  expect(retainSessionIds(previous, new Set(["b", "a"]))).toBe(previous);
+  const changed = new Set(["a", "c"]);
+  expect(retainSessionIds(previous, changed)).toBe(changed);
+  expect(retainSessionIds(previous, new Set())).toEqual(new Set());
 });

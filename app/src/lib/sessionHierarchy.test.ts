@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Agent } from "../types";
-import { canParentSession, layoutSessionHierarchy, normalizeSessionHierarchy, removeSessionFromHierarchy, repairSessionHierarchy, resolveSessionSettings, withSessionModelOverride } from "./sessionHierarchy";
+import { sessionSettingsResolver, canParentSession, layoutSessionHierarchy, normalizeSessionHierarchy, removeSessionFromHierarchy, repairSessionHierarchy, resolveSessionSettings, withSessionModelOverride } from "./sessionHierarchy";
 import { loadStoredAgents } from "./persistence";
 
 const agent = (id: string, extra: Partial<Agent> = {}): Agent => ({ id, projectId: "p", name: id, folder: "C:/project", aiToolId: "codex", aiLabel: "Codex", dangerous: false, status: "idle", createdAt: 1, ...extra });
@@ -76,4 +76,13 @@ describe("session hierarchy", () => {
     expect(raw.parentId).toBe(" parent ");
     expect(normalizeSessionHierarchy({ resumeContext: { sessionId: "own-chat", folder: "bad\0folder" } })).toBeUndefined();
   });
+});
+
+it("resolves many sessions from one catalog without mixing sibling instructions", () => {
+  const root = agent("root", { sessionHierarchy: { instructions: "base" } });
+  const rows = [root, ...Array.from({length: 180}, (_, i) => agent(String(i), {
+    sessionHierarchy: { parentId: root.id, instructions: String(i) }
+  }))];
+  const resolve = sessionSettingsResolver(rows, projects);
+  for (const row of rows.slice(1)) expect(resolve(row).instructions).toBe("base\n\n" + row.id);
 });

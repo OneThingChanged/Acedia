@@ -664,12 +664,26 @@ async function pollActiveQuestions() {
     sessionDeliveries.poll();
     void routingOff.tick().catch(error => console.warn("[electron] routing transition", error.message));
     if (!sessionRecovery.waitingDecision()) void sessionMessages.poll().catch(error => console.warn('[electron] message queue unavailable', error.message));
-    for (const id of ptys.keys()) startupAutomation.check(id);
+    // Give input IPC a turn between expensive terminal screen scans, even
+    // when question reads resolve synchronously from cache.
+    let sliceStart = performance.now();
+    const yieldForInput = async () => {
+      await new Promise(resolve => setImmediate(resolve));
+      sliceStart = performance.now();
+    };
+    for (const id of ptys.keys()) {
+      if (performance.now() - sliceStart >= 4) await yieldForInput();
+      if (forceClosing) return;
+      startupAutomation.check(id);
+    }
     if (!sessionRecovery.waitingDecision()) { await taskOrchestration.tick(); await sessionRuns.tick(); }
     void sessionRecovery.tick().catch(error => console.warn('[electron] session recovery unavailable', error.message));
     asyncQuestionNotifier.prune(ptys.keys());
     for (const id of announcedAsyncQuestions.keys()) if (!ptys.has(id)) announcedAsyncQuestions.delete(id);
     for (const [id, entry] of ptys) {
+      if (performance.now() - sliceStart >= 4) await yieldForInput();
+      if (forceClosing) return;
+      if (ptys.get(id) !== entry) continue;
       const result = await currentQuestion(id);
       if (ptys.get(id) !== entry || !result) continue;
       capacityRetry.observe(id, entry, result);

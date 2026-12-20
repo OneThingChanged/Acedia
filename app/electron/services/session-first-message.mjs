@@ -5,7 +5,7 @@ import { startupPrompt } from './startup-automation.mjs';
 // are not a first chat prompt; all other input permanently closes this path
 // for this PTY generation, even if the draft is subsequently erased.
 export function noteFirstMessageInput(entry, data) {
-  if (!entry || !data) return;
+  if (!entry || !data || entry.firstMessageInput) return;
   // xterm emits cursor/device/keyboard/color reports through the same onData
   // path as keystrokes. Accept only complete reports, never pasted text or
   // arrow/Enter keys, so attaching a visible terminal cannot consume freshness.

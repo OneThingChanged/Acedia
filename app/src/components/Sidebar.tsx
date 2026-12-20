@@ -11,7 +11,7 @@ import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
 import { SCREEN_COLORS, SidebarProjectTree, type SidebarProjectTreeProps } from "./SidebarProjectTree";
 import { SidebarIcon } from "./SidebarIcon";
 import { ProviderLogo } from "./ProviderLogo";
-import { resolveSessionSettings } from '../lib/sessionHierarchy';
+import { sessionSettingsResolver } from '../lib/sessionHierarchy';
 import "./Sidebar.css";
 import './BackgroundWork.css';
 import { useTaskSessionNavigation } from '../hooks/useTaskSessionNavigation';
@@ -216,7 +216,10 @@ function WorkspaceSidebar(props: SidebarProps) {
   const searchResults = useMemo(() => searchSidebarItems(agents, projects, projectFolders, searchQuery), [agents, projects, projectFolders, searchQuery]);
   const screens = useMemo(() => sidebarScreens(props.groups, agents, projects, activeAgentId), [props.groups, agents, projects, activeAgentId]);
   const projectById = useMemo(() => new Map(projects.map(project => [project.id, project])), [projects]);
-  const sessionSettings = useMemo(() => new Map(navigable.map(agent => [agent.id, resolveSessionSettings(agent, navigable, projects)])), [navigable, projects]);
+  const sessionSettings = useMemo(() => {
+    const resolve = sessionSettingsResolver(navigable, projects);
+    return new Map(navigable.map(agent => [agent.id, resolve(agent)]));
+  }, [navigable, projects]);
   const screenByAgent = new Map(screens.flatMap((screen, index) => screen.members.map(agent => [agent.id, { number: index + 1, groupId: screen.group.id, color: SCREEN_COLORS[index % SCREEN_COLORS.length] }] as const)));
   const labels: Record<SidebarRecentGroup, string> = { pinned: text("고정", "Pinned"), active: text("활성", "Active"), today: text("오늘", "Today"), yesterday: text("어제", "Yesterday"), week: text("이번 주", "This week"), older: text("이전 대화", "Earlier") };
   const clearFilters = () => { setScope(null); setFilter("all"); };

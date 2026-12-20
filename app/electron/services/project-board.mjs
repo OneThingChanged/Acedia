@@ -201,7 +201,14 @@ export class ProjectBoard {
       }
     }
     const candidates = [];
-    const priorResults = new Map(Object.values(this.data.inbox).map(i => [JSON.stringify([i.sessionId, i.createdAt, i.summary]), i]));
+    // Match only results from the same instant. Serializing every historical
+    // summary on each sidebar poll blocks PTY input on the main thread.
+    const priorResults = new Map();
+    for (const item of Object.values(this.data.inbox)) {
+      const previous = priorResults.get(item.createdAt);
+      if (!previous) priorResults.set(item.createdAt, [item]);
+      else previous.push(item);
+    }
     const sessions = (source.agents || []).map(agent => {
       const hook = this.hook(agent.id), live = this.live(agent.id);
       const recorded = this.observed.get(agent.id) || this.data.results[agent.id];
@@ -247,7 +254,7 @@ export class ProjectBoard {
       item.needsAttention = attention.has(state) && !(!task && recorded?.reviewed) && this.data.acknowledged[item.id] !== item.fingerprint;
       if (['review', 'completed'].includes(state)) {
         const scope = task?.state === 'completed' ? 'task' : task ? 'partial' : 'response';
-        const existing = priorResults.get(JSON.stringify([item.id, item.updatedAt, item.summary]));
+        const existing = priorResults.get(item.updatedAt)?.findLast(row => row.sessionId === item.id && row.summary === item.summary);
         const resultId = task ? digest(['task', task.identity, scope, item.summary]) : recorded?.event === 'done' && recorded.resultKey || existing?.id || digest(['catalog', item.id, item.updatedAt, item.summary]);
         item.resultId = resultId;
         const createdAt = !task && recorded?.event === 'done' && recorded.resultKey ? recorded.at : item.updatedAt;

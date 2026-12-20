@@ -5,7 +5,7 @@ import { restorePreviousSessions } from './lib/sessionRecovery';
 import { SessionNoteOverlay } from './components/SessionNotes';
 import { openSessionNotes, sessionNotes } from './lib/sessionNotes';
 import { viewedImagePaths } from './lib/viewedImagePath';
-import { LS_SIDEBAR_WIDTH, loadSidebarWidth, recordSidebarSessionOpen, sidebarInactiveChildrenVisible } from "./lib/sidebarNavigation";
+import { retainSessionIds, LS_SIDEBAR_WIDTH, loadSidebarWidth, recordSidebarSessionOpen, sidebarInactiveChildrenVisible } from "./lib/sidebarNavigation";
 import { findSshHost } from "./lib/sshHosts";
 import { loadAgentDefaults, subscribeAgentDefaults } from "./lib/agentDefaults";
 import { newSessionDangerous } from "./lib/newSessionPreferences";
@@ -1018,10 +1018,11 @@ function App() {
       invoke<AgentWindowUsage>("get_agent_window_usage")
         .then((usage) => {
           if (!cancelled) {
-            setInUseAgentIds(new Set(usage.in_use_agent_ids ?? []));
+            const inUse = new Set(usage.in_use_agent_ids ?? []);
             const owned = new Set(usage.owned_agent_ids ?? []);
             ownedAgentIdsRef.current = owned;
-            setOwnedAgentIds(owned);
+            setInUseAgentIds(previous => retainSessionIds(previous, inUse));
+            setOwnedAgentIds(previous => retainSessionIds(previous, owned));
           }
         })
         .catch(() => {});
@@ -2087,16 +2088,20 @@ function App() {
           createdAt: activity.receivedAt,
         });
       }
-      setAgents((current) =>
-        current.map((agent) => {
+      setAgents((current) => {
+        let next = current;
+        current.forEach((agent, index) => {
           const status = deriveAgentStatus(
             runtimeStatusOf(agent),
             agent.activity,
             now
           );
-          return status === agent.status ? agent : { ...agent, status };
-        })
-      );
+          if (status === agent.status) return;
+          if (next === current) next = current.slice();
+          next[index] = { ...agent, status };
+        });
+        return next;
+      });
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [pushAttention, text]);
@@ -2478,7 +2483,7 @@ function App() {
     void invoke<{ claimed: boolean }>('claim_agent_for_window', { agentId: navigation.id }).then(({ claimed }) => {
       if (!claimed || navigation.serial !== boardNavigationSerial.current) return;
       detachedAgentIdsRef.current.delete(navigation.id); setDetachedAgentIds(new Set(detachedAgentIdsRef.current));
-      ownedAgentIdsRef.current.add(navigation.id); setOwnedAgentIds(new Set(ownedAgentIdsRef.current));
+      ownedAgentIdsRef.current = new Set(ownedAgentIdsRef.current).add(navigation.id); setOwnedAgentIds(ownedAgentIdsRef.current);
       setInUseAgentIds(current => { const next = new Set(current); next.delete(navigation.id); return next; });
       const next = agentsRef.current.map(a => a.id === navigation.id ? boardViewedAgent(a, navigation.live) : a);
       agentsRef.current = next; setAgents(next);

@@ -56,3 +56,11 @@ it('marks a pasted chat body as input even if it arrives at a startup menu',asyn
   const f=await fixture();await f.screen('Folder access\r\nC:/fixture\r\nTrust this folder?\r\n› 1. Trust and continue\r\n  2. Quit\r\nenter continue · esc quit');
   noteFirstMessageInput(f.entry,'1\ractual chat\r');await f.screen(f.empty);expect(f.read()).toBe(null);
 });
+
+it('does not rescan the terminal on every keystroke after the first real input', () => {
+  let reads = 0;
+  const entry = { aiToolId: 'codex', filter: { viewportText() { reads++; return ''; } } };
+  for (const key of '한글 typing test'.repeat(100)) noteFirstMessageInput(entry, key);
+  expect(entry.firstMessageInput).toBe(true);
+  expect(reads).toBe(1);
+});

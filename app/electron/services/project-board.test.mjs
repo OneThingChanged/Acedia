@@ -419,3 +419,11 @@ describe('Independent project board', () => {
     expect(f.board.snapshot().sessions[1]).toMatchObject({ state: 'completed', needsAttention: true, task: { attemptId: 'second' } });
   });
 });
+
+it('correlates only matching session and summary at the same timestamp', () => {
+  const { board } = fixture();
+  const row = { sessionId: 'a', createdAt: 1000, summary: '완료 보고', scope: 'response' };
+  board.data.inbox = { correct: { ...row, id: 'correct' }, other: { ...row, id: 'other', sessionId: 'b' },
+    changed: { ...row, id: 'changed', summary: 'another' } };
+  expect(board.snapshot().sessions.find(s => s.id === 'a').resultId).toBe('correct');
+});

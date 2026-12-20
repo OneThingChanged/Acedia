@@ -252,3 +252,9 @@ export function moveActiveSession(order: string[], source: string, target: strin
   next.splice(next.indexOf(target) + Number(after), 0, source);
   return next;
 }
+
+export function retainSessionIds(previous: Set<string>, next: Set<string>) {
+  if (previous.size !== next.size) return next;
+  for (const id of next) if (!previous.has(id)) return next;
+  return previous;
+}

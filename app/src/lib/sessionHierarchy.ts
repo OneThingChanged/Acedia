@@ -65,32 +65,42 @@ export type ResolvedSessionSettings = {
 };
 
 export function resolveSessionSettings(agent: Agent, agents: readonly Agent[], projects: readonly Project[] = []): ResolvedSessionSettings {
-  const byId = new Map(agents.map((item) => [item.id, item]));
-  const visited = new Set<string>();
-  const project = projects.find(item => item.id === agent.projectId);
-  const projectSettings = project ? resolveProjectSettings(project, projects) : undefined;
-  function resolve(current: Agent): ResolvedSessionSettings {
-    const hierarchy = normalizeSessionHierarchy(current.sessionHierarchy);
-    const project = projects.find((item) => item.id === current.projectId);
-    const localFolder = (!current.sshHostId && hierarchy?.folderOverride) || (project?.hierarchy?.inheritFolder || project?.hierarchy?.folderOverride ? projectSettings?.folder : undefined) || current.folder || project?.folder || "";
-    const remoteFolder = hierarchy?.folderOverride || (project?.hierarchy?.inheritFolder || project?.hierarchy?.folderOverride ? projectSettings?.remoteFolder : undefined) || current.remoteFolder || project?.remoteFolder;
-    const base: ResolvedSessionSettings = { folder: localFolder, remoteFolder, modelSettings: current.modelSettings || projectSettings?.models?.[current.aiToolId as "codex" | "claude"], instructions: hierarchy?.instructions || "" };
-    if (visited.has(current.id)) return base;
-    visited.add(current.id);
-    const parent = hierarchy?.parentId ? byId.get(hierarchy.parentId) : undefined;
-    if (!parent || parent.projectId !== current.projectId || visited.has(parent.id)) return base;
-    const inherited = resolve(parent);
-    if (hierarchy?.inheritFolder !== false) {
-      base.folder = inherited.folder;
-      base.remoteFolder = inherited.remoteFolder;
+  return sessionSettingsResolver(agents, projects)(agent);
+}
+
+// Reuse only within one immutable catalog snapshot, never across updates.
+export function sessionSettingsResolver(agents: readonly Agent[], projects: readonly Project[]) {
+  const byId = new Map(agents.map(item => [item.id, item]));
+  const projectById = new Map(projects.map(item => [item.id, item]));
+  const cache = new Map<string, ReturnType<typeof resolveProjectSettings>>();
+  return (agent: Agent): ResolvedSessionSettings => {
+    const visited = new Set<string>();
+    const project = projectById.get(agent.projectId);
+    if (project && !cache.has(project.id)) cache.set(project.id, resolveProjectSettings(project, projects));
+    const projectSettings = cache.get(agent.projectId);
+    function resolve(current: Agent): ResolvedSessionSettings {
+      const hierarchy = normalizeSessionHierarchy(current.sessionHierarchy);
+      const project = projectById.get(current.projectId);
+      const localFolder = (!current.sshHostId && hierarchy?.folderOverride) || (project?.hierarchy?.inheritFolder || project?.hierarchy?.folderOverride ? projectSettings?.folder : undefined) || current.folder || project?.folder || "";
+      const remoteFolder = hierarchy?.folderOverride || (project?.hierarchy?.inheritFolder || project?.hierarchy?.folderOverride ? projectSettings?.remoteFolder : undefined) || current.remoteFolder || project?.remoteFolder;
+      const base: ResolvedSessionSettings = { folder: localFolder, remoteFolder, modelSettings: current.modelSettings || projectSettings?.models?.[current.aiToolId as "codex" | "claude"], instructions: hierarchy?.instructions || "" };
+      if (visited.has(current.id)) return base;
+      visited.add(current.id);
+      const parent = hierarchy?.parentId ? byId.get(hierarchy.parentId) : undefined;
+      if (!parent || parent.projectId !== current.projectId || visited.has(parent.id)) return base;
+      const inherited = resolve(parent);
+      if (hierarchy?.inheritFolder !== false) {
+        base.folder = inherited.folder;
+        base.remoteFolder = inherited.remoteFolder;
+      }
+      if (hierarchy?.inheritInstructions !== false) base.instructions = [inherited.instructions, base.instructions].filter(Boolean).join("\n\n");
+      if (hierarchy?.inheritModel === true && parent.aiToolId === current.aiToolId && !current.sshHostId) base.modelSettings = inherited.modelSettings;
+      return base;
     }
-    if (hierarchy?.inheritInstructions !== false) base.instructions = [inherited.instructions, base.instructions].filter(Boolean).join("\n\n");
-    if (hierarchy?.inheritModel === true && parent.aiToolId === current.aiToolId && !current.sshHostId) base.modelSettings = inherited.modelSettings;
-    return base;
-  }
-  const result = resolve(agent);
-  result.instructions = [projectSettings?.instructions, result.instructions].filter(Boolean).join("\n\n");
-  return result;
+    const result = resolve(agent);
+    result.instructions = [projectSettings?.instructions, result.instructions].filter(Boolean).join("\n\n");
+    return result;
+  };
 }
 
 export function removeSessionFromHierarchy(agents: Agent[], removedId: string, projects: readonly Project[] = []): Agent[] {
