@@ -51,7 +51,7 @@ export type RuntimeCommand =
   | "git_branches" | "git_checkout" | "git_diff_tool" | "git_file_history"
   | "git_log" | "git_commit_files" | "git_commit_diff"
   | "git_create_session_worktree"
-  | "resource_usage"
+  | "kill_resource_process" | "resource_usage"
   | "set_titlebar_overlay"
   | "list_ports" | "kill_port_process"
   | "session_web_servers" | "open_server_chrome"
@@ -216,7 +216,13 @@ export type GitChangeEntry = {
   deletions: number;
 };
 
+export type ResourceProcess = {
+  pid: number; depth: number; name: string; born: string;
+  cpu_percent: number; memory_bytes: number;
+};
+
 export type ResourceSessionUsage = {
+  processes: ResourceProcess[];
   id: string;
   pid: number;
   cpu_percent: number;
@@ -677,6 +683,10 @@ export type RuntimeCommandContract = {
   git_commit_diff: {
     args: { folder: string; hash: string; relativePath: string };
     result: { diff: ChatDiffLine[] };
+  };
+  kill_resource_process: {
+    args: { id: string; pid: number; born: string; rootBorn: string; tree: boolean };
+    result: boolean;
   };
   resource_usage: {
     args: Record<string, never>;

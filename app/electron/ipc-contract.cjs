@@ -102,6 +102,7 @@ const INVOKE_COMMANDS = Object.freeze([
   "git_commit_files",
   "git_commit_diff",
   "git_create_session_worktree",
+  "kill_resource_process",
   "resource_usage",
   "set_titlebar_overlay",
   "list_ports",
@@ -983,6 +984,13 @@ function assertInvokeRequest(command, rawArgs) {
         ) {
           throw new TypeError("Electron ports projects list is invalid");
         }
+      }
+      break;
+    case "kill_resource_process":
+      if (typeof args.id !== "string" || !args.id || args.id.length > 256 ||
+          !Number.isSafeInteger(args.pid) || args.pid <= 4 || typeof args.tree !== "boolean" ||
+          ![args.born, args.rootBorn].every(value => typeof value === "string" && /^\d{16,19}$/.test(value))) {
+        throw new TypeError("Electron kill_resource_process arguments are invalid");
       }
       break;
     case "kill_port_process":

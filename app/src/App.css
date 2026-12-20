@@ -715,8 +715,8 @@ body,
   position: absolute;
   right: 0;
   bottom: calc(100% + 7px);
-  width: min(320px, calc(100vw - 16px));
-  max-height: min(480px, calc(100vh - 50px));
+  width: min(490px, calc(100vw - 16px));
+  max-height: min(650px, calc(100vh - 50px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -834,6 +834,25 @@ body,
   background: var(--app-panel-hover);
 }
 
+.resource-popover-body button {
+  background: transparent;
+  border: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.resource-popover-body button.resource-row-group { width: 100%; font-weight: 700; color: var(--app-muted); }
+.resource-popover-body button.resource-name, .resource-toggle, .resource-action { padding: 0; }
+.resource-toggle { flex: 0 0 18px; }
+.resource-action { flex: 0 0 24px; margin-left: 8px; }
+.resource-popover-body button.resource-action { font-size: 16px; line-height: 22px; border-radius: 5px; color: var(--app-muted); }
+.resource-popover-body button.resource-action:hover { color: #ff7373; background: #ec525226; }
+.resource-popover-body button:disabled { opacity: .4; cursor: wait; }
+.resource-process { background: var(--app-panel); color: var(--app-muted); }
+.resource-process:hover, button.resource-row-group:hover { background: var(--app-panel-hover); }
+.resource-process small { white-space: nowrap; flex-shrink: 0; }
+.resource-label { overflow: hidden; text-overflow: ellipsis; }
+.resource-failure { padding: 6px 12px; color: #ff7373; overflow-wrap: anywhere; }
 .resource-dot {
   width: 7px;
   height: 7px;

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { repairSessionHierarchy } from "../lib/sessionHierarchy";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
 import { invoke } from "../platform/runtime";
 import type { Agent, Project } from "../types";
 import type {
+  ResourceProcess,
   ResourceSessionUsage,
   ResourceUsageResult,
 } from "../platform/ipcContract";
@@ -155,6 +157,85 @@ export function ResourceMonitor({
     }
   }, [load, onRefreshUsage]);
 
+  const [expanded, setExpanded] = useState(new Set<string>());
+  const [ending, setEnding] = useState(false);
+  const [failure, setFailure] = useState("");
+  function toggle(key: string) {
+    setExpanded(previous => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+  function endButton(session: ResourceSessionUsage, target?: ResourceProcess) {
+    const root = session.processes[0];
+    const proc = target ?? root;
+    if (!root?.born || !proc?.born) return <span className="resource-action" />;
+    const label = target ? text(`PID ${proc.pid}만 강제 종료`, `End only PID ${proc.pid}`)
+      : text(`세션 프로세스 전체 강제 종료 (PID ${root.pid})`, `End session process tree (PID ${root.pid})`);
+    return <button type="button" className="resource-action" disabled={ending} title={label} aria-label={label}
+      onClick={async () => {
+        setEnding(true);
+        setFailure("");
+        try {
+          await invoke("kill_resource_process", { id: session.id, pid: proc.pid, born: proc.born, rootBorn: root.born, tree: !target });
+        } catch (error) { setFailure(String(error)); }
+        finally { await load(); setEnding(false); }
+      }}>×</button>;
+  }
+  function renderSessions(group: ProjectGroup) {
+    const byParent = new Map<string, ProjectGroup["sessions"]>();
+    const ids = new Set(group.sessions.map(s => s.usage.id));
+    const repaired = repairSessionHierarchy(group.sessions.flatMap(s => s.agent ? [s.agent] : []));
+    const parents = new Map(repaired.map(a => [a.id, a.sessionHierarchy?.parentId]));
+    for (const item of group.sessions) {
+      const parent = parents.get(item.usage.id);
+      const key = parent && ids.has(parent) ? parent : "";
+      if (!byParent.has(key)) byParent.set(key, []);
+      byParent.get(key)!.push(item);
+    }
+    function branch(parent: string, depth: number): ReactNode {
+      return byParent.get(parent)?.map(({ usage: session, agent }) => {
+        const key = session.id + "/" + session.pid + "/" + session.processes[0]?.born;
+        const show = expanded.has(key);
+        const folded = expanded.has("fold/" + session.id);
+        const name = agent?.name ?? `PID ${session.pid}`;
+        const indent = 16 + Math.min(depth, 6) * 14;
+        return <div key={key}>
+          <div className="resource-row resource-row-session" style={{ paddingLeft: indent }}>
+            {byParent.has(session.id) ? <button type="button" className="resource-toggle" aria-expanded={!folded}
+              aria-label={text("하위 세션", "Child sessions") + " · " + name} onClick={() => toggle("fold/" + session.id)}>{folded ? "▸" : "▾"}</button>
+              : <span className="resource-toggle" />}
+            <button type="button" className="resource-name" aria-expanded={show} onClick={() => toggle(key)}
+              title={name + " · PID " + session.pid}>
+              <span className={`resource-dot ${agent && agent.status !== "idle" && agent.status !== "exited" ? "resource-dot-live" : ""}`} />
+              <span className="resource-label">{name}</span>
+              <em className="resource-proc-count">{session.process_count} proc {show ? "▴" : "▾"}</em>
+            </button>
+            <span className="resource-cpu">{formatCpu(session.cpu_percent)}</span>
+            <span className="resource-mem">{formatBytes(session.memory_bytes)}</span>
+            {endButton(session)}
+          </div>
+          {show && session.processes.map(p => (
+            <div className="resource-row resource-process" key={p.pid + "/" + p.born}
+              style={{ paddingLeft: indent + 20 + Math.min(p.depth, 6) * 13 }}>
+              <span className="resource-name" title={p.name + " · PID " + p.pid}>
+                <span aria-hidden="true">{p.depth ? "└" : "◆"}</span>
+                <span className="resource-label">{p.name}</span><small>PID {p.pid}</small>
+              </span>
+              <span className="resource-cpu">{formatCpu(p.cpu_percent)}</span>
+              <span className="resource-mem">{formatBytes(p.memory_bytes)}</span>
+              {p.depth ? endButton(session, p) : <span className="resource-action" />}
+            </div>
+          ))}
+          {!folded && branch(session.id, depth + 1)}
+        </div>;
+      });
+    }
+    return branch("", 0);
+  }
+
   return (
     <div className="resource-monitor" ref={rootRef}>
       <button
@@ -185,10 +266,11 @@ export function ResourceMonitor({
             <span>·</span>
             <span>{privateCommit ? memoryLabel : text(`시스템 RAM의 ${systemPercent}%`, `${systemPercent}% of system RAM`)}</span>
           </div>
+          {failure && <div className="resource-failure" role="alert">{failure}</div>}
           <div className="resource-popover-columns">
             <span>{text("이름", "Name")}</span>
             <span>CPU</span>
-            <span>{memoryLabel}</span>
+            <span>{memoryLabel}</span><span className="resource-action" />
           </div>
           <div className="resource-popover-body">
             {usage && !usage.sampled && (
@@ -201,45 +283,25 @@ export function ResourceMonitor({
             )}
             {groups.map((group) => (
               <div key={group.projectId ?? "__unknown__"}>
-                <div className="resource-row resource-row-group">
-                  <span className="resource-name">{group.name}</span>
+                <button type="button" className="resource-row resource-row-group"
+                  aria-expanded={!expanded.has("group/" + group.projectId)} onClick={() => toggle("group/" + group.projectId)}>
+                  <span className="resource-name">{expanded.has("group/" + group.projectId) ? "▸" : "▾"} {group.name}</span>
                   <span className="resource-cpu">
                     {formatCpu(group.cpuPercent)}
                   </span>
                   <span className="resource-mem">
                     {formatBytes(group.memoryBytes)}
                   </span>
-                </div>
-                {group.sessions.map(({ usage: session, agent }) => (
-                  <div className="resource-row resource-row-session" key={session.id}>
-                    <span className="resource-name">
-                      <span
-                        className={`resource-dot ${
-                          agent && agent.status !== "idle" && agent.status !== "exited"
-                            ? "resource-dot-live"
-                            : ""
-                        }`}
-                      />
-                      {agent?.name ?? `pid ${session.pid}`}
-                      <em className="resource-proc-count">
-                        {session.process_count} proc
-                      </em>
-                    </span>
-                    <span className="resource-cpu">
-                      {formatCpu(session.cpu_percent)}
-                    </span>
-                    <span className="resource-mem">
-                      {formatBytes(session.memory_bytes)}
-                    </span>
-                  </div>
-                ))}
+                  <span className="resource-action" />
+                </button>
+                {!expanded.has("group/" + group.projectId) && renderSessions(group)}
               </div>
             ))}
             {usage?.sampled && (
               <div className="resource-row resource-row-app">
                 <span className="resource-name">{text("세션에 미분류 (UI·브라우저 등)", "Outside session totals (UI, browsers, etc.)")}</span>
                 <span className="resource-cpu" />
-                <span className="resource-mem">{formatBytes(appSelfMemory)}</span>
+                <span className="resource-mem">{formatBytes(appSelfMemory)}</span><span className="resource-action" />
               </div>
             )}
           </div>
