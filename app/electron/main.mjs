@@ -5909,9 +5909,14 @@ async function invokeCommand(event, command, rawArgs) {
     }
     case 'session_queue_get':
       return sessionMessages.queueSummary(args.id);
+    case 'session_queue_resume':
     case 'session_queue_clear': {
       if (!runtimeByWebContents.get(event.sender.id)?.workspace_window || !claimAgentForWindow(args.id, event.sender.id))
         throw new Error('이 세션의 작업창에서 대기열을 비우세요.');
+      if (command === 'session_queue_resume') {
+        const resumed = sessionMessages.resumeQueue(args.id, args.through);
+        return { resumed, ...sessionMessages.queueSummary(args.id) };
+      }
       const cleared = sessionMessages.clearQueue(args.id, args.through);
       return { cleared, ...sessionMessages.queueSummary(args.id) };
     }

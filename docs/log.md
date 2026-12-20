@@ -1,5 +1,9 @@
 # OKF Update Log
 
+## 2026-12-21
+
+* [Acedia 1.8.2.90](release-1-8-2-90.md) fixes delivery after the sender closes. [Inbox operations](workspace-mcp.md) covers legacy backlog review, expiry, clearing and receipt scheduling.
+
 ## 2026-12-12
 
 * **1.8.2.68 EXE release**. Windows HTML tabs play and seek registered local videos. Local Qwen sessions start a registered model server on demand, and related files start collapsed in desktop and Remote chat. Windows tests, packaged checks, and the public update download passed. [Release record](release-1-8-2-68.md)

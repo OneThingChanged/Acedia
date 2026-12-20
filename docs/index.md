@@ -105,6 +105,8 @@ Newest first. A record's own `status` says whether that version was published.
 
 ### Standard EXE
 
+* [Acedia 1.8.2.90](release-1-8-2-90.md) - 발신 세션 종료 후 전달, 이전 대기열 보류와 재개, 수신 확인 순환 처리.
+* [Acedia 1.8.2.88](release-1-8-2-88.md) - 터미널 입력 지연 개선, 즐겨찾기, 리소스 관리자, 받아쓰기.
 * [Acedia 1.8.2.68](release-1-8-2-68.md) - HTML 영상 재생과 구간 이동, 로컬 Qwen 서버 자동 시작, 관련 파일 기본 접기.
 
 * [Acedia 1.8.2.65](release-1-8-2-65.md) - 로컬 Qwen Dangerous 모드의 npm 설치 확인 자동 승인과 Windows 터미널 중복 표시 수정.

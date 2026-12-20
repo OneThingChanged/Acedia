@@ -75,6 +75,61 @@ it('never clears a notification while readiness is being checked', async () => {
   expect(f.notify).toHaveBeenCalledTimes(1);
 });
 
+it('holds a legacy offline backlog across restart without blocking fresh requests', async () => {
+  const f = fixture();
+  f.service.prepare = async () => ({ ready: false, reason: 'sender-offline' });
+  const msg = { sessionId: 'receiver', message: text, requestKey: 'old' };
+  await f.call('message-send', msg);
+  await f.call('message-send', { ...msg, requestKey: 'old2' });
+  f.service.close();
+  const first = new SessionMessages(f.options);
+  await first.poll();
+  expect(first.queueSummary('receiver')).toMatchObject({ count: 2, held: 2 });
+  expect((await first.receive('receiver', {})).messages).toHaveLength(0);
+  expect(f.notify).not.toHaveBeenCalled();
+  first.close();
+  const next = new SessionMessages(f.options);
+  f.receipt.mockResolvedValue(null);
+  await next.send('sender', { ...msg, requestKey: 'fresh' });
+  expect(f.notify).toHaveBeenCalledTimes(1);
+  expect(next.resumeQueue('receiver', 1)).toBe(1);
+  await next.poll();
+  expect(f.notify).toHaveBeenCalledTimes(2);
+  expect(next.clearQueue('receiver', 2)).toBe(1);
+  expect(next.queueSummary('receiver').count).toBe(0);
+  next.close();
+});
+
+it('does not notify after a manual receive during readiness', async () => {
+  const f = fixture();
+  f.service.prepare = async () => {
+    await f.service.receive('receiver', {});
+    return { ready: true };
+  };
+  const result = await f.call('message-send', { sessionId: 'receiver', message: text, requestKey: 'read' });
+  expect(result.delivery.reason).toBe('already-read');
+  expect(f.notify).not.toHaveBeenCalled();
+});
+
+it('rotates the eight receipt slots even while earlier deliveries are waiting', async () => {
+  const f = fixture();
+  for (let i = 0; i < 12; i++) {
+    const id = 'target-' + i;
+    f.active.add(id);
+    f.agents.push({ id, aiToolId: 'codex' });
+    await f.call('message-send', { sessionId: id, message: text, requestKey: id, notify: false });
+  }
+  f.service.records.forEach((r, i) => {
+    r.notify = true;
+    r.delivery = { status: i === 11 ? 'unconfirmed' : 'sent' };
+  });
+  f.receipt.mockClear();
+  await f.service.poll();
+  expect(f.receipt).toHaveBeenCalledTimes(8);
+  await f.service.poll();
+  expect(new Set(f.receipt.mock.calls.map(call => call[1])).size).toBe(12);
+});
+
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-session-text-'));
   cleanups.push(() => { if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('acedia-session-text-')) throw Error('Unexpected cleanup path'); fs.rmSync(root, { recursive: true }); });

@@ -9,7 +9,7 @@ const INVOKE_COMMANDS = Object.freeze([
   "notification_preferences_get", "notification_preferences_set", "power_policy_status", "notification_policy_check",
   "session_notifications_get", "session_notifications_set", "session_notes_get", "session_notes_save", "answer_question",
   "capacity_retry_get", "capacity_retry_cancel",
-  "session_deliveries_get", "session_queue_get", "session_queue_clear",
+  "session_deliveries_get", "session_queue_get", "session_queue_clear", "session_queue_resume",
   "task_orchestration",
   "open_project_board", "project_board_snapshot", "project_board_delegated_wait", "project_board_transfer_detail", "project_board_ack", "project_board_ack_results", "project_board_preferences", "project_board_open_session", "project_board_session_action", "project_board_manage_session", "project_board_manage_project",
   "project_board_question", "project_board_retry_transfer",
@@ -429,6 +429,7 @@ function assertInvokeRequest(command, rawArgs) {
       assertNonNegativeInteger(args.revision, 'note revision', Number.MAX_SAFE_INTEGER);
       if (typeof args.text !== 'string' || Buffer.byteLength(args.text, 'utf8') > 65536) throw new TypeError('Session note exceeds 64 KB');
       break;
+    case "session_queue_resume":
     case "session_queue_clear":
       assertId(args);
       assertPositiveInteger(args.through, "queue sequence", Number.MAX_SAFE_INTEGER);

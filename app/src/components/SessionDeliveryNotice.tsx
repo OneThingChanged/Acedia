@@ -4,7 +4,7 @@ import { useAppLanguage } from '../lib/appLanguage';
 import { deliveryStatusMessage, isDeliveryWarning, isMailboxConversationChanged, type SessionDelivery } from '../lib/sessionDelivery';
 import './SessionDeliveryNotice.css';
 
-type Queue = { count: number; through: number; reason: string; sender: string };
+type Queue = { count: number; held: number; through: number; reason: string; sender: string };
 
 function InboxQueue({ agentId }: { agentId: string }) {
   const { text } = useAppLanguage();
@@ -28,6 +28,18 @@ function InboxQueue({ agentId }: { agentId: string }) {
     return () => { active = false; clearTimeout(timer); void stop.then(fn => fn()).catch(() => {}); };
   }, [agentId]);
   if (!queue?.count) return null;
+  const resume = async () => {
+    if (!window.confirm(text(
+      `이전 버전에서 보류된 ${queue.held}건을 다시 전달할까요? 오래된 지시가 실행될 수 있습니다. 24시간이 지난 항목은 만료됩니다.`,
+      `Resume ${queue.held} held messages? Old instructions may run. Messages older than 24 hours expire.`
+    ))) return;
+    setBusy(true);
+    setError('');
+    try {
+      setQueue(await invoke<Queue>('session_queue_resume', { id: agentId, through: queue.through }));
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  };
   const clear = async () => {
     if (!window.confirm(text(
       `이 세션에서 대기 중인 ${queue.count}건의 메시지를 삭제할까요? 전송 중인 항목은 유지됩니다.`,
@@ -50,7 +62,10 @@ function InboxQueue({ agentId }: { agentId: string }) {
   };
   return <div className="session-inbox-queue" role="status">
     <strong>{text(`수신 대기 ${queue.count}건`, `Inbox queue · ${queue.count}`)}</strong>
-    <span>{queue.sender} · {reasons[queue.reason] || queue.reason}</span>
+    {queue.sender && <span>{queue.sender} · {reasons[queue.reason] || queue.reason}</span>}
+    {queue.held > 0 && <button className="btn-secondary" type="button" disabled={busy} onClick={() => void resume()}>
+      {text(`이전 보류 ${queue.held}건 전달 재개`, `Resume ${queue.held} held messages`)}
+    </button>}
     {error && <span role="alert">{error}</span>}
     <button className="btn-secondary" type="button" disabled={busy} onClick={() => void clear()}>{text('대기열 비우기', 'Clear queue')}</button>
   </div>;
