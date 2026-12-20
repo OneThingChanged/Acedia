@@ -1,6 +1,6 @@
 const BASE_PATH = new URL(self.registration.scope).pathname;
 const CACHE_PREFIX = `acedia-remote:${BASE_PATH}:`;
-const CACHE_NAME = CACHE_PREFIX + 'multiagent-remote-v140';
+const CACHE_NAME = CACHE_PREFIX + 'multiagent-remote-v141';
 const scopePath = path => BASE_PATH + path.replace(/^\//, '');
 const STATIC_ASSETS = [
   '/pwa/base-path.js',
@@ -16,6 +16,7 @@ const STATIC_ASSETS = [
   "/pwa/startup.js",
   "/pwa/terminal-touch.js",
   "/pwa/app.js",
+  "/pwa/dictation.js",
   "/pwa/task-flow.js",
   "/pwa/task-flow.css",
   "/pwa/hosting.js",

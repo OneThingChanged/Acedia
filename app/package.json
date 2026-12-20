@@ -4,7 +4,7 @@
   "author": "Acedia",
   "private": true,
   "version": "1.8.2",
-  "multiAgentReleaseVersion": "1.8.2.84",
+  "multiAgentReleaseVersion": "1.8.2.85",
   "multiAgentVariant": "standard",
   "type": "module",
   "engines": {
@@ -132,6 +132,7 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@huggingface/transformers": "3.8.1",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^5.2.0",
@@ -190,9 +191,9 @@
       ]
     },
     "nsis": {
-      "artifactName": "Acedia-Setup-1.8.2.84-${arch}.${ext}",
+      "artifactName": "Acedia-Setup-1.8.2.85-${arch}.${ext}",
       "shortcutName": "Acedia",
-      "uninstallDisplayName": "Acedia 1.8.2.84",
+      "uninstallDisplayName": "Acedia 1.8.2.85",
       "include": "electron/installer.nsh"
     },
     "publish": [

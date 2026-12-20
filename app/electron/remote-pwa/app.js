@@ -1,3 +1,4 @@
+import { createDictation } from './dictation.js';
 import { remotePath, remoteLocalPath, REMOTE_BASE_PATH } from './base-path.js';
 import { renderMarkdownBlocks } from './markdown-blocks.js';
 import { createWorkspaceReview, reviewEntries } from './workspace-shell.js';
@@ -392,6 +393,32 @@ const sessionQueues = new Map();
 const sessionLastSendAt = new Map();
 const sessionQueueErrors = new Map();
 let composerAgentId = null;
+const voiceButton = $('#voiceButton');
+const voiceStatus = $('#voiceStatus');
+const mic = createDictation(remotePath('/pwa/voice/dictation-worker.js'), (phase, message) => {
+  voiceStatus.hidden = !message;
+  voiceStatus.textContent = message;
+  voiceButton.setAttribute('aria-pressed', String(phase !== 'idle'));
+  voiceButton.title = phase === 'recording' ? '녹음 완료' : phase === 'idle' ? '한국어 음성 입력 · 첫 사용 시 약 80 MB 다운로드' : '받아쓰기 취소';
+  voiceButton.setAttribute('aria-label', voiceButton.title);
+  updateComposerSendState();
+}, text => {
+  const input = ui.messageInput;
+  const pos = input.selectionEnd;
+  const snippet = (pos && !/\s/.test(input.value[pos - 1]) ? ' ' : '') + text + (/^\S/.test(input.value.slice(pos)) ? ' ' : '');
+  if (input.value.length + snippet.length > input.maxLength) {
+    voiceStatus.hidden = false;
+    voiceStatus.textContent = '입력 길이 초과 · 복사해서 사용하세요 — ' + text;
+    return;
+  }
+  input.setRangeText(snippet, pos, pos, 'end');
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+});
+voiceButton.addEventListener('click', () => void mic.toggle());
+new ResizeObserver(() => {
+  if (mic.busy && !voiceButton.getClientRects().length) mic.cancel();
+}).observe(voiceButton);
+
 let nativePageActive = window.__MULTIAGENT_NATIVE_ACTIVE__ !== false;
 const remoteBrowser = {
   agentId: "",
@@ -3780,7 +3807,8 @@ function updateComposerSendState() {
     : waitingForAnswer ? t('답변 대기 중 · 새 메시지는 예약됩니다')
       : isChatOnly() ? t("메시지 입력") : t("메시지 입력 · Enter 전송 · Shift+Enter 줄바꿈");
   ui.sendButton.textContent = t(waitingForAnswer ? '예약' : '전송');
-  ui.sendButton.disabled = sendingAgents.has(agent?.id) || inactiveTerminal || attachmentBlocked || (!hasMessage && !hasReadyAttachment);
+  voiceButton.disabled = !mic.busy && (inactiveTerminal || !agent);
+  ui.sendButton.disabled = mic.busy || sendingAgents.has(agent?.id) || inactiveTerminal || attachmentBlocked || (!hasMessage && !hasReadyAttachment);
   ui.attachmentButton.disabled = inactiveTerminal || !agent || Boolean(agent.sshHostId) || attachments.length >= MAX_ATTACHMENTS;
   ui.attachmentButton.title = agent?.sshHostId
     ? t("SSH 세션은 파일 첨부를 지원하지 않습니다")
@@ -4158,6 +4186,7 @@ function queueForAgent(agentId, { create = true } = {}) {
 function syncComposerAgent(agent) {
   const nextId = text(agent?.id) || null;
   if (composerAgentId === nextId) return;
+  mic.cancel();
   if (composerAgentId) sessionDrafts.set(composerAgentId, ui.messageInput.value);
   composerAgentId = nextId;
   ui.messageInput.value = nextId ? (sessionDrafts.get(nextId) || "") : "";
@@ -4492,6 +4521,7 @@ document.getElementById('chatWorkingStop').addEventListener('click', () => { voi
 document.getElementById('chatWorkDetails').addEventListener('click', () => { const node = [...ui.chatView.querySelectorAll('.chat-work')].at(-1); if (node) { node.open = true; node.scrollIntoView({ block: 'nearest' }); } });
 document.getElementById('chatFilesClose').addEventListener('click', () => document.getElementById('chatFilesDialog').close());
 async function sendSelectedMessage() {
+  if (mic.busy) return;
   const agent = selectedAgent();
   const message = ui.messageInput.value.trim();
   const attachments = currentAttachments();

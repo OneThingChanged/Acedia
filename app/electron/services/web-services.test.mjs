@@ -321,6 +321,14 @@ describe("Electron dashboard server", () => {
 
     expect(page.status).toBe(200);
     expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
+    expect(page.headers.get("permissions-policy")).toContain("microphone=(self)");
+    expect(pageBody).toContain('id="voiceButton"');
+    const voiceWorker = await fetch(status.url + "/pwa/voice/dictation-worker.js");
+    expect(voiceWorker.headers.get("content-security-policy")).toContain("wasm-unsafe-eval");
+    expect(await voiceWorker.text()).toContain("whisper-base");
+    const engine = await fetch(status.url + "/pwa/voice/transformers.min.js");
+    expect(engine.status).toBe(200);
+    expect((await engine.text()).length).toBeGreaterThan(100000);
     expect(pageBody).toContain("Acedia Remote");
     expect(pageBody).toContain("/manifest.webmanifest");
     expect(pageBody).toContain("Remote Monitor");
@@ -500,7 +508,7 @@ describe("Electron dashboard server", () => {
     expect(manifestBody.display).toBe("standalone");
     expect(worker.headers.get("service-worker-allowed")).toBe("/");
     expect(workerBody).toContain("notificationclick");
-    expect(workerBody).toContain('multiagent-remote-v140');
+    expect(workerBody).toContain('multiagent-remote-v141');
     expect(pageBody).toContain('id="childSessionVisibility"');
     for (const status of ['idle', 'stopped', 'sleeping']) expect(pageBody).toContain(`data-child-visibility="${status}"`);
     for (const asset of ['session-notes.js', 'session-notes.css', 'session-notes-client.js']) expect(workerBody).toContain(`/pwa/${asset}`);

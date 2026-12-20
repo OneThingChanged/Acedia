@@ -18,9 +18,28 @@ const { resolveReleaseVersions } = require("./scripts/release-version.cjs") as {
 };
 const { releaseVersion } = resolveReleaseVersions(packageMetadata);
 
-// https://vite.dev/config/
+const voiceAssets = new Map(["dictation-worker.js", "transformers.min.js",
+  "ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"].map(file =>
+  [file, appDir + (file === "dictation-worker.js" ? "electron/remote-pwa/" : "node_modules/@huggingface/transformers/dist/") + file]));
+
 export default defineConfig(async () => ({
-  plugins: [react()],
+  plugins: [react(), {
+    name: "local-dictation",
+    generateBundle() {
+      for (const [file, source] of voiceAssets) {
+        this.emitFile({ type: "asset", fileName: "voice/" + file, source: readFileSync(source) });
+      }
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const file = req.url?.split("?")[0] ?? "";
+        const source = file.startsWith("/voice/") && voiceAssets.get(file.slice(7));
+        if (!source) return next();
+        res.setHeader("Content-Type", file.endsWith(".wasm") ? "application/wasm" : "text/javascript");
+        res.end(readFileSync(source));
+      });
+    },
+  }],
   define: {
     __MULTIAGENT_APP_VERSION__: JSON.stringify(releaseVersion),
   },

@@ -152,3 +152,7 @@
 .chat-submission-error { flex: 0 0 auto; padding: 12px; border: 1px solid var(--app-border); border-radius: 8px; color: var(--app-text); font-size: 12px; }
 .chat-submission-error pre { max-height: 80px; overflow: auto; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; }
 .chat-submission-error button { margin: 4px 8px 0 0; padding: 5px 9px; color: inherit; background: var(--app-panel-soft); border: 1px solid var(--app-border); border-radius: 5px; cursor: pointer; }
+
+.chat-view-modern .voice-mic[aria-pressed=true] { color: #ff7979; background: #f4535320; }
+.voice-status { font-size: 13px; color: var(--app-heading); padding: 5px 10px; }
+.voice-status button { color: inherit; cursor: pointer; border: 0; background: transparent; text-decoration: underline; margin-left: 8px; }

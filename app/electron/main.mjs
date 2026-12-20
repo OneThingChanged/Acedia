@@ -2257,8 +2257,10 @@ function installNavigationPolicy(win) {
   };
   win.webContents.on("will-navigate", guardNavigation);
   win.webContents.on("will-redirect", guardNavigation);
-  win.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false);
+  win.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    callback(permission === "media" && details.isMainFrame && details.mediaTypes?.length === 1 &&
+      details.mediaTypes[0] === "audio" && !!contents && runtimeByWebContents.has(contents.id) &&
+      isTrustedRendererUrl(contents.getURL()) && isTrustedRendererUrl(details.requestingUrl));
   });
 }
 

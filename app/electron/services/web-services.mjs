@@ -142,6 +142,11 @@ const REMOTE_ATTACHMENT_TYPES = new Map([
     || (buffer.length >= 22 && buffer.readUInt32LE(0) === 0x06054b50) }],
 ]);
 const REMOTE_PWA_ASSETS = new Map([
+  ["/pwa/dictation.js", { file: "dictation.js", type: "text/javascript", cache: "no-cache" }],
+  ["/pwa/voice/dictation-worker.js", { file: "dictation-worker.js", type: "text/javascript", cache: "no-cache", voiceWorker: true }],
+  ...["transformers.min.js", "ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"].map(file => [
+    "/pwa/voice/" + file, { file, voice: true, type: file.endsWith(".wasm") ? "application/wasm" : "text/javascript", cache: "private, max-age=86400" }
+  ]),
   ["/pwa/workspace-shell.css", { file: "workspace-shell.css", type: "text/css; charset=utf-8", cache: "no-cache" }],
   ["/pwa/workspace-shell.js", { file: "workspace-shell.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/markdown-blocks.js", { file: "markdown-blocks.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
@@ -233,6 +238,16 @@ function remoteUsageHistorySelection(url) {
 function sendRemoteAsset(response, pathname, basePath = '/') {
   const asset = REMOTE_PWA_ASSETS.get(pathname);
   if (!asset) return false;
+  if (asset.voice) {
+    const bundled = path.join(REMOTE_PWA_DIR, "../../dist/voice", asset.file);
+    const source = fs.existsSync(bundled) ? bundled : path.join(REMOTE_PWA_DIR, "../../node_modules/@huggingface/transformers/dist", asset.file);
+    response.writeHead(200, { "content-type": asset.type, "cache-control": asset.cache, "content-length": fs.statSync(source).size });
+    const stream = fs.createReadStream(source);
+    stream.on("error", () => response.destroy());
+    response.on("close", () => stream.destroy());
+    stream.pipe(response);
+    return true;
+  }
   let body = fs.readFileSync(path.join(REMOTE_PWA_DIR, asset.file));
   if (basePath !== '/' && asset.type.startsWith('text/html')) {
     body = Buffer.from(body.toString('utf8').replace(/\b(src|href|action|poster)=(['"])\/(?!\/)/gi, (_, name, quote) => `${name}=${quote}${basePath}`));
@@ -247,9 +262,11 @@ function sendRemoteAsset(response, pathname, basePath = '/') {
     "content-type": asset.type,
     "content-length": body.length,
     "cache-control": asset.cache,
-    "content-security-policy": REMOTE_CSP,
+    "content-security-policy": asset.voiceWorker
+      ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co"
+      : REMOTE_CSP,
     "cross-origin-opener-policy": "same-origin",
-    "permissions-policy": "camera=(), microphone=(), geolocation=()",
+    "permissions-policy": "camera=(), microphone=(self), geolocation=()",
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",

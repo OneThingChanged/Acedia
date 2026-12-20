@@ -1,3 +1,4 @@
+import { createDictation } from "../../electron/remote-pwa/dictation.js";
 import { pastedGifFiles, readGifFile } from "../lib/clipboardGif";
 import { hasSubmissionReceipt, sameSubmission, type ChatFailure } from "../lib/chatSubmission";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, useImperativeHandle, type Ref, type KeyboardEvent, type ReactNode } from "react";
@@ -1430,7 +1431,12 @@ function ChatComposer({
   };
   const updateAttachments = (fn: (attachments: Attachment[]) => Attachment[]) => setComposerAttachments(storageKey, fn);
 
+  const [voice, setVoice] = useState({ phase: "idle", message: "" });
+  const mic = useRef<ReturnType<typeof createDictation> | null>(null);
+  const voiceActive = voice.phase !== "idle";
+  const micLabel = voice.phase === "recording" ? "녹음 완료" : voiceActive ? "받아쓰기 취소" : "한국어 음성 입력 · 첫 사용 시 모델 약 80 MB 다운로드";
   const send = () => {
+    if (mic.current?.busy) return;
     if (authenticationRequired || attachmentPending || isChatSessionModelChanging(agentId)) return;
     const texts = attachments.filter((a) => a.kind === "text").map((a) => a.text);
     const images = attachments.flatMap(a => a.kind === "image"
@@ -1607,7 +1613,7 @@ function ChatComposer({
     send();
   };
 
-  const canSend = !authenticationRequired && !modelChanging && !attachmentPending && Boolean(text.trim() || attachments.length);
+  const canSend = !voiceActive && !authenticationRequired && !modelChanging && !attachmentPending && Boolean(text.trim() || attachments.length);
   const supportsSteering = tool === "codex" || tool === "claude";
   const canChooseSendMode = supportsSteering && !forceQueue && !modelChanging;
   const effectiveSendMode = canChooseSendMode ? sendMode : "queue";
@@ -1622,11 +1628,26 @@ function ChatComposer({
     sendModeStore.set(storageKey, next);
     setSendMode(next);
   };
+  useLayoutEffect(() => {
+    const control = createDictation(new URL("./voice/dictation-worker.js", document.baseURI).href,
+      (phase, message) => setVoice({ phase, message }), insertAtCursor);
+    mic.current = control;
+    setVoice({ phase: "idle", message: "" });
+    const input = taRef.current;
+    const observer = new ResizeObserver(() => {
+      if (control.busy && !input?.getClientRects().length) control.cancel();
+    });
+    if (input) observer.observe(input);
+    return () => { observer.disconnect(); control.cancel(); mic.current = null; };
+  }, [storageKey, authenticationRequired]);
   const contextName = projectName || folder?.split(/[\\/]/).filter(Boolean).pop();
 
   return (
     <div className="chat-composer-area">
       {contextName && <div className="chat-composer-context"><span title={folder}><ChatIcon name="folder" />{contextName}</span>{connectionLabel && <><span aria-hidden="true">·</span><span><ChatIcon name="computer" />{connectionLabel}</span></>}</div>}
+      {voice.message && <div className="voice-status" role="status">{voice.message}
+        {voiceActive && <button type="button" onClick={() => mic.current?.cancel()}>취소</button>}
+      </div>}
       <div className="chat-composer">
       {context && <div className="chat-composer-reference">
         <ChatIcon name={context.mode === "quote" ? "quote" : "edit"} />
@@ -1744,6 +1765,10 @@ function ChatComposer({
           aria-label={localize(`전송 방식: ${modeLabel}`, `Delivery: ${modeLabel}`)}>
           <ChatIcon name={effectiveSendMode === "queue" ? "queue" : "send"} /><span aria-live="polite">{modeLabel}</span><kbd>Tab</kbd>
         </button>}
+        <button type="button" className="chat-composer-attach voice-mic" title={micLabel} aria-label={micLabel}
+          aria-pressed={voiceActive} disabled={authenticationRequired} onMouseDown={e => e.preventDefault()} onClick={() => void mic.current?.toggle()}>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg>
+        </button>
         {onInterrupt && <button type="button" className="chat-composer-stop" onClick={onInterrupt} title={localize("진행 중단 (Esc)", "Stop progress (Esc)")} aria-label={localize("진행 중단", "Stop progress")}><ChatIcon name="stop" /></button>}
         <button
           type="button"

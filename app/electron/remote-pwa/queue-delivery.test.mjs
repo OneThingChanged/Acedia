@@ -165,6 +165,7 @@ describe('Remote Claude delivery mode', () => {
     buttons.set('composerDeliveryButton', { ...button, addEventListener: (name, handler) => clickHandlers.set(name, handler) });
     const context = {
       document: { getElementById: id => buttons.get(id) ?? { dataset: {}, querySelector: () => ({}), addEventListener: vi.fn() } },
+      mic: { busy: false },
       ui: { messageInput: { value: '진행 중 추가 요청', addEventListener: (name, handler) => inputHandlers.set(name, handler) }, sendButton: {} },
       selectedAgent: () => agent, statusOf: a => a?.status, sessionViewMode: 'chat', isChatOnly: () => false, t: value => value,
       lastChatData: {}, deliveryModes: new Map(), agentBusy: a => a.status === 'working', agentInitializing: vi.fn(() => false),
@@ -181,6 +182,14 @@ describe('Remote Claude delivery mode', () => {
       + sourceBetween('ui.messageInput.addEventListener("keydown"', 'ui.copyOutputButton.addEventListener('), context);
     return { agent, context, queue, delivery: buttons.get('composerDeliveryButton'), click: clickHandlers.get('click'), keydown: inputHandlers.get('keydown') };
   }
+
+  it('keeps the draft out of the queue during dictation', async () => {
+    const f = composer();
+    f.context.mic.busy = true;
+    await f.context.sendSelectedMessage();
+    expect(f.context.sendInput).not.toHaveBeenCalled();
+    expect(f.queue).toHaveLength(1);
+  });
 
   it('exposes the mode button and Tab, sends an explicit follow-up ahead of completion reservations', async () => {
     const f = composer();

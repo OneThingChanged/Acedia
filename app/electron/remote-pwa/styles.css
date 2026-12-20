@@ -2260,3 +2260,7 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
 }
 @keyframes remote-background-orbit { to { --remote-background-angle: 360deg; } }
 @media (prefers-reduced-motion:reduce) { .session-row[data-status=background]::after { animation: none; background: #cdb2f5; } }
+
+#voiceButton[aria-pressed=true] { color: #ff7979; background: #f4535320; }
+#voiceStatus { font-size: 13px; padding: 4px; user-select: text; }
+@media (max-width: 520px) { .composer-toolbar { flex-wrap: wrap; } }
