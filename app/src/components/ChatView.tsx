@@ -1007,7 +1007,7 @@ export function ChatView({
   // The host serializes paste + Enter after the TUI has settled. An optimistic
   // echo is not a persisted user message until that submission succeeds.
   const dispatch = useCallback(
-    async (value: string, continuing = false, replaceDraft = false, editable = value) => {
+    async (value: string, continuing: boolean, editable = value) => {
       if (submissionInFlight.current?.key === storeKey) return;
       const submission = { key: storeKey, sessionId, text: value };
       const failure: ChatFailure = { text: value, editable, notSent: false,
@@ -1020,7 +1020,7 @@ export function ChatView({
       setStoppedKey(null);
       if (value.trim() !== "/clear") setPending((p) => [...p, value]);
       try {
-        const sent = await invoke("submit_chat_message", { id: agentId, sessionId, message: value, steering: continuing, ...(replaceDraft ? { replaceDraft: true } : {}) });
+        const sent = await invoke("submit_chat_message", { id: agentId, sessionId, message: value, steering: continuing, ...(!continuing ? { replaceDraft: true } : {}) });
         if (!sent) {
           failure.notSent = sent === false;
           throw new Error("The session did not accept this message.");
@@ -1084,7 +1084,7 @@ export function ChatView({
     const liveStartup = canReadStartupPrompt && parseTerminalStartupPrompt(readTerminalScreen!(), "codex");
     const ready = alive && !initializing && !prompt && !liveStartup && !failedSubmission;
     const delivery: SendMode = ready && supportsSteering && mode === "now" ? "now" : "queue";
-    if (ready && cooled && submissionInFlight.current?.key !== storeKey && ((delivery === "now" && !queue.some(item => item.mode === "now")) || (!busy && queue.length === 0))) void dispatch(value, busy, !busy, editable);
+    if (ready && cooled && submissionInFlight.current?.key !== storeKey && ((delivery === "now" && !queue.some(item => item.mode === "now")) || (!busy && queue.length === 0))) void dispatch(value, busy, editable);
     else mutateQueue(q => {
       const item = { text: value, mode: delivery, editable };
       // A short input cooldown must not change a requested steer into a
@@ -1105,7 +1105,7 @@ export function ChatView({
       if (submissionInFlight.current?.key === storeKey) return;
       if (canReadStartupPrompt && parseTerminalStartupPrompt(readTerminalScreen!(), "codex")) return;
       if (queueStore.get(storeKey)?.[0] !== queue[0]) return;
-      dispatch(queue[0].text, busy, false, queue[0].editable);
+      dispatch(queue[0].text, busy, queue[0].editable);
       mutateQueue((q) => q.slice(1));
     }, wait);
     return () => window.clearTimeout(timer);

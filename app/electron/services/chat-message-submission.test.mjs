@@ -202,6 +202,33 @@ describe('host chat submission coordination', () => {
     }
   });
 
+  it.each(['2;3', '3;7'])('prioritizes desktop chat over a multiline Codex draft with cursor at %s', async position => {
+    const f = fixture();
+    const filter = new TrackedTerminalFilter(12, 90);
+    f.entry.filter = filter;
+    const submit = createChatMessageSubmitter({
+      ...f.dependencies, composerReady: deliveryComposerReady,
+      currentQuestion: async () => ({ sessionId: request.sessionId, lifecycle: 'idle',
+        turn: { id: f.process.write.mock.calls.length === 3 ? 'new' : 'old', at: Date.now() } }),
+    });
+    const paint = async (text, cursor) => {
+      const done = new Promise(resolve => filter.shadow.write(
+        '\x1b[2J\x1b[H────────────\r\n› ' + text + '\r\n────────────\x1b[' + cursor + 'H', resolve));
+      await vi.advanceTimersByTimeAsync(20);
+      await done;
+    };
+    try {
+      await paint('기존 입력\r\n  초안', position);
+      const sent = submit.desktop({ ...request, replaceDraft: true });
+      await vi.advanceTimersByTimeAsync(150);
+      expect(f.process.write.mock.calls).toEqual([['\x03']]);
+      await paint('', '2;3');
+      await vi.advanceTimersByTimeAsync(PTY_SUBMIT_DELAY_MS + 150);
+      expect(await sent).toBe(true);
+      expect(f.process.write.mock.calls).toEqual([['\x03'], [request.message], ['\r']]);
+    } finally { filter.dispose(); }
+  });
+
   it.each(['working', 'steering', 'question', 'input-changed'])('preserves a verified draft on %s', async mode => {
     const f = fixture();
     const filter = new TrackedTerminalFilter(12, 90);

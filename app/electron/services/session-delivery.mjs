@@ -62,9 +62,24 @@ function deliveryComposerState(entry, { allowWorking = false, detectDraft = fals
     const footer = Array.from({ length: Math.min(4, rows - end - 2) }, (_, i) => lineText(end + 2 + i)).join('\n');
     if (!/shift\+tab to cycle|^\s*\? for shortcuts/m.test(footer)) return false;
   }
-  if (!claude && detectDraft && buffer) {
+  if (!claude && buffer) {
     const line = i => buffer.getLine(buffer.baseY + i);
-    while (row > 0 && line(row)?.isWrapped) row--;
+    if (detectDraft) while (row > 0 && line(row)?.isWrapped) row--;
+    // Codex also repaints multiline input with explicit cursor moves, so
+    // continuation rows need not be marked wrapped. Stay inside the frame
+    // containing the cursor, never search the transcript for an old prompt.
+    const textAt = i => line(i)?.translateToString(true) || '';
+    const border = i => /^─{3,}\s*$/.test(textAt(i));
+    let first = row, last = end;
+    if (detectDraft) while (first > 0 && !border(first - 1)) first--;
+    if (first > 0 && border(first - 1) && /^\s*›\s/.test(textAt(first))) {
+      while (last + 1 < entry.filter.shadow.rows && !border(last + 1)) last++;
+      if (last + 1 < entry.filter.shadow.rows) {
+        if (!detectDraft && first !== last) return false;
+        row = first;
+        end = last;
+      }
+    }
   }
   const line = buffer?.getLine(buffer.baseY + row);
   const text = line?.translateToString(true) || '';
@@ -76,7 +91,7 @@ function deliveryComposerState(entry, { allowWorking = false, detectDraft = fals
   for (let y = row; y <= end; y++) {
     const inputLine = buffer.getLine(buffer.baseY + y);
     const start = y === row ? prefix[0].length : 0;
-    for (let i = start; i < inputLine.translateToString(true).length; i++) {
+    for (let i = start; i < inputLine.length; i++) {
       const cell = inputLine.getCell(i);
       if (cell?.getChars().trim() && !cell.isDim() && (!cell.isFgPalette() || cell.getFgColor() !== 8)
         && !(claude && cell.isFgRGB?.() && cell.getFgColor() === 0x999999)) return 'draft';

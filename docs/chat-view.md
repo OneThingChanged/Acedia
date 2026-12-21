@@ -179,8 +179,12 @@ tracked in [1.8.1.83](release-1-8-1-83.md).[^qwen-chat]
 
 Chat's host submission coordinator is shared by desktop, Remote and Dashboard.
 For a local Codex message, it checks that the actual terminal composer is empty
-and ready before typing. An existing draft or interrupted paste is preserved
-when a retry is rejected; a second copy is not appended. Explicit steering
+and ready before typing. Desktop Chat gives immediate and queued messages the
+same priority. On an idle local Codex or Claude session it clears a recognized
+terminal draft once and waits for the empty prompt before pasting. This discards
+unsent terminal text, including text present when the queue drains. A changed
+session, concurrent typing or pending approval blocks replacement. Unconfirmed
+submissions pause the queue for review without replaying the message. Explicit steering
 may proceed during work but still requires an empty native composer. Ordinary
 single-line input sends one Enter after the 500ms paste-burst window even if
 the terminal's footer continues repainting. Multiline render/settling and
