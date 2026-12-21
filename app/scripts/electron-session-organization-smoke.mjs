@@ -21,7 +21,7 @@ async function exercise() {
   check(find('.browser-hub-sidebar-slot').nextElementSibling.classList.contains('organization-sidebar-slot'), 'Organization follows Browser hub');
   const before = launches().length;
   await click('.organization-sidebar-slot button');
-  check(find('.wb-view-tabs').textContent.includes('Work board'), 'Project board is the shared entry point');
+  check(find('.wb-view-tabs').textContent.includes('Board'), 'Project board is the shared entry point');
   button('Hierarchy').click(); await wait();
   check(!document.querySelector('.files-shell'), 'Inspector replaces files in organization view');
   const initialScope=find('[aria-label="Organization project"]');initialScope.value='project';initialScope.dispatchEvent(new Event('change',{bubbles:true}));await wait();
@@ -262,7 +262,7 @@ if (process.versions.electron) {
         const wait=()=>new Promise(resolve=>setTimeout(resolve,200));
         for(let i=0;i<40&&!document.querySelector('.organization-sidebar-slot');i++)await wait();
         document.querySelector('.organization-sidebar-slot button').click();await wait();
-        [...document.querySelectorAll('.wb-view-tabs button')].find(b=>b.textContent==='Hierarchy').click();await wait();
+        [...document.querySelectorAll('.wb-header-tools button')].find(b=>b.textContent==='Hierarchy').click();await wait();
         const scope=document.querySelector('[aria-label="Organization project"]');scope.value='project';scope.dispatchEvent(new Event('change',{bubbles:true}));await wait();
         [...document.querySelectorAll('.org-view-switch button')].find(b=>b.textContent.includes('All sessions')).click();await wait();
         const child=[...document.querySelectorAll('.org-node')].find(node=>node.querySelector('strong')?.textContent==='New child');

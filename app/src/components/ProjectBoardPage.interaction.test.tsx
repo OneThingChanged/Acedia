@@ -119,7 +119,7 @@ it('edits the selected hierarchy in the work board and switches display modes wi
   tree = view();
   expect(renderRelations).toHaveBeenCalledOnce();
   expect(elements(tree).find(e => e.props.className === 'wb-body')!.props.hidden).toBe(true);
-  click(tree, '업무 보드');
+  click(tree, '보드');
   expect(project(view(), 'p2').props.style).toEqual(project(start, 'p2').props.style);
   expect(hooks.invoke).not.toHaveBeenCalled();
 });
@@ -127,7 +127,7 @@ it('edits the selected hierarchy in the work board and switches display modes wi
 it('keeps the title and all view buttons in a shared navigation row as mode controls change', () => {
   const data = fixture();
   const view = () => render(data, { renderRelations: () => <div>관계 캔버스</div> });
-  const modes = ['업무 보드', '계층', '세션', '업무 전달'];
+  const modes = ['보드', '세션', '메시지'];
   const navRow = (tree: ReactNode) => elements(tree).find(e => e.props.className === 'wb-header-nav')!;
 
   for (const mode of modes) {
@@ -135,12 +135,12 @@ it('keeps the title and all view buttons in a shared navigation row as mode cont
     const tree = view();
     const navigation = elements(navRow(tree));
     expect(navigation.find(e => e.type === 'h1')?.props.children).toBe('프로젝트 보드');
-    expect(navigation.filter(e => e.type === 'button').map(content)).toEqual(['업무 보드', '세션', '업무 전달', '계층']);
+    expect(navigation.filter(e => e.type === 'button').map(content)).toEqual(modes);
     expect(navigation.filter(e => e.props['aria-pressed'] === true).map(content)).toEqual([mode]);
     expect(navigation.some(e => e.type === 'input' || e.type === 'select' || e.props.role === 'switch')).toBe(false);
     const tools = elements(tree).find(e => e.props.className === 'wb-header-tools');
-    expect(!!tools).toBe(mode !== '계층');
-    expect(elements(tools).some(e => e.props['aria-label'] === '연결선 모양')).toBe(mode === '업무 보드');
+    expect(elements(tools).some(e => e.type === 'button' && content(e) === '계층')).toBe(mode === '보드');
+    expect(elements(tools).some(e => e.props['aria-label'] === '연결선 모양')).toBe(mode === '보드');
   }
 });
 
@@ -170,7 +170,7 @@ it('defaults to the session table and pins the selected request across polling a
   tree = render(data);
   expect(elements(tree).find(e => e.type === BoardRequestDetail)!.props.transfer.id).toBe('first');
   const tabs = elements(tree).find(e => e.props.className === 'wb-view-tabs')!;
-  elements(tabs).find(e => e.type === 'button' && content(e) === '업무 전달')!.props.onClick();
+  elements(tabs).find(e => e.type === 'button' && content(e) === '메시지')!.props.onClick();
   tree = render(data); table = elements(tree).find(e => e.type === SessionTableView)!;
   expect(table.props.mode).toBe('transfers'); expect(table.props.selectedTransferId).toBe('first');
   expect(hooks.invoke).not.toHaveBeenCalled();

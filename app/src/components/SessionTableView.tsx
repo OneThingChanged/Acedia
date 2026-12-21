@@ -1,22 +1,24 @@
 import { Fragment, type ReactNode } from 'react';
 import { useAppLanguage } from '../lib/appLanguage';
 import { boardTransferLabel, type BoardSession, type BoardSnapshot, type BoardTransfer } from '../lib/workBoard';
-import { sessionTableMatches, sessionTableRows, transferTime, transferTitle } from '../lib/sessionTable';
+import { matchesMessage, type MessageFilter, sessionTableMatches, sessionTableRows, transferTime, transferTitle } from '../lib/sessionTable';
 import { sidebarModelName } from '../lib/sidebarModelName';
 import { ProviderLogo } from './ProviderLogo';
 import './SessionTableView.css';
 
 type Props = {
   data: BoardSnapshot; mode: 'sessions' | 'transfers'; projectId: string; query: string; visible: Set<string>;
+  messageFilter?: MessageFilter;
   filterSession: (session: BoardSession) => boolean; selectedId?: string; selectedTransferId?: string | null;
   state: (session: BoardSession) => ReactNode;
   onChoose: (id: string, trigger: HTMLElement, transferId?: string) => void; onOpen: (id: string) => void;
 };
-export function SessionTableView({ data, mode, projectId, query, visible, filterSession, selectedId, selectedTransferId, state, onChoose, onOpen }: Props) {
+export function SessionTableView({ data, mode, projectId, query, visible, messageFilter = "all", filterSession, selectedId, selectedTransferId, state, onChoose, onOpen }: Props) {
   const { text } = useAppLanguage();
   const byId = new Map(data.sessions.map(s => [s.id, s]));
   const rows = sessionTableRows(data, visible, s => filterSession(s) && sessionTableMatches(data, s, query), projectId);
   const transfers = mode === "sessions" ? [] : [...(data.transfers || [])].filter(t => {
+    if (!matchesMessage(t, messageFilter)) return false;
     const s = byId.get(t.to); if (!s || !visible.has(s.id) || projectId && s.projectId !== projectId || !filterSession(s)) return false;
     const q = query.trim().toLowerCase().split('\\').join('/');
     return !q || [t.summary, byId.get(t.from)?.name, s.name, s.folder, data.projects.find(p => p.id === s.projectId)?.name].join(' ').toLowerCase().split('\\').join('/').includes(q);

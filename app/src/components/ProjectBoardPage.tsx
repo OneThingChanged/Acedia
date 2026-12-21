@@ -1,3 +1,5 @@
+import { messageFilters, type MessageFilter } from '../lib/sessionTable';
+import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { invoke } from '../platform/runtime';
 import { useAppLanguage } from '../lib/appLanguage';
@@ -133,6 +135,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
   const [sessionDragging, setSessionDragging] = useState<string | null>(null), [sessionDrop, setSessionDrop] = useState<{ id: string; after: boolean } | null>(null);
   const [placementStatus, setPlacementStatus] = useState<'saved' | 'saving' | 'failed'>('saved'), [placementError, setPlacementError] = useState('');
   const [pendingFocus, setPendingFocus] = useState<string | null>(null), [selectedReference, setSelectedReference] = useState<string | null>(null);
+  const [messageFilter, setMessageFilter] = useState<MessageFilter>('all');
   const viewport = useRef<HTMLDivElement>(null), inspector = useRef<HTMLElement>(null), returnFocus = useRef<HTMLElement | SVGElement | null>(null);
   const inboxScroll = useRef(0), revision = useRef<string | undefined>(undefined), initialized = useRef(false);
   const returnItemId = useRef('');
@@ -150,6 +153,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
     return () => media.removeEventListener('change', update);
   }, []);
   useEffect(() => {
+    if (showRelations) return;
     let stopped = false, loading = false;
     const refresh = async () => {
       if (loading || stopped || document.hidden) return;
@@ -177,12 +181,10 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
       } catch (reason) { if (!stopped) { setConnected(false); setError(String(reason)); } }
       finally { loading = false; }
     };
-    refreshRef.current = refresh; void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 2000);
-    const visibility = () => { if (!document.hidden) void refresh(); };
-    document.addEventListener('visibilitychange', visibility);
-    return () => { stopped = true; clearInterval(timer); document.removeEventListener('visibilitychange', visibility); };
-  }, []);
+    refreshRef.current = refresh;
+    const stopPolling = pollWhileVisible(refresh);
+    return () => { stopped = true; stopPolling(); };
+  }, [showRelations]);
   useEffect(() => {
     if (!initialized.current) return;
     const preferences = { viewMode, edgeStyle, layoutVersion: resetView.current ? 2 : BOARD_LAYOUT_VERSION, ...view, collapsed: [...collapsed], projectId,
@@ -457,13 +459,14 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
       <div className="wb-header-nav">
         <div className="wb-brand"><BoardIcon name="board"/><h1>{text('프로젝트 보드', 'Project board')}</h1></div>
         <nav className="wb-view-tabs" aria-label={text('현황 표시 방식', 'Overview view')}>
-          {([['board', '업무 보드', 'Work board'], ['sessions', '세션', 'Sessions'], ['transfers', '업무 전달', 'Handoffs']] as const).map(([mode, ko, en]) => <button key={mode} aria-pressed={!showRelations && viewMode === mode} onClick={() => { requestedView.current = mode; setMenu(null); cancelProjectDrag(); setShowRelations(false); setViewMode(mode); }}>{text(ko, en)}</button>)}
-          {renderRelations ? <button aria-pressed={showRelations} onClick={() => { setMenu(null); cancelProjectDrag(); setEditingHierarchy(null); setShowRelations(true); }}>{text('계층', 'Hierarchy')}</button>
-            : <button onClick={() => manageProject({ action: 'hierarchy', ...(projectId ? { id: projectId } : {}) })}>{text('계층 편집', 'Edit hierarchy')}</button>}
+          {([['board', '보드', 'Board'], ['sessions', '세션', 'Sessions'], ['transfers', '메시지', 'Messages']] as const).map(([mode, ko, en]) => <button key={mode} aria-pressed={viewMode === mode} onClick={() => { requestedView.current = mode; setMenu(null); cancelProjectDrag(); setShowRelations(false); setViewMode(mode); }}>{text(ko, en)}</button>)}
         </nav>
+        {showRelations && <button onClick={() => setShowRelations(false)}>{text('보드로 돌아가기', 'Back to board')}</button>}
         {onOpenWindow && <button type="button" className="wb-open-window" onClick={onOpenWindow}>{text('새 창에서 열기', 'Open in new window')}</button>}
       </div>
       {!showRelations && <div className="wb-header-tools">
+          {viewMode === 'board' && (renderRelations ? <button aria-pressed={showRelations} onClick={() => { setMenu(null); cancelProjectDrag(); setEditingHierarchy(null); setShowRelations(true); }}>{text('계층', 'Hierarchy')}</button>
+            : <button onClick={() => manageProject({ action: 'hierarchy', ...(projectId ? { id: projectId } : {}) })}>{text('계층 편집', 'Edit hierarchy')}</button>)}
         <label className="wb-project-picker"><span className="wb-sr-only">{text('프로젝트 선택', 'Select project')}</span><select value={projectId} onChange={e => { setProject(e.target.value); setSelected(null); }}><option value="">{text('전체 프로젝트', 'All projects')}</option>{data?.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={text('세션·작업·경로 검색', 'Search sessions, work or paths')} aria-label={text('보드 검색', 'Search board')}/>
         {viewMode === 'board' && <label className="wb-line-style">{text('연결선', 'Connections')} <select aria-label={text('연결선 모양', 'Connection style')} value={edgeStyle} onChange={e => setEdgeStyle(e.target.value === 'curved' ? 'curved' : 'orthogonal')}><option value="curved">{text('곡선', 'Curved')}</option><option value="orthogonal">{text('직선', 'Straight')}</option></select></label>}
@@ -484,17 +487,21 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
     {!showRelations && revealedSession && <div className="wb-revealed">{sessionsById.get(revealedSession)?.name} · {text('보드에서 찾기로 임시 표시 중', 'Temporarily shown by Locate on board')}<button onClick={() => setRevealedSession(null)}>{text('다시 숨기기', 'Hide again')}</button></div>}
     <div className="wb-body" data-compact={viewMode === 'sessions' && !editingHierarchy || undefined} hidden={showRelations}><section className="wb-canvas-wrap">    <nav className="wb-summary" aria-label={text('업무 요약', 'Work summary')}>
       <span className={`wb-connection ${!connected ? 'warning' : ''}`}><i/>{!connected ? text('수신 실패 · 마지막 기록', 'Disconnected · last known data') : text('상태 수신', 'Receiving state')}</span>
+      {viewMode === 'transfers' ? (Object.keys(messageFilters) as MessageFilter[]).map(key =>
+        <button key={key} aria-pressed={messageFilter === key} onClick={() => setMessageFilter(key)}>{text(messageFilters[key][0], messageFilters[key][1])}</button>
+      ) : <>
       <button aria-pressed={!workingOnly && !backgroundOnly && kind === 'all'} onClick={() => { setWorkingOnly(false); setBackgroundOnly(false); setKind('all'); }}>{text('전체', 'All')} <b>{projectSessions.length}</b></button>
       <button aria-pressed={workingOnly} title={text('이 세션이 응답이나 명령을 직접 실행 중입니다.', 'This session is actively producing a response or running commands.')} onClick={() => { setWorkingOnly(v => !v); setBackgroundOnly(false); setKind('all'); }}><StateIcon state="working" active={connected && counts.working > 0}/>{text('작업 중', 'Working')} <b>{connected ? counts.working : '—'}</b></button>
       <button aria-pressed={backgroundOnly} title={text('세션에 연결된 백그라운드 작업의 완료를 기다립니다.', 'Waiting for background jobs linked to the session.')} onClick={() => { setBackgroundOnly(v => !v); setWorkingOnly(false); setKind('all'); }}><StateIcon state="background" active={connected && counts.background > 0}/>{text('백그라운드 대기', 'Background wait')} <b>{connected ? counts.background : '—'}</b></button>
       <button aria-pressed={kind === 'question'} onClick={() => { setKind(kind === 'question' ? 'all' : 'question'); setWorkingOnly(false); setBackgroundOnly(false); }}><StateIcon state="question"/>{text('질문', 'Questions')} <b>{counts.questions}</b></button>
       <button aria-pressed={kind === 'error'} onClick={() => { setKind(kind === 'error' ? 'all' : 'error'); setWorkingOnly(false); setBackgroundOnly(false); }}><StateIcon state="error"/>{text('오류', 'Errors')} <b>{counts.errors}</b></button>
       <button aria-pressed={kind === 'result'} onClick={() => { setKind(kind === 'result' ? 'all' : 'result'); setWorkingOnly(false); setBackgroundOnly(false); }}><StateIcon state="result"/>{text('미확인 결과', 'Unreviewed results')} <b>{counts.results}</b></button>
+      </>}
       <span className="wb-sampled" title={text('작업 진행 시각이 아닌 상태 수신 시각입니다.', 'State sampling time, not evidence of work progress.')}>{text('수신', 'Received')} {new Date(sampledAt).toLocaleTimeString()}</span>
       <details className="wb-state-help"><summary>{text('상태 안내', 'State guide')}</summary><p>{text('작업 중: 현재 대화가 직접 실행 중입니다. 하위 작업 대기: CLI가 내부 백그라운드 작업의 완료를 기다립니다. 미확인 결과: 새로 도착한 응답입니다. 대화나 결과를 열면 확인 처리하며, 새 응답과 질문은 따로 유지합니다.', 'Working: this conversation is executing. Background wait: its CLI is waiting for internal background work. Unread results: new responses; opening the result or conversation marks the captured results read, while new responses and questions remain.')}</p></details>
     </nav>
       {(viewMode === 'sessions' || viewMode === 'transfers') && data && <SessionTableView data={data} mode={viewMode} projectId={projectId} query={query} visible={visibleSessionIds}
-        filterSession={s => (!workingOnly || s.state === 'working') && (!backgroundOnly || s.state === 'background') && (kind === 'all' || !!itemsBySession.get(s.id)?.some(i => i.kind === kind))}
+        messageFilter={messageFilter} filterSession={s => viewMode === 'transfers' || (!workingOnly || s.state === 'working') && (!backgroundOnly || s.state === 'background') && (kind === 'all' || !!itemsBySession.get(s.id)?.some(i => i.kind === kind))}
         selectedId={selected?.sessionId} selectedTransferId={selectedTransferId}
         state={s => { const current = boardDisplayState(s, itemsBySession.get(s.id)?.filter(i => i.kind === 'result').length || 0); return <span className="st-state" role="img" title={text(...labels[current])} aria-label={text(...labels[current])} data-state={current}><StateIcon state={current} active={connected}/></span>; }}
         onChoose={(id, trigger, transferId) => { choose(id, undefined, trigger); if (transferId) setSelectedTransferId(transferId); }} onOpen={id => { void open(id); }}/>}
@@ -628,10 +635,12 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
         <div className="wb-detail-state" data-child-wait={selectedSession.state !== 'background' && !!selectedSession.delegatedWait?.count || undefined}><StateIcon state={boardDisplayState(selectedSession, itemsBySession.get(selectedSession.id)?.filter(i => i.kind === 'result').length || 0)}/><strong>{text(...labels[boardDisplayState(selectedSession, itemsBySession.get(selectedSession.id)?.filter(i => i.kind === 'result').length || 0)])}</strong><span>{selectedSession.runtime === 'sleeping' ? 'Sleeping' : selectedSession.runtime}</span></div>
         <p className="wb-copy">{step(selectedSession)}</p><button className="wb-locate" onClick={() => locate(selectedSession.id)}>{text('보드에서 찾기', 'Locate on board')}</button>
         {renderHierarchy && <button onClick={() => manageSession({ id: selectedSession.id, action: 'hierarchy' })}>{text('계층 편집', 'Edit hierarchy')}</button>}
+        {viewMode !== 'transfers' && <>
         <QueueSidebar key={selectedSession.id} session={selectedSession}/>
-        {!!transfersBySession.get(selectedSession.id)?.length && <section className="wb-transfers"><h3>{text('업무 전달', 'Handoffs')}</h3>{[...(transfersBySession.get(selectedSession.id) || [])].reverse().slice(0, 8).map(t => <p key={t.id} data-status={t.status}>
+        {!!transfersBySession.get(selectedSession.id)?.length && <section className="wb-transfers"><h3>{text('최근 메시지', 'Recent messages')}</h3>{[...(transfersBySession.get(selectedSession.id) || [])].reverse().slice(0, 8).map(t => <p key={t.id} data-status={t.status}>
           <button onClick={() => { choose(t.to); setSelectedTransferId(t.id); }}>{t.from === selectedSession.id ? '→' : '←'} {sessionsById.get(t.from === selectedSession.id ? t.to : t.from)?.name} · {text(...transferTitle(t, sessionsById.get(t.from)?.name || text('이전 세션', 'Former session')))}
             {t.summary?.trim() && <small>{t.savedAt ? new Date(t.savedAt).toLocaleString() : ''} · #{t.id.slice(0, 8)}</small>}</button><br/>{text(...boardTransferLabel(t))}{t.reason && <small> · {t.reason}</small>}</p>)}</section>}
+        </>}
         {selectedTransfer && <BoardRequestDetail transfer={selectedTransfer} sender={sessionsById.get(selectedTransfer.from)?.name || text('이전 세션', 'Former session')} receiver={selectedSession.name}/>}
         {selectedTransferId && !selectedTransfer && <p role="status">{text('선택한 전달 기록이 목록 범위를 벗어났습니다. 업무 전달 표에서 다시 선택하세요.', 'The selected handoff is no longer in this snapshot. Select a record from Handoffs.')}</p>}
         {selectedItem ? <article className="wb-result-detail"><span className="wb-detail-kind"><StateIcon state={selectedItem.kind}/>{text(...kinds[selectedItem.kind])}</span><h3>{selectedItem.kind === 'result' ? text('선택한 결과', 'Selected result') : actionLabel(selectedItem)}</h3><time>{new Date(selectedItem.createdAt).toLocaleString()}</time><p className="wb-copy">{selectedItem.summary || text('요약이 없습니다. 세션 대화에서 확인해 주세요.', 'Open the conversation for details.')}</p>

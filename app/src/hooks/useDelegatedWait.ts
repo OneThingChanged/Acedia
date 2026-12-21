@@ -1,3 +1,4 @@
+import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { useEffect, useState } from 'react';
 import type { Agent } from '../types';
 import type { BoardSession } from '../lib/workBoard';
@@ -44,11 +45,8 @@ export function useDelegatedWait(agents: Agent[], enabled = true) {
       } catch { if (!stopped) { revision = undefined; setWaits({}); } }
       finally { pending = false; }
     };
-    void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 2000);
-    const visible = () => { if (!document.hidden) void refresh(); };
-    document.addEventListener('visibilitychange', visible);
-    return () => { stopped = true; clearInterval(timer); document.removeEventListener('visibilitychange', visible); };
+    const stopPolling = pollWhileVisible(refresh);
+    return () => { stopped = true; stopPolling(); };
   }, [enabled, hasChildren]);
   return enabled && hasChildren ? visibleDelegatedWait(agents, waits) : {};
 }

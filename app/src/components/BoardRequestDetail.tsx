@@ -29,7 +29,7 @@ export function BoardRequestDetail({ transfer, sender, receiver }: { transfer: B
     <h4>{text('요청 요약', 'Request summary')}</h4><p className="wb-copy">{transfer.summary || text('이 과거 기록에는 요약이 저장되지 않았습니다.', 'No summary was saved for this historical record.')}</p>
     <small>{text('과거 기록일 수 있습니다. 현재 실행이나 전체 업무 완료를 뜻하지 않습니다.', 'This may be historical. It does not establish current execution or task completion.')}</small>
     <p>{text(...boardTransferLabel(transfer))}</p>{transfer.reason && <p className="wb-copy">{transfer.reason}</p>}
-    {transfer.isMessage && transfer.status === 'queued' && <button type="button" disabled={retryHere?.busy} onClick={() => void retryQueued()}>{text('대기 중인 전달 재확인', 'Retry queued handoff')}</button>}
+    {transfer.isMessage && transfer.status === 'queued' && transfer.reason !== 'legacy-backlog' && <button type="button" disabled={retryHere?.busy} onClick={() => void retryQueued()}>{text('대기 중인 전달 재확인', 'Retry queued handoff')}</button>}
     {retryHere?.status && <p role="status">{retryHere.status}</p>}
     {retryHere?.error && <p role="alert">{retryHere.error}</p>}
     <ol aria-label={text('업무 전달 확인 단계', 'Handoff evidence stages')}>{transferStages(transfer).map(stage => <li key={stage.label[1]} data-confirmed={!!stage.at}>

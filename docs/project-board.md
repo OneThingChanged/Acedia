@@ -51,24 +51,25 @@ and project hierarchy editing are in [Session organization](session-organization
 
 ## 프로젝트 보드 탭 안내 (1.8.2.96)
 
-- **업무 보드**에서 프로젝트별 작업 상태, 위임 관계, 질문과 미확인 결과를 한눈에 확인한다.
+- **보드**에서 프로젝트별 작업 상태, 위임 관계, 질문과 미확인 결과를 확인한다. 보드 도구의 **계층**에서 부모·자식 관계와 설정 상속을 관리한다. 별도 창의 계층 편집은 작업창으로 연결된다.
 - **세션**에서 세션을 선택하면 오른쪽에 수신 큐가 나타난다. 전달 대기와 보류를 구분하고 원문을 확인할 수 있다.
-- **업무 전달**에서 보낸 세션과 받은 세션, 요청 내용, 전달 단계와 시각을 기록별로 확인한다. 최근 전달 기록만 표시하므로 남은 큐 전체는 세션 탭에서 확인한다.
-- **계층**에서 프로젝트와 세션의 부모·자식 관계, 폴더와 설정 상속을 관리한다. 별도 창에서는 계층 편집 버튼이 작업창으로 연결된다.
+- **메시지**는 최근 전달 기록을 보여 준다. 전달 대기, 보류, 실패·확인 필요, 원문 읽음으로 필터링하고 기록을 선택해 발신자와 수신자, 전달 단계를 확인한다. 이전 버전에서 보류된 메시지에는 재시도 버튼이 표시되지 않는다. 남은 큐 전체는 세션 탭에서 확인한다.
+
+보드가 보이는 동안 2초마다 변경을 확인한다. 창이 숨겨지거나 계층 화면에 들어가면 보드 조회 타이머를 해제하고 돌아오면 즉시 조회한다. 사이드바의 하위 작업 대기 집계도 숨겨진 창에서는 멈춘다. 세션 메시지 전달은 화면과 독립적으로 계속된다.
 
 ## Session overview tables
 
-The desktop Project Board offers **Work board**, **Sessions**, **Handoffs**,
-and **Hierarchy** views. **Open in new window** in the workspace
+The desktop Project Board offers **Board**, **Sessions** and **Messages**.
+**Hierarchy** is a tool on Board. **Open in new window** in the workspace
 board header opens or focuses the dedicated board window. The system tray's
 **프로젝트 보드** menu opens the same window. Until a view has been saved, the board
-page inside the workspace opens on Work board and the separate board window
-opens on Sessions. **Handoffs** shows the retained incoming-request history, and
-**Work board** preserves the existing canvas, placement and navigation. The
+page inside the workspace opens on Board and the separate board window
+opens on Sessions. **Messages** shows the retained incoming-request history, and
+**Board** preserves the existing canvas, placement and navigation. The
 selected view is saved in the host's local board preferences; switching views
 does not change sessions or their parents.
 
-The compact session list groups registered Acedia sessions by project. Each row shows a status icon, name, model and effort when known. Select a row to inspect its incoming queue, handoffs and last activity. Opening queued text does not mark it read. Saved Pixel Office views reopen on Work board from 1.8.2.96. Project,
+The compact session list groups registered Acedia sessions by project. Each row shows a status icon, name, model and effort when known. Select a row to inspect its incoming queue, handoffs and last activity. Opening queued text does not mark it read. Saved Pixel Office views reopen on Board from 1.8.2.96. Project,
 state, request-sender, task and folder filters work together. Sleeping/stopped
 visibility keeps the required parents of matching children. A parent is an
 organizational relationship, not evidence of who sent a request. An incoming
@@ -78,7 +79,7 @@ table rows. The canvas layout and connection routing are computed only in Board
 view.
 
 Single-click a table row to select its details. Double-click a row or a session
-card on the Work board to open the existing conversation. A single click on a
+card on the Board to open the existing conversation. A single click on a
 parent session card folds or unfolds its children.
 Request selection stays pinned to its exact ID while new records arrive. The
 request detail shows separately observed save, notification-send,

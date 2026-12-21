@@ -40,3 +40,22 @@ export function transferStages(t: BoardTransfer): { label: [string, string]; at:
     { label: ['응답 시작', 'Response started'], at: t.startedAt },
   ];
 }
+
+export const messageFilters = {
+  all: ['최근 메시지', 'Recent messages'],
+  queued: ['전달 대기', 'Queued'],
+  held: ['보류', 'Held'],
+  attention: ['실패·확인 필요', 'Failed or uncertain'],
+  read: ['원문 읽음', 'Text read'],
+} as const;
+export type MessageFilter = keyof typeof messageFilters;
+
+export function matchesMessage(t: BoardTransfer, filter: MessageFilter) {
+  switch (filter) {
+    case 'all': return true;
+    case 'queued': return t.status === 'queued' && t.reason !== 'legacy-backlog';
+    case 'held': return t.status === 'queued' && t.reason === 'legacy-backlog';
+    case 'attention': return ['notification-error', 'failed', 'unconfirmed'].includes(t.status);
+    case 'read': return !!t.readAt;
+  }
+}
