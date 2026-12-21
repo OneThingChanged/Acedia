@@ -500,7 +500,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffi
       onOpenSession={id => { void open(id); }} onOpenNote={onOpenNote} onDock={onDockOffice} onBack={() => setViewMode('board')} backLabel={text('업무 보드', 'Work board')}/>
       : <p className="wb-empty" role="status">{text('사무실을 불러오는 중…', 'Loading office…')}</p>}</div>}
     {!showRelations && viewMode !== 'office' && revealedSession && <div className="wb-revealed">{sessionsById.get(revealedSession)?.name} · {text('보드에서 찾기로 임시 표시 중', 'Temporarily shown by Locate on board')}<button onClick={() => setRevealedSession(null)}>{text('다시 숨기기', 'Hide again')}</button></div>}
-    <div className="wb-body" hidden={showRelations || viewMode === 'office'}><section className="wb-canvas-wrap">    <nav className="wb-summary" aria-label={text('업무 요약', 'Work summary')}>
+    <div className="wb-body" data-compact={viewMode === 'sessions' && !editingHierarchy || undefined} hidden={showRelations || viewMode === 'office'}><section className="wb-canvas-wrap">    <nav className="wb-summary" aria-label={text('업무 요약', 'Work summary')}>
       <span className={`wb-connection ${!connected ? 'warning' : ''}`}><i/>{!connected ? text('수신 실패 · 마지막 기록', 'Disconnected · last known data') : text('상태 수신', 'Receiving state')}</span>
       <button aria-pressed={!workingOnly && !backgroundOnly && kind === 'all'} onClick={() => { setWorkingOnly(false); setBackgroundOnly(false); setKind('all'); }}>{text('전체', 'All')} <b>{projectSessions.length}</b></button>
       <button aria-pressed={workingOnly} title={text('이 세션이 응답이나 명령을 직접 실행 중입니다.', 'This session is actively producing a response or running commands.')} onClick={() => { setWorkingOnly(v => !v); setBackgroundOnly(false); setKind('all'); }}><StateIcon state="working" active={connected && counts.working > 0}/>{text('작업 중', 'Working')} <b>{connected ? counts.working : '—'}</b></button>
@@ -513,8 +513,8 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffi
     </nav>
       {(viewMode === 'sessions' || viewMode === 'transfers') && data && <SessionTableView data={data} mode={viewMode} projectId={projectId} query={query} visible={visibleSessionIds}
         filterSession={s => (!workingOnly || s.state === 'working') && (!backgroundOnly || s.state === 'background') && (kind === 'all' || !!itemsBySession.get(s.id)?.some(i => i.kind === kind))}
-        selectedId={selected?.sessionId} selectedTransferId={selectedTransferId} step={step}
-        state={s => { const current = boardDisplayState(s, itemsBySession.get(s.id)?.filter(i => i.kind === 'result').length || 0); return <span className="st-state" data-state={current}><StateIcon state={current} active={connected}/>{text(...labels[current])}</span>; }}
+        selectedId={selected?.sessionId} selectedTransferId={selectedTransferId}
+        state={s => { const current = boardDisplayState(s, itemsBySession.get(s.id)?.filter(i => i.kind === 'result').length || 0); return <span className="st-state" role="img" title={text(...labels[current])} aria-label={text(...labels[current])} data-state={current}><StateIcon state={current} active={connected}/></span>; }}
         onChoose={(id, trigger, transferId) => { choose(id, undefined, trigger); if (transferId) setSelectedTransferId(transferId); }} onOpen={id => { void open(id); }}/>}
       {(viewMode === 'sessions' || viewMode === 'transfers') && !data && <p className="wb-empty" role="status">{text('세션 현황을 불러오는 중…', 'Loading sessions…')}</p>}
       <div className="wb-canvas" hidden={viewMode !== 'board'} ref={viewport} tabIndex={0} aria-label={text('업무 노드 · 빈 공간 드래그로 이동', 'Work nodes · drag empty space to pan')}
@@ -637,7 +637,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffi
         {viewMode === 'board' && motionSwitch}</div>
       <div className="wb-device-strip"><span>{text('컴퓨터 사용', 'Computer activity')}</span>{!data?.devices.length ? <small>{text('현재 수신된 사용 신호 없음', 'No current activity signals')}</small> : data.devices.map((device, i) => <button key={`${device.sessionId}:${i}`} onClick={() => choose(device.sessionId)}>{device.kind === 'desktop' ? '🖱' : '🌐'} {sessionsById.get(device.sessionId)?.name} · {device.tool}{device.state === 'unconfirmed' ? ` · ${text('종료 신호 확인 필요', 'Awaiting end signal')}` : ''}</button>)}</div>
     </section>
-    {!editingHierarchy && <SidebarDivider/>}
+    {!editingHierarchy && <SidebarDivider key={viewMode} compact={viewMode === 'sessions'}/>}
     {editingHierarchy && renderHierarchy && !showRelations && viewMode !== 'office' ? <div className="wb-inspector wb-hierarchy-inspector" aria-label={text('계층 편집', 'Edit hierarchy')}>
       {renderHierarchy(editingHierarchy, () => setEditingHierarchy(null))}
     </div> : <aside className="wb-inspector" ref={inspector} aria-label={text('내 확인', 'Your attention')}>

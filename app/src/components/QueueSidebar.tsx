@@ -3,27 +3,29 @@ import { useAppLanguage } from '../lib/appLanguage';
 import type { BoardSession } from '../lib/workBoard';
 import { invoke } from '../platform/runtime';
 
-export function SidebarDivider() {
+export function SidebarDivider({ compact = false }: { compact?: boolean }) {
   const { text } = useAppLanguage();
-  const [width, setWidth] = useState(34);
+  const initial = compact ? 280 : 34;
+  const min = compact ? 180 : 24, max = compact ? 520 : 54;
+  const [width, setWidth] = useState(initial);
   const resize = (el: HTMLElement, next: number) => {
-    const value = Math.max(24, Math.min(54, Math.round(next)));
+    const value = Math.max(min, Math.min(max, Math.round(next)));
     setWidth(value);
-    el.parentElement?.style.setProperty('--queue-width', value + '%');
+    el.parentElement?.style.setProperty(compact ? '--sessions-width' : '--queue-width', value + (compact ? 'px' : '%'));
   };
   return <div role="separator" tabIndex={0} aria-orientation="vertical" className="wb-divider"
-    aria-label={text('메시지 영역 너비', 'Message sidebar width')} aria-valuenow={width} aria-valuemin={24} aria-valuemax={54}
+    aria-label={compact ? text('세션 목록 너비', 'Session list width') : text('메시지 영역 너비', 'Message sidebar width')} aria-valuenow={width} aria-valuemin={min} aria-valuemax={max}
     onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
     onPointerMove={e => {
       if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
       const rect = e.currentTarget.parentElement!.getBoundingClientRect();
-      resize(e.currentTarget, 100 * (rect.right - e.clientX) / rect.width);
+      resize(e.currentTarget, compact ? e.clientX - rect.left : 100 * (rect.right - e.clientX) / rect.width);
     }}
-    onDoubleClick={e => resize(e.currentTarget, 34)}
+    onDoubleClick={e => resize(e.currentTarget, initial)}
     onKeyDown={e => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault();
-      resize(e.currentTarget, width + (e.key === 'ArrowLeft' ? 2 : -2));
+      resize(e.currentTarget, width + (e.key === 'ArrowLeft' ? 1 : -1) * (compact ? -12 : 2));
     }}/>;
 }
 

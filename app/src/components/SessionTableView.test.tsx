@@ -7,7 +7,7 @@ vi.mock('../lib/appLanguage', () => ({ useAppLanguage: () => ({ text: (ko: strin
 function fixture() {
   const data = { projects: [{ id: 'p', name: 'Project', folder: 'D:/Project' }], sessions: [
     { id: 'parent', name: 'Organizational parent', projectId: 'p', parentId: null, state: 'idle' },
-    { id: 'worker', name: 'Worker', projectId: 'p', parentId: 'parent', state: 'working' },
+    { id: 'worker', name: 'Worker', projectId: 'p', parentId: 'parent', state: 'working', provider: 'codex', model: { model: 'gpt-6.3-astra', effort: 'xhigh' } },
     { id: 'sender', name: '<actual sender>', projectId: 'p', parentId: null, state: 'idle' },
   ], transfers: [{ id: 'old', from: 'sender', to: 'worker', savedAt: 100, summary: 'Earlier request', status: 'inbox' },
     { id: 'new', from: 'sender', to: 'worker', savedAt: 200, summary: '<script>unsafe</script>', status: 'started', isMessage: true }] } as BoardSnapshot;
@@ -18,11 +18,14 @@ function elements(node: ReactNode): ReactElement<Record<string, any>>[] {
   if (!isValidElement<Record<string, any>>(node)) return [];
   return [node, ...Children.toArray(node.props.children).flatMap(elements)];
 }
-it('shows project rows, the required parent and a separately escaped actual request sender', () => {
+it('keeps the parent and model effort in the compact list and escapes sender details in handoffs', () => {
   const markup = renderToStaticMarkup(<SessionTableView {...fixture()}/>);
-  expect(markup).toContain('Organizational parent'); expect(markup).toContain('&lt;actual sender&gt;');
-  expect(markup).toContain('&lt;script&gt;unsafe&lt;/script&gt;'); expect(markup).not.toContain('<script>');
-  expect(markup).toContain('data-context="true"'); expect(markup).toContain('최근 요청 출처');
+  expect(markup).toContain('Organizational parent'); expect(markup).toContain('GPT-6.3-Astra · xhigh');
+  expect(markup).not.toContain('&lt;actual sender&gt;');
+  const history = renderToStaticMarkup(<SessionTableView {...fixture()} mode="transfers"/>);
+  expect(history).toContain('&lt;actual sender&gt;');
+  expect(history).toContain('&lt;script&gt;unsafe&lt;/script&gt;'); expect(history).not.toContain('<script>');
+  expect(markup).toContain('data-context="true"'); expect(markup).not.toContain('최근 요청 출처');
   expect(markup.match(/data-table-session-id=/g)).toHaveLength(2);
 });
 it('selects an exact historical transfer with one click and opens the existing receiver only on double-click', () => {

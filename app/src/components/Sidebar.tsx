@@ -23,11 +23,7 @@ import { useSidebarSessionModels } from "../hooks/useSidebarSessionModels";
 
 const HIGH_INPUT_TOKEN_COUNT = 200_000;
 
-function sidebarModelName(provider: string, model: string) {
-  const claude = provider === "claude" && /^(?:claude-)?(fable|opus|sonnet|haiku)(?:-(\d+(?:-\d{1,2})?))?(?:-\d{8})?$/i.exec(model);
-  if (claude) return [`Claude ${claude[1][0].toUpperCase()}${claude[1].slice(1).toLowerCase()}`, claude[2]?.replace(/-/g, ".")].filter(Boolean).join(" ");
-  return model.replace(/^gpt-/i, "GPT-").replace(/-(sol|astra|terra|luna)$/i, (_, name: string) => `-${name[0].toUpperCase()}${name.slice(1).toLowerCase()}`);
-}
+import { sidebarModelName } from "../lib/sidebarModelName";
 
 type SidebarProps = SidebarProjectTreeProps & {
   collapsed?: boolean;
@@ -358,7 +354,7 @@ function WorkspaceSidebar(props: SidebarProps) {
       detached && (props.detachedLabel || text("사용 중", "In use"))].filter(Boolean).join("\n");
     return <li key={agent.id} data-sidebar-agent-id={agent.id} data-question-wait={question || undefined} data-background-wait={background || undefined} data-child-wait={childWait || undefined} data-delegated-wait={delegatedCount || undefined} data-task-state={task?.state} data-sidebar-screen-id={screen?.groupId} style={screen ? { "--screen-color": screen.color } as CSSProperties : undefined} data-sidebar-search-result={fromSearch ? "session" : undefined} data-search-id={fromSearch ? agent.id : undefined} className={`agent-item sidebar-recent-row${nested ? " sidebar-project-session-row" : ""}${activeAgentId === agent.id && !props.browserHubActive && !props.organizationActive ? " active" : ""}${props.dragState?.fromAgentId === agent.id ? " agent-dragging" : ""}${unread ? " agent-completion-unread" : ""}${detached ? " agent-detached" : ""}${background ? ' has-background-work' : ''}`}
       role="button" tabIndex={detached ? -1 : 0} aria-disabled={detached} aria-current={activeAgentId === agent.id && !props.browserHubActive && !props.organizationActive ? "page" : undefined}
-      aria-label={[agent.name, statusTitle, unread && text("읽지 않은 작업 완료", "Unread completion"), modelName, speed].filter(Boolean).join(" · ")}
+      aria-label={[agent.name, statusTitle, unread && text("읽지 않은 작업 완료", "Unread completion"), modelName, model?.effort, speed].filter(Boolean).join(" · ")}
       aria-description={[taskState, accountDetails, contextDetails, detached && (props.detachedLabel || text("사용 중", "In use"))].filter(Boolean).join("\n") || undefined}
       title={titleWithAccount(details)}
       onPointerEnter={() => setHoveredSessionId(agent.id)}
@@ -374,6 +370,7 @@ function WorkspaceSidebar(props: SidebarProps) {
         <span className="agent-name">{fromSearch ? highlight(agent.name) : agent.name}</span>
         {modelName && <span className="sidebar-session-model">
           <span className="sidebar-session-model-name">{modelName}</span>
+          {model?.effort && <span className="sidebar-session-effort">· {model.effort}</span>}
           {speed && <span className="sidebar-session-fast" title={speed} aria-hidden="true"><SidebarIcon name="bolt" /></span>}
         </span>}
       </div>
