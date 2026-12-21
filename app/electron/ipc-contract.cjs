@@ -7,7 +7,7 @@ const INVOKE_COMMANDS = Object.freeze([
   "browser_extensions_list", "browser_extensions_change",
   "idle_preferences_get", "idle_preferences_set", "idle_view_update", "idle_session_suspend",
   "notification_preferences_get", "notification_preferences_set", "power_policy_status", "notification_policy_check",
-  "session_notifications_get", "session_notifications_set", "session_notes_get", "session_notes_save", "answer_question",
+  "session_notifications_get", "session_notifications_set", "session_favorites_init", "session_favorite_set", "session_notes_get", "session_notes_save", "answer_question",
   "capacity_retry_get", "capacity_retry_cancel",
   "session_deliveries_get", "session_queue_get", "session_queue_clear", "session_queue_resume",
   "task_orchestration",
@@ -202,7 +202,7 @@ const DELIVERED_EVENTS = Object.freeze([
   "accounts:changed",
   "usage:changed",
   "pty:data",
-  "agent:idle-suspended", "agent:capacity-retry", "agent:session-delivery", "terminal:bell", "pty:exit",
+  "agent:idle-suspended", "agent:capacity-retry", "session:favorites", "agent:session-delivery", "terminal:bell", "pty:exit",
   "desktop-pet:update",
   "desktop-pet:position-reset",
   "desktop-pet:activate",
@@ -433,6 +433,14 @@ function assertInvokeRequest(command, rawArgs) {
     case "session_queue_clear":
       assertId(args);
       assertPositiveInteger(args.through, "queue sequence", Number.MAX_SAFE_INTEGER);
+      break;
+    case "session_favorites_init":
+      if (!Array.isArray(args.ids) || args.ids.length > 50000) throw new TypeError("Invalid favorites");
+      for (const id of args.ids) assertId({ id });
+      break;
+    case "session_favorite_set":
+      assertId(args);
+      if (typeof args.favorite !== 'boolean') throw new TypeError("Invalid favorite");
       break;
     case "session_notes_get":
     case "session_notifications_get":

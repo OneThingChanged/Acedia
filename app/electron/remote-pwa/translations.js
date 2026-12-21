@@ -1,6 +1,11 @@
 // Remote UI messages. Columns: Korean, English, Simplified Chinese, Traditional Chinese, Japanese, Spanish.
 // Missing translations use English, matching the desktop language policy.
 export const messages = [
+  ["즐겨찾기", "Favorites", "收藏", "收藏", "お気に入り", "Favoritos"],
+  ["즐겨찾기 추가", "Add to favorites", "添加到收藏", "加入收藏", "お気に入りに追加", "Añadir a favoritos"],
+  ["즐겨찾기 해제", "Remove from favorites", "取消收藏", "取消收藏", "お気に入りから削除", "Quitar de favoritos"],
+  ["즐겨찾기에 추가한 세션이 없습니다.", "No favorite sessions yet."],
+  ["즐겨찾기를 저장하지 못했습니다.", "Could not save favorites."],
   ["처리 중인 세션", "Sessions processing requests"], ["세션 {0}개 처리 중", "Busy sessions · {0}"],
   ["새 세션 계정 배정", "New session routing"], ["분산 대상", "Included"], ["분산 대상 아님", "Excluded"],
   ["계정 관리", "Manage account"], ["사용량 상세", "Usage details"],

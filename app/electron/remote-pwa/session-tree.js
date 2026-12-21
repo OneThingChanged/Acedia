@@ -1,3 +1,19 @@
+// A feed refresh or local rename replaces the input arrays. Reuse the merged
+// rows, project index and lookup map for every consumer of that snapshot.
+export function createSessionIndex() {
+  let cached;
+  return state => {
+    const { agents, view } = state;
+    if (cached && cached.live === agents && cached.saved === view?.agents && cached.projects === view?.projects) return cached;
+    const byId = new Map();
+    for (const agent of view?.agents || []) if (agent?.id) byId.set(agent.id, { ...agent });
+    for (const agent of agents || []) if (agent?.id) byId.set(agent.id, { ...byId.get(agent.id), ...agent });
+    cached = { live: agents, saved: view?.agents, projects: view?.projects, byId,
+      projectMap: new Map((view?.projects || []).map(p => [p.id, p])) };
+    return cached;
+  };
+}
+
 export function normalizeChildSessionVisibility(value) {
   return Object.fromEntries(['idle', 'stopped', 'sleeping'].map(key => [key, typeof value?.[key] === 'boolean' ? value[key] : true]));
 }

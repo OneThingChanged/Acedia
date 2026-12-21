@@ -363,7 +363,7 @@ describe("Electron dashboard server", () => {
     expect(pageBody).toContain('data-usage-period="year"');
     expect(pageBody).toContain('id="usageChart"');
     expect(pageBody).toContain('id="mobileSessionsButton"');
-    expect([...pageBody.matchAll(/data-filter="([^"]+)"/g)].map(match => match[1])).toEqual(['all', 'active', 'sleeping']);
+    expect([...pageBody.matchAll(/data-filter="([^"]+)"/g)].map(match => match[1])).toEqual(['all', 'active', 'favorites', 'sleeping']);
     const sessionState = await fetch(`${status.url}/pwa/session-state.js`);
     expect(sessionState.status).toBe(200);
     expect(sessionState.headers.get('cache-control')).toBe('no-cache');
@@ -508,7 +508,7 @@ describe("Electron dashboard server", () => {
     expect(manifestBody.display).toBe("standalone");
     expect(worker.headers.get("service-worker-allowed")).toBe("/");
     expect(workerBody).toContain("notificationclick");
-    expect(workerBody).toContain('multiagent-remote-v141');
+    expect(workerBody).toContain('multiagent-remote-v142');
     expect(pageBody).toContain('id="childSessionVisibility"');
     for (const status of ['idle', 'stopped', 'sleeping']) expect(pageBody).toContain(`data-child-visibility="${status}"`);
     for (const asset of ['session-notes.js', 'session-notes.css', 'session-notes-client.js']) expect(workerBody).toContain(`/pwa/${asset}`);

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildSessionFamilies, normalizeChildSessionVisibility } from './session-tree.js';
+import { buildSessionFamilies, normalizeChildSessionVisibility, createSessionIndex } from './session-tree.js';
 import { childSessionVisibilityState, matchesSessionWorkFilter, sessionFilterCounts } from '../shared/session-state.mjs';
 
 const agent = (id, parent, extra = {}) => ({ id, name: id, projectId: 'p',
@@ -26,7 +26,19 @@ it('filters child states after inherited expansion and retains only necessary hi
   expect(ids(buildSessionFamilies(all, all, { isChildVisible: () => false }).agents)).toEqual(['manager']);
 });
 
-it('omits independent idle terminals from Remote Active and keeps the parent of visible work', () => {
+it('reuses lookup maps until live rows or saved metadata change', () => {
+  const index = createSessionIndex();
+  const state = { agents: [{ id: 'one', name: 'live' }], view: { agents: [{ id: 'one', projectId: 'p' }] } };
+  const first = index(state);
+  expect(first.byId.get('one')).toMatchObject({ name: 'live', projectId: 'p' });
+  expect(index(state)).toBe(first);
+  state.agents = [];
+  expect(index(state).byId.get('one').name).toBeUndefined();
+  state.view.agents = [];
+  expect(index(state).byId.size).toBe(0);
+});
+
+it('includes live idle terminals in Remote Active and excludes sleeping terminals', () => {
   const idle = { runtimeStatus: 'running', status: 'idle' };
   const all = [agent('idle-root', null, idle), agent('manager', null, idle),
     agent('worker', 'manager', { ...idle, hook: { event: 'working' } }),
@@ -39,9 +51,9 @@ it('omits independent idle terminals from Remote Active and keeps the parent of 
     includeDescendants: true, showInactiveChildren: true,
     isChildVisible: item => childSessionVisibilityState(item) !== 'idle',
   });
-  expect(ids(selected)).toEqual(['worker', 'question', 'completed']);
-  expect(ids(tree.agents)).toEqual(['manager', 'worker', 'question', 'completed']);
-  expect(sessionFilterCounts(all, matchesSessionWorkFilter)).toEqual({ all: 7, active: 3, sleeping: 1 });
+  expect(ids(selected)).toEqual(['idle-root', 'manager', 'worker', 'idle-child', 'question', 'completed']);
+  expect(ids(tree.agents)).toEqual(['idle-root', 'manager', 'worker', 'question', 'completed']);
+  expect(sessionFilterCounts(all, matchesSessionWorkFilter)).toEqual({ all: 7, active: 6, sleeping: 1 });
   expect(matchesSessionWorkFilter(all[0], 'all')).toBe(true);
 });
 

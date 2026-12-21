@@ -80,6 +80,7 @@ import { RemoteClaudeAccounts } from "./services/remote-claude-accounts.mjs";
 import { savePastedText } from "./services/pasted-text.mjs";
 import { SessionService } from "./services/session-service.mjs";
 import { ConversationStoreManager } from "./services/conversation-store.mjs";
+import { SessionFavorites } from './services/session-favorites.mjs';
 import { SessionNotes } from './services/session-notes.mjs';
 import { submitPtyMessage } from "./services/pty-submit.mjs";
 import { createChatMessageSubmitter } from './services/chat-message-submission.mjs';
@@ -510,6 +511,7 @@ function accountTranscriptRoot(tool, accountId) {
 const accountSwitches = new Set();
 const accountBindings = new Map();
 const sessionService = new SessionService(app.getPath("userData"));
+const sessionFavorites = new SessionFavorites(app.getPath('userData'), value => sendEventToAll('session:favorites', value));
 const sessionNotes = new SessionNotes(app.getPath('userData'));
 const sessionNoteProvider = {
   async read(id) { await requireNoteSession(id); return sessionNotes.read(id); },
@@ -1848,6 +1850,7 @@ function modelInputReady(entry) {
 // send input, stream the live terminal, read the chat transcript, restart.
 const sessionProviders = {
   inputStatus: request => submitChatMessage.readiness(request),
+  sessionFavorites,
   sessionNotes: sessionNoteProvider,
   tasks: request => taskOrchestration.handle({ ...request, operator: true }),
   answerQuestion: (id, request) => questionResponder.answer(id, request),
@@ -1962,6 +1965,7 @@ function dashboardPwaState() {
     pwa: true,
     remote: true,
     language: s.language,
+    favorites: sessionFavorites.forAgents(agents),
     agents: liveOutputForAgents(agents),
     view: {
       projects: s.projects ?? [],
@@ -2006,7 +2010,7 @@ remoteService = new RemoteDashboardService({
   baseDir: hookBaseDir,
   // Remote terminal detail is delivered by snapshot/SSE. Keep the frequently
   // polled workspace state bounded to a short fallback/preview per session.
-  stateProvider: () => ({ agents: liveOutputForAgents(remoteService.agents, 4_000) }),
+  stateProvider: () => ({ agents: liveOutputForAgents(remoteService.agents, 4_000), favorites: sessionFavorites.forAgents([...(remoteService.view?.agents || []), ...remoteService.agents]) }),
   ...sessionProviders,
   mobileApkPath: remoteMobileApkPath,
   mobileApkVersion: app.isPackaged ? packageMetadata.multiAgentMobileVersion : undefined,
@@ -6136,6 +6140,8 @@ async function invokeCommand(event, command, rawArgs) {
       return allowNotification(notificationSettings.get(), args.kind, focused, args.id ? sessionNotifications.get(args.id).enabled : true);
     }
     case "session_notifications_get": return sessionNotificationPreference(asString(args.id));
+    case "session_favorites_init": return sessionFavorites.migrate(args.ids);
+    case "session_favorite_set": return sessionFavorites.set(args.id, args.favorite);
     case "session_notes_get": return sessionNoteProvider.read(args.id);
     case "session_notes_save": return sessionNoteProvider.save(args);
     case "session_notifications_set": return sessionNotificationPreference(asString(args.id), args);

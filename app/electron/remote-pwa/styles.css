@@ -409,6 +409,9 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
 .screen-copy small { margin-top: 3px; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-caption); }
 .screen-direction { color: #7d9aae; font-size: var(--font-small); }
 .filter-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; overflow-x: auto; scrollbar-width: none; }
+#filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#filters button { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; }
+#filters .session-filter-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filter-row::-webkit-scrollbar { display: none; }
 .filter-row button { flex: 0 0 auto; padding: 4px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: transparent; font-size: var(--font-caption); }
 .filter-row button:hover, .filter-row button.active { border-color: rgba(80, 223, 208, 0.35); color: var(--cyan); background: rgba(80, 223, 208, 0.06); }
@@ -1302,6 +1305,10 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
 .session-row-actions { display: none; gap: 4px; align-items: center; flex: 0 0 auto; }
 .session-row:is(:hover, :focus-visible, :has(:focus-visible)) .session-row-actions { display: inline-flex; }
 .session-close { border: 0; background: transparent; color: var(--muted); width: 23px; height: 27px; cursor: pointer; }
+.session-favorite { flex: none; min-width: 26px; height: 28px; padding: 0; background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 17px; }
+.session-favorite:is(:hover, [aria-pressed="true"]) { color: #ffc458; }
+.session-favorite:disabled { opacity: .55; }
+@media (pointer: coarse) { .session-favorite { min-width: 36px; height: 36px; } }
 .session-close:hover { color: var(--red); }
 .session-screen-badge { border: 1px solid var(--screen-color); color: var(--screen-color); padding: 0 3px; border-radius: 5px; font-size: 10px; }
 .project-toggle { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; padding: 8px 2px; }

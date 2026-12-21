@@ -5,7 +5,7 @@ import { useAppLanguage } from "../lib/appLanguage";
 import { isStandbySession } from "../lib/sessionStandby";
 import { isAgentRuntimeActive, backgroundWaitingLabels } from "../lib/agentActivity";
 import { ACTIVE_ORDER_KEY, activeOrderFor, loadActiveOrder, moveActiveSession, LS_SIDEBAR_FILTER, LS_SIDEBAR_SHOW_SLEEPING, LS_SIDEBAR_SHOW_IDLE, LS_SIDEBAR_COLLAPSED_FAMILIES,
-  LS_SIDEBAR_FAVORITES, loadSidebarFavorites, loadSidebarFilter, loadSidebarCollapsedFamilies, matchesSidebarFilter, isSidebarIdleSession, recentSidebarSessions,
+  loadSidebarFilter, loadSidebarCollapsedFamilies, matchesSidebarFilter, isSidebarIdleSession, recentSidebarSessions,
   searchSidebarItems, sidebarRecentFamilyGroups, sidebarScreens, sidebarWidth, sidebarSessionFamilies, type SidebarRecentGroup } from "../lib/sidebarNavigation";
 import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
 import { SCREEN_COLORS, SidebarProjectTree, type SidebarProjectTreeProps } from "./SidebarProjectTree";
@@ -18,6 +18,7 @@ import { useTaskSessionNavigation } from '../hooks/useTaskSessionNavigation';
 import { useDelegatedWait } from '../hooks/useDelegatedWait';
 import { useSessionAccountLabel } from '../hooks/useSessionAccountLabel';
 import { useCodexContextUsage } from "../hooks/useCodexContextUsage";
+import { useSessionFavorites } from "../hooks/useSessionFavorites";
 import { useSidebarSessionModels } from "../hooks/useSidebarSessionModels";
 
 const HIGH_INPUT_TOKEN_COUNT = 200_000;
@@ -79,20 +80,7 @@ function WorkspaceSidebar(props: SidebarProps) {
   const { agents, projects, projectFolders, activeAgentId, activeGroupId, collapsed = false } = props;
   const sessionModels = useSidebarSessionModels(!collapsed && agents.some(agent =>
     !agent.sidebarArchived && !agent.sshHostId && (agent.aiToolId === "codex" || agent.aiToolId === "claude")));
-  const [favorites, setFavorites] = useState(loadSidebarFavorites);
-  useEffect(() => {
-    const sync = (event: StorageEvent) => {
-      if (event.key === LS_SIDEBAR_FAVORITES || event.key === null) setFavorites(loadSidebarFavorites());
-    };
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, []);
-  function toggleFavorite(id: string) {
-    const next = new Set(favorites);
-    if (!next.delete(id)) next.add(id);
-    setFavorites(next);
-    try { localStorage.setItem(LS_SIDEBAR_FAVORITES, JSON.stringify([...next])); } catch { /* Keep in memory. */ }
-  }
+  const { favorites, toggleFavorite } = useSessionFavorites();
   const [showSleeping, setShowSleeping] = useState(() => readBoolean(LS_SIDEBAR_SHOW_SLEEPING, true));
   const [showIdle, setShowIdle] = useState(() => readBoolean(LS_SIDEBAR_SHOW_IDLE, true));
   const [filter, setFilter] = useState(() => {

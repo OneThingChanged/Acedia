@@ -16,7 +16,7 @@ import { submissionId, requestJson, LatestRequest } from "./requests.js";
 import { text, make, copyText } from "./dom.js";
 import { escapeHtml, cleanChatFilePath, isAbsoluteChatFilePath, chatFileKind, localHostingUrl, inlineMd, mdToHtml } from "./chat-markup.js";
 import { providerLogo, screenColor, searchText, reconcileChat } from './workspace-ui.js';
-import { buildSessionFamilies, normalizeChildSessionVisibility } from './session-tree.js';
+import { buildSessionFamilies, normalizeChildSessionVisibility, createSessionIndex } from './session-tree.js';
 import { createChatRequests } from './chat-requests.js';
 import { createQueueInputGate } from './queue-delivery.js';
 import { filesForTurn, renderStoredImages } from './chat-files.js';
@@ -26,7 +26,7 @@ import { mergeChatPages, rawChatKey } from "./chat-history.js";
 import { CHAT_TURNS_PER_PAGE, CHAT_CACHED_TURNS, CHAT_CACHED_SESSIONS, selectChatTurns, touchChatCache } from './chat-pagination.js';
 import { parseChatPrompt, promptSignature, questionDetails as parseQuestionDetails } from "./chat-prompt.js";
 import { questionForm } from './question-form.js';
-import { isSleepingSession, matchesSessionWorkFilter, normalizeSessionFilter, sessionFilterCounts, resolveSessionWorkStatus, childSessionVisibilityState } from "./session-state.js";
+import { isSleepingSession, matchesSessionWorkFilter, normalizeSessionFilter as lifecycleFilter, sessionFilterCounts, resolveSessionWorkStatus, childSessionVisibilityState } from "./session-state.js";
 import { MAX_REMOTE_ATTACHMENTS as MAX_ATTACHMENTS, REMOTE_ATTACHMENT_ACCEPT, remoteAttachmentType, remoteAttachmentMaxBytes, remoteAttachmentMessage, remoteAttachmentIsText, remoteAttachmentSizeError, remoteTextAttachmentExtension, remoteImageTag, replaceRemoteImageTags, shouldAttachPastedText } from "./attachments.js";
 
 bindShellTranslations(document);
@@ -261,7 +261,39 @@ const STATUS = {
   offline: { get label() { return t("비활성"); }, rank: 5 },
 };
 const STATUS_ORDER = Object.keys(STATUS);
-const FILTER_LABELS = { get all() { return t("전체 세션"); }, get active() { return t("활성 세션"); }, get sleeping() { return t("휴면 세션"); } };
+const normalizeSessionFilter = value => value === 'favorites' ? value : lifecycleFilter(value);
+const favoriteIds = new Set();
+const pendingFavorites = new Set();
+let favoriteRevision = -1;
+function applyFavorites(value) {
+  if (!Array.isArray(value?.ids) || value.revision < favoriteRevision) return;
+  favoriteRevision = value.revision;
+  favoriteIds.clear();
+  for (const id of value.ids) favoriteIds.add(id);
+}
+async function toggleSessionFavorite(id) {
+  if (pendingFavorites.has(id)) return;
+  const favorite = !favoriteIds.has(id);
+  pendingFavorites.add(id);
+  try {
+    const response = await fetch(remotePath('/api/session/favorite'), {
+      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, favorite }),
+    });
+    if (!response.ok) throw Error('Favorite update failed');
+    const result = await response.json();
+    if (result.revision >= favoriteRevision) {
+      favoriteRevision = result.revision;
+      if (favorite) favoriteIds.add(id); else favoriteIds.delete(id);
+    }
+  } catch { showToast(t('즐겨찾기를 저장하지 못했습니다.')); }
+  finally {
+    pendingFavorites.delete(id);
+    renderNavigation();
+    if (selection.type === 'monitor') renderMonitor();
+  }
+}
+const FILTER_LABELS = { get favorites() { return t('즐겨찾기'); }, get all() { return t("전체 세션"); }, get active() { return t("활성 세션"); }, get sleeping() { return t("휴면 세션"); } };
 const SESSION_FILTER_KEY = "multiagent.remote.sessionFilter.v1";
 const CHILD_SESSION_VISIBILITY_KEY = 'multiagent.remote.childSessionVisibility.v1';
 
@@ -276,7 +308,9 @@ function isChildSessionVisible(agent) {
 }
 
 function syncChildSessionVisibility() {
+  ui.childSessionVisibility.hidden = activeFilter === 'favorites';
   for (const button of ui.childSessionVisibility.querySelectorAll('[data-child-visibility]')) {
+    button.hidden = activeFilter === 'active' && button.dataset.childVisibility === 'idle';
     const shown = childSessionVisibility[button.dataset.childVisibility] !== false;
     button.setAttribute('aria-pressed', String(shown));
     button.title = t(shown ? '{0} 자식 세션 숨기기' : '{0} 자식 세션 보기', [button.textContent]);
@@ -372,6 +406,8 @@ let pollTimer = null;
 let toastTimer = null;
 let screenRenderKey = "";
 let sessionNavigationStructureKey = "";
+const sessionRows = new Map();
+const rowState = new WeakMap();
 let previousActivity = new Map();
 let backgroundPushEnabled = false;
 const leafTabSelection = new Map();
@@ -683,8 +719,9 @@ function outputPreview(agent) {
   return lines.slice(-2).join(" · ") || t("표시할 최근 내용이 없습니다.");
 }
 
+const sessionIndex = createSessionIndex();
 function projectMap() {
-  return new Map((remoteState.view?.projects || []).map((project) => [project.id, project]));
+  return sessionIndex(remoteState).projectMap;
 }
 
 function localDocumentProjects() {
@@ -694,18 +731,11 @@ function localDocumentProjects() {
 }
 
 function allAgents() {
-  const result = new Map();
-  for (const agent of remoteState.view?.agents || []) {
-    if (agent?.id) result.set(agent.id, { ...agent });
-  }
-  for (const agent of remoteState.agents || []) {
-    if (agent?.id) result.set(agent.id, { ...(result.get(agent.id) || {}), ...agent });
-  }
-  return [...result.values()];
+  return [...agentMap().values()];
 }
 
 function agentMap() {
-  return new Map(allAgents().map((agent) => [agent.id, agent]));
+  return sessionIndex(remoteState).byId;
 }
 
 function projectName(agent) {
@@ -824,7 +854,8 @@ function renderSessionFamilyTrail(agent) {
 function visibleAgents(catalog = navigationAgents()) {
   const query = ui.searchInput.value.trim().toLowerCase();
   return catalog.filter((agent) => {
-    return (!!query || matchesSessionWorkFilter(agent, activeFilter)) && matchesQuery(agent, query);
+    const included = activeFilter === 'favorites' ? favoriteIds.has(agent.id) : matchesSessionWorkFilter(agent, activeFilter);
+    return included && matchesQuery(agent, query);
   });
 }
 
@@ -951,22 +982,25 @@ function renderNavigation() {
   syncChildSessionVisibility();
   const catalog = navigationAgents();
   const counts = sessionFilterCounts(catalog, matchesSessionWorkFilter);
+  const byId = new Map(catalog.map(agent => [agent.id, agent]));
+  counts.favorites = catalog.reduce((count, agent) => count + Number(favoriteIds.has(agent.id)), 0);
   for (const button of ui.filters.querySelectorAll("[data-filter]")) {
     const filter = button.dataset.filter;
     button.querySelector(".session-filter-count").textContent = String(counts[filter]);
     button.querySelector(".session-filter-label").textContent = filter === "all" ? t("전체")
-      : filter === "active" ? getLanguage() === "ko" ? "Active" : t("활성") : t("Sleeping");
+      : filter === "favorites" ? t("즐겨찾기") : filter === "active" ? getLanguage() === "ko" ? "Active" : t("활성") : t("Sleeping");
     button.setAttribute("aria-label", t("{0} · {1}개 세션", [button.querySelector(".session-filter-label").textContent, counts[filter]]));
   }
   const query = ui.searchInput.value.trim().toLowerCase();
-  const screens = screenGroups().filter((screen) => {
+  const groups = screenGroups();
+  const screens = groups.filter((screen) => {
     if (!query) return true;
-    const members = screen.memberIds.map((id) => agentMap().get(id)).filter(Boolean);
+    const members = screen.memberIds.map((id) => byId.get(id)).filter(Boolean);
     return `screen ${screen.number} ${screen.label}`.toLowerCase().includes(query)
       || members.some((agent) => matchesQuery(agent, query));
   });
-  ui.screenCount.textContent = String(screenGroups().length);
-  if (ui.screensSection) ui.screensSection.hidden = ui.appShell.classList.contains('touch-workspace') || screenGroups().length === 0;
+  ui.screenCount.textContent = String(groups.length);
+  if (ui.screensSection) ui.screensSection.hidden = ui.appShell.classList.contains('touch-workspace') || groups.length === 0;
   const screenFragment = document.createDocumentFragment();
   for (const screen of screens) {
     const button = make("button", "screen-row");
@@ -983,8 +1017,11 @@ function renderNavigation() {
   if (screens.length === 0) screenFragment.appendChild(make("p", "empty-state", query ? t("검색된 Screen이 없습니다.") : t("분할 Screen이 없습니다.")));
   ui.screenList.replaceChildren(screenFragment);
 
-  const families = buildSessionFamilies(visibleAgents(catalog), catalog, { includeDescendants: activeFilter === 'active' && !query,
-    showInactiveChildren: true, isChildVisible: agent => !!query || isChildSessionVisible(agent) });
+  const visible = visibleAgents(catalog);
+  const families = activeFilter === 'favorites' ? buildSessionFamilies(visible, visible)
+    : buildSessionFamilies(visible, catalog, { includeDescendants: activeFilter === 'active' && !query,
+      showInactiveChildren: true, isChildVisible: agent => !!query
+        || (activeFilter === 'active' && matchesSessionWorkFilter(agent, 'active')) || isChildSessionVisible(agent) });
   const agents = families.agents;
   const selected = selection.type === 'session' ? catalog.find(agent => agent.id === selection.id) : null;
   const ancestors = [];
@@ -1001,19 +1038,26 @@ function renderNavigation() {
   }
   ui.visibleSessionCount.textContent = String(agents.length);
   const memberships = new Map();
-  for (const screen of screenGroups()) for (const id of screen.memberIds) memberships.set(id, screen);
+  for (const screen of groups) for (const id of screen.memberIds) memberships.set(id, screen);
   const projects = new Map((remoteState.view?.projects || []).map(project => [project.id, project]));
   for (const agent of agents) if (!projects.has(agent.projectId)) projects.set(agent.projectId, { id: agent.projectId, name: projectName(agent) });
-  const structureKey = JSON.stringify([agents.map(agent => [agent.id, agent.name, agent.projectId, agent.aiToolId, families.parentById.get(agent.id)]), [...projectFolds], [...sessionFamilyFolds], query,
+  const structureKey = JSON.stringify([getLanguage(), agents.map(agent => [agent.id, agent.name, agent.projectId, agent.aiToolId, families.parentById.get(agent.id)]), [...projectFolds], [...sessionFamilyFolds], query,
     [...projects.values()].map(project => [project.id, project.name]), [...memberships].map(([id, screen]) => [id, screen.number])]);
   if (structureKey !== sessionNavigationStructureKey) {
     sessionNavigationStructureKey = structureKey;
     const fragment = document.createDocumentFragment();
+    sessionRows.clear();
+    const sizes = new Map(), roots = new Map();
+    for (const { projectId } of agents) sizes.set(projectId, (sizes.get(projectId) || 0) + 1);
+    for (const root of families.roots) {
+      if (!roots.has(root.projectId)) roots.set(root.projectId, []);
+      roots.get(root.projectId).push(root);
+    }
     for (const project of projects.values()) {
-      const members = agents.filter(agent => agent.projectId === project.id);
-      if (!members.length && (!query || ![project.name, project.folder].some(value => searchText(value).includes(searchText(query))))) continue;
+      const size = sizes.get(project.id);
+      if (!size) continue;
       const expanded = !!query || !projectFolds.has(project.id);
-      const heading = make('button', 'project-label project-toggle', (expanded ? '▾ ' : '▸ ') + (project.name || t('기타')) + ' · ' + members.length);
+      const heading = make('button', 'project-label project-toggle', (expanded ? '▾ ' : '▸ ') + (project.name || t('기타')) + ' · ' + size);
       heading.type = 'button'; heading.dataset.projectId = project.id; heading.setAttribute('aria-expanded', String(expanded));
       heading.addEventListener('click', () => { projectFolds.has(project.id) ? projectFolds.delete(project.id) : projectFolds.add(project.id); try { localStorage.setItem('multiagent.remote.projectFolds.v1', JSON.stringify([...projectFolds])); } catch {} sessionNavigationStructureKey = ''; renderNavigation(); });
       fragment.append(heading);
@@ -1023,6 +1067,7 @@ function renderNavigation() {
         const children = families.children.get(agent.id) || [];
         const expanded = !!query || !sessionFamilyFolds.has(agent.id);
         const row = make('div', 'session-row'); row.dataset.agentId = agent.id;
+        sessionRows.set(agent.id, row);
         const copy = make('span', 'session-copy'), metadata = make('span', 'session-meta');
         row.dataset.depth = String(depth);
         if (families.parentById.has(agent.id)) row.dataset.parentId = families.parentById.get(agent.id);
@@ -1047,6 +1092,10 @@ function renderNavigation() {
         metadata.append(dot, providerLogo(agent.aiToolId), make('span', 'session-status'));
         if (children.length) { const count = make('span', 'session-family-count', String(children.length)); count.title = t('표시 중인 하위 세션 {0}개', [children.length]); metadata.append(count); }
         metadata.append(make('small', ''));
+        const star = make('button', 'session-favorite');
+        star.type = 'button';
+        star.addEventListener('click', () => { star.disabled = true; rowState.delete(row); void toggleSessionFavorite(agent.id); });
+        metadata.append(star);
         const actions = make('span', 'session-row-actions');
         const screen = memberships.get(agent.id);
         if (screen) { row.style.setProperty('--screen-color', screenColor(screen.number)); row.classList.add('has-screen'); actions.append(make('span', 'session-screen-badge', 'S' + screen.number)); }
@@ -1064,35 +1113,50 @@ function renderNavigation() {
         }
         return family;
       };
-      for (const agent of families.roots.filter(agent => agent.projectId === project.id)) fragment.append(renderFamily(agent));
+      for (const agent of roots.get(project.id) || []) fragment.append(renderFamily(agent));
     }
     ui.sessionList.replaceChildren(fragment);
   }
-  const sessionRows = new Map([...ui.sessionList.querySelectorAll('.session-row')].map(row => [row.dataset.agentId, row]));
   for (const agent of agents) {
     const row = sessionRows.get(agent.id); if (!row) continue;
-    const status = displayStatusOf(agent); row.dataset.status = status;
-    row.classList.toggle('selected', selection.type === 'session' && selection.id === agent.id);
-    row.classList.toggle('unread-completion', completedUnread.has(agent.id));
+    const status = displayStatusOf(agent), preview = outputPreview(agent) || projectName(agent);
+    const selectedRow = selection.type === 'session' && selection.id === agent.id;
+    const favorite = favoriteIds.has(agent.id), pending = pendingFavorites.has(agent.id);
+    const unread = completedUnread.has(agent.id), background = agent.hook?.background_count;
+    const previous = rowState.get(row);
+    if (previous && previous.status === status && previous.preview === preview && previous.selectedRow === selectedRow
+      && previous.favorite === favorite && previous.pending === pending && previous.unread === unread && previous.background === background) continue;
+    rowState.set(row, { status, preview, selectedRow, favorite, pending, unread, background });
+    row.dataset.status = status;
+    row.classList.toggle('selected', selectedRow);
+    row.classList.toggle('unread-completion', unread);
     row.querySelector('.status-dot').className = 'status-dot ' + status;
     const name = text(agent.name || agent.id);
     row.querySelector('.session-copy strong').textContent = name;
     row.querySelector('.session-copy strong').title = name;
     row.querySelector('.session-select').setAttribute('aria-label', name);
-    const parent = catalog.find(value => value.id === families.parentById.get(agent.id));
-    const subtitle = row.querySelector('.session-copy small'), preview = outputPreview(agent) || projectName(agent);
+    const parent = byId.get(families.parentById.get(agent.id));
+    const subtitle = row.querySelector('.session-copy small');
     subtitle.classList.toggle('session-parent', !!parent);
     subtitle.textContent = parent ? `↳ ${parent.name || parent.id}` : preview;
     subtitle.title = parent ? `${t('상위 세션')}: ${parent.name || parent.id}\n${preview}` : preview;
     const statusLabel = row.querySelector('.session-status');
     statusLabel.hidden = status !== 'background' && (completedUnread.has(agent.id) || status === 'done');
-    const contextualIdle = activeFilter === 'active' && !query && status === 'idle' && !childSessionVisibility.idle && families.children.has(agent.id);
-    statusLabel.textContent = statusLabel.hidden ? '' : contextualIdle ? t('상위 세션') : status === 'background' && agent.hook?.background_count
+    const star = row.querySelector('.session-favorite');
+    star.disabled = pending;
+    if (star.getAttribute('aria-pressed') !== String(favorite)) {
+      star.setAttribute('aria-pressed', String(favorite));
+      star.textContent = favorite ? '★' : '☆';
+      star.title = t(favorite ? '즐겨찾기 해제' : '즐겨찾기 추가');
+      star.setAttribute('aria-label', star.title + ' · ' + name);
+    }
+    statusLabel.textContent = statusLabel.hidden ? '' : status === 'background' && agent.hook?.background_count
       ? t('백그라운드 {0}개 대기', [agent.hook.background_count]) : STATUS[status].label;
     statusLabel.title = statusLabel.textContent;
   }
   ui.emptyState.hidden = agents.length !== 0;
   ui.emptySessionMessage.textContent = query ? t("조건에 맞는 세션이 없습니다.")
+    : activeFilter === "favorites" ? t("즐겨찾기에 추가한 세션이 없습니다.")
     : activeFilter === "sleeping" ? t("휴면 세션이 없습니다.")
     : activeFilter === "active" ? t("활성 세션이 없습니다.") : t("조건에 맞는 세션이 없습니다.");
   ui.resetSessionFilter.hidden = activeFilter === "all" && !query && Object.values(childSessionVisibility).every(Boolean);
@@ -1104,22 +1168,23 @@ function renderNavigation() {
 }
 
 function renderMonitor() {
-  const query = ui.searchInput.value.trim().toLowerCase();
-  const statuses = activeFilter === "all"
+  const statuses = ["all", "favorites"].includes(activeFilter)
     ? STATUS_ORDER
     : activeFilter === "active"
-      ? STATUS_ORDER.filter((status) => !["idle", "offline", "sleeping"].includes(status))
+      ? STATUS_ORDER.filter((status) => !["offline", "sleeping"].includes(status))
       : [activeFilter];
   const filterLabel = FILTER_LABELS[activeFilter] || STATUS[activeFilter].label;
   ui.monitorTitle.textContent = filterLabel;
   ui.monitorMeta.textContent = activeFilter === "all"
     ? t("PC에서 실행 중인 작업을 상태별로 확인합니다.")
     : t("{0}만 표시하고 있습니다.", [filterLabel]);
-  ui.monitorBoard.dataset.filtered = ["all", "active"].includes(activeFilter) ? "false" : "true";
+  ui.monitorBoard.dataset.filtered = ["all", "active", "favorites"].includes(activeFilter) ? "false" : "true";
   const fragment = document.createDocumentFragment();
-  for (const status of statuses) {
-    const agents = sortedAgents().filter((agent) => displayStatusOf(agent) === status
-      && matchesSessionWorkFilter(agent, activeFilter) && matchesQuery(agent, query));
+  const lanes = new Map(statuses.map(status => [status, []]));
+  for (const agent of visibleAgents(sortedAgents().filter(a => !a.sidebarArchived))) {
+    lanes.get(displayStatusOf(agent))?.push(agent);
+  }
+  for (const [status, agents] of lanes) {
     const lane = make("section", "status-lane");
     lane.dataset.status = status;
     const head = make("div", "lane-head");
@@ -5901,6 +5966,7 @@ async function fetchState({ quiet = false } = {}) {
             }
           : { projects: [], agents: [], groups: [] },
       };
+      applyFavorites(state.favorites);
       syncMobileAppDownload(remoteState.mobileApp);
       ui.logoutButton.hidden = remoteState.lanDirectAccess === true;
       validateSelection();

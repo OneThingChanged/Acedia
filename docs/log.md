@@ -2,6 +2,8 @@
 
 ## 2026-12-21
 
+* [Remote session navigation](remote-session-navigation.md) (1.8.2.91, source) includes live idle terminals in Active, shares favorites with the desktop, and reuses session and project indexes within each refresh.
+
 * [Acedia 1.8.2.90](release-1-8-2-90.md) fixes delivery after the sender closes. [Inbox operations](workspace-mcp.md) covers legacy backlog review, expiry, clearing and receipt scheduling.
 
 ## 2026-12-12

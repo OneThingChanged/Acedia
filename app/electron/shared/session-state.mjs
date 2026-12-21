@@ -25,10 +25,8 @@ export function matchesSessionFilter(agent, value) {
     : !sleeping && ['running', 'starting', 'recovering'].includes(runtimeStatus(agent));
 }
 
-export function matchesSessionWorkFilter(agent, value) {
-  const filter = normalizeSessionFilter(value);
-  return matchesSessionFilter(agent, filter) && (filter !== 'active' || childSessionVisibilityState(agent) === null);
-}
+// Remote Active follows terminal lifetime, including a live prompt awaiting input.
+export const matchesSessionWorkFilter = matchesSessionFilter;
 
 export function sessionFilterCounts(agents, matches = matchesSessionFilter) {
   const counts = { all: agents.length, active: 0, sleeping: 0 };

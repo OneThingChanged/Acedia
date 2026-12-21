@@ -8,7 +8,7 @@ tags:
   - navigation
   - sessions
 status: stable
-last_updated: 2026-11-28
+last_updated: 2026-12-21
 stale_after: 2027-02-28
 sources:
   - id: web-services
@@ -107,14 +107,35 @@ Earlier UI fixtures supplied parent fields directly and did not catch the missin
 desktop projection. No GUI automation is needed for these checks. Publication and
 public-download evidence are tracked in [1.8.2.12](release-1-8-2-12.md).
 
+## Favorites and navigation performance (1.8.2.91)
+
+Select the star in a session's metadata row to add or remove it. The Favorites
+tab lists only starred, non-archived sessions, including sleeping sessions.
+A starred child whose parent is unstarred appears at the top level inside its
+project. Search stays within Favorites. Opening the tab does not start a session.
+
+The desktop sidebar imports its existing local favorites once. Desktop windows,
+Remote and Dashboard then share one list per host profile in `session-favorites.json`.
+The host applies each individual change and publishes a revision to desktop
+windows. Web clients receive only visible session IDs in the existing state
+response. Authenticated same-origin clients use `POST /api/session/favorite`
+with a JSON body containing a session `id` and a boolean `favorite`. The server
+checks workspace membership before updating. A missing or malformed preference
+file does not block live terminal data.
+
+The Remote PWA uses cache v142. Each state update reuses merged session and
+project maps. The monitor sorts once across lanes. Sidebar rows keep their DOM
+nodes while structure is stable and skip unchanged status, selection and preview
+updates. The selected tab stays local to each client.
+
 ## Session filters
 
-Dashboard and Remote offer **All / Active / Sleeping**. Each button shows the
+Dashboard and Remote offer **All / Active / Favorites / Sleeping**. Each button shows the
 count across all configured sessions, even while searching. Active includes
 working sessions, questions and approvals, background waits, completions with a
-live process, and startup or recovery. Idle sessions are available in All.
-The child visibility preferences can reveal idle children, and a parent needed
-to show active descendants remains in the tree as context. Sleeping means
+live process, startup, recovery and live terminals waiting for user input.
+In Active, live idle children remain visible even if the Idle child toggle in
+All is off. Stopped and sleeping ancestors may appear as context. Sleeping means
 `deferredStart === true` and `resumeEligible === true`:
 a restored or suspended session that can start or resume and has a steady blue
 dot. Never-started, explicitly deactivated, exited and unreachable sessions
@@ -153,8 +174,8 @@ Remote and Dashboard group each project's sessions by the editable
 `sessionHierarchy.parentId`, including grandchildren. The disclosure buttons
 collapse or expand a family without starting or closing sessions; collapsed
 families are remembered in this browser. Opening a linked child reveals its
-ancestor path. A search temporarily expands matching paths, including matches
-outside the current lifecycle filter, and clearing it restores the saved folds.
+ancestor path. A search temporarily expands matches within the selected filter.
+Clearing the search restores the saved folds.
 
 Active keeps the required parents of running children even when those parents
 are sleeping or stopped. Additional inactive children were first governed by the
@@ -187,7 +208,9 @@ Sleeping은 호스트가 확인한 재개 가능한 휴면 상태다. 실행 중
 
 토글은 유효한 부모 관계가 있는 자식에 적용한다. 표시 중인 자식의 상위 경로는 유지하고,
 하위 항목이 모두 숨겨지면 불필요한 문맥용 부모 행도 없앤다. 표시 개수와 접기 버튼은
-필터 결과로 다시 계산한다. Active에서는 Remote의 토글을 사용해 자식 상태를 선택하며
+필터 결과로 다시 계산한다. 1.8.2.91부터 Active에서는 실행 중인 입력 대기 세션도 표시한다.
+Idle 토글은 전체 탭에서 설정하며 Active의 실행 중인 하위 세션을 숨기지 않는다.
+즐겨찾기 탭은 별표를 붙인 세션만 표시한다. Remote의 자식 표시 설정은
 이전의 `sidebarShowInactiveChildren` 상속에 의존하지 않는다. 검색은 숨김을 잠시 풀어
 일치하는 세션과 부모 경로를 찾고, 검색을 지우면 저장된 토글을 다시 적용한다. **전체 세션
 보기** 초기화 버튼은 검색·상위 필터와 자식 토글을 모두 표시 상태로 복원한다.

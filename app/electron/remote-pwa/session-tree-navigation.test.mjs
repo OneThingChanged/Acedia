@@ -58,7 +58,8 @@ function fixture(visibility = { idle: false, stopped: false, sleeping: false }) 
     childSessionVisibility: normalizeChildSessionVisibility(visibility), CHILD_SESSION_VISIBILITY_KEY: 'multiagent.remote.childSessionVisibility.v1',
     t: (value, values = []) => value.replace(/\{(\d+)\}/g, (_, index) => String(values[index])), getLanguage: () => 'ko',
     sessionModelEditor: { update() {} }, navigationAgents: catalog,
-    visibleAgents: all => all.filter(a => ui.searchInput.value ? a.name.includes(ui.searchInput.value) : matchesSessionWorkFilter(a, context.activeFilter)),
+    sessionRows: new Map(), rowState: new WeakMap(), favoriteIds: new Set(), pendingFavorites: new Set(), toggleSessionFavorite: vi.fn(),
+    searchText: value => String(value ?? '').toLowerCase(), matchesQuery: (a, query) => !query || a.name.toLowerCase().includes(query),
     screenGroups: () => [], agentMap: () => new Map(catalog().map(a => [a.id, a])), projectName: () => 'RnDHub',
     remoteState: { view: { projects: [{ id: 'p', name: 'RnDHub' }] } }, activeFilter: 'active', selection: { type: 'session', id: 'worker' },
     sessionFamilyRevealKey: '', sessionFamilyTrailKey: '', sessionNavigationStructureKey: '', projectFolds: new Set(), sessionFamilyFolds: new Set(),
@@ -68,7 +69,7 @@ function fixture(visibility = { idle: false, stopped: false, sleeping: false }) 
     STATUS: { sleeping: { label: 'Sleeping' }, working: { label: 'Working' }, idle: { label: 'Idle' }, offline: { label: 'Offline' } },
     document: { createDocumentFragment: () => make('fragment') }, localStorage: storage,
   });
-  vm.runInContext(['loadChildSessionVisibility', 'isChildSessionVisible', 'syncChildSessionVisibility', 'bindChildSessionVisibility', 'sessionFamilyAncestors', 'renderSessionFamilyTrail', 'renderNavigation'].map(implementation).join('\n'), context);
+  vm.runInContext(['loadChildSessionVisibility', 'isChildSessionVisible', 'syncChildSessionVisibility', 'bindChildSessionVisibility', 'sessionFamilyAncestors', 'renderSessionFamilyTrail', 'visibleAgents', 'renderNavigation'].map(implementation).join('\n'), context);
   context.bindChildSessionVisibility();
   return { all, ui, context, stored, storage };
 }
@@ -82,9 +83,10 @@ it('toggles idle, stopped and sleeping children independently and persists the l
   const buttons = ui.childSessionVisibility.querySelectorAll('[data-child-visibility]');
   const click = key => ui.childSessionVisibility.listeners.click({ target: { closest: () => buttons.find(button => button.dataset.childVisibility === key) } });
   context.renderNavigation(); expect(ids()).toEqual(['manager', 'middle', 'worker', 'sibling', 'idle', 'stopped']);
-  click('idle'); expect(ids()).not.toContain('idle'); expect(ids()).toContain('stopped'); expect(ids()).toContain('sibling');
+  click('idle'); expect(ids()).toContain('idle'); expect(ids()).toContain('stopped'); expect(ids()).toContain('sibling');
   click('stopped'); expect(ids()).not.toContain('stopped');
-  click('sleeping'); expect(ids()).toEqual(['manager', 'middle', 'worker']);
+  click('sleeping'); expect(ids()).toEqual(['manager', 'middle', 'worker', 'idle']);
+  context.activeFilter = 'all'; context.renderNavigation();
   expect(ui.visibleSessionCount.textContent).toBe('3');
   expect(ui.sessionList.querySelectorAll('.session-family-count').map(node => node.textContent)).toEqual(['1', '1']);
   expect(buttons.map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false']);
@@ -96,26 +98,53 @@ it('toggles idle, stopped and sleeping children independently and persists the l
   expect(buttons[2].getAttribute('aria-pressed')).toBe('true');
 });
 
-it('finds hidden children in search and reapplies saved visibility when search clears or runtime changes', () => {
+it('searches within the selected filter and follows runtime changes', () => {
   const { all, ui, context } = fixture();
   const ids = () => ui.sessionList.querySelectorAll('.session-row').map(row => row.dataset.agentId);
   context.renderNavigation(); expect(ids()).not.toContain('sibling');
   ui.searchInput.value = 'Sleeping sibling'; context.renderNavigation();
+  expect(ids()).toEqual([]);
+  context.activeFilter = 'all'; context.renderNavigation();
   expect(ids()).toEqual(['manager', 'middle', 'sibling']);
+  context.activeFilter = 'active';
   ui.searchInput.value = ''; context.renderNavigation(); expect(ids()).not.toContain('sibling');
   Object.assign(all[3], { deferredStart: false, resumeEligible: true, runtimeStatus: 'running', status: 'working' });
   context.renderNavigation(); expect(ids()).toContain('sibling');
-  all[3].status = 'idle'; context.renderNavigation(); expect(ids()).not.toContain('sibling');
+  all[3].status = 'idle'; context.renderNavigation(); expect(ids()).toContain('sibling');
 });
 
-it('hides idle roots in Active and labels an idle parent retained by a working child', () => {
+it('shows starred sleeping children alone and refreshes a changed star without replacing the row', () => {
+  const { ui, context } = fixture();
+  context.favoriteIds.add('sibling');
+  context.activeFilter = 'favorites';
+  context.renderNavigation();
+  const rows = () => ui.sessionList.querySelectorAll('.session-row');
+  expect(rows().map(r => r.dataset.agentId)).toEqual(['sibling']);
+  const star = rows()[0].querySelector('.session-favorite');
+  expect(star.getAttribute('aria-pressed')).toBe('true');
+  star.listeners.click();
+  expect(context.toggleSessionFavorite).toHaveBeenCalledWith('sibling');
+  expect(context.selectSession).not.toHaveBeenCalled();
+  context.favoriteIds.clear();
+  context.renderNavigation();
+  expect(rows()).toHaveLength(0);
+  context.activeFilter = 'active';
+  context.renderNavigation();
+  const worker = rows().at(-1);
+  context.favoriteIds.add('worker');
+  context.renderNavigation();
+  expect(rows().at(-1)).toBe(worker);
+  expect(worker.querySelector('.session-favorite').textContent).toBe('★');
+});
+
+it('shows idle roots and parents in Active', () => {
   const { all, ui, context } = fixture();
   all[0].runtimeStatus = 'running';
   all.push({ id: 'idle-root', name: 'Idle root', projectId: 'p', aiToolId: 'codex', status: 'idle', runtimeStatus: 'running' });
   context.renderNavigation();
   const rows = () => ui.sessionList.querySelectorAll('.session-row');
-  expect(rows().map(row => row.dataset.agentId)).toEqual(['manager', 'middle', 'worker']);
-  expect(rows()[0].querySelector('.session-status').textContent).toBe('상위 세션');
+  expect(rows().map(row => row.dataset.agentId)).toEqual(['manager', 'middle', 'worker', 'idle-root']);
+  expect(rows()[0].querySelector('.session-status').textContent).toBe('Idle');
   context.activeFilter = 'all'; context.renderNavigation();
   expect(rows().some(row => row.dataset.agentId === 'idle-root')).toBe(true);
 });
