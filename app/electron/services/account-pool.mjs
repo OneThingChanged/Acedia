@@ -306,7 +306,8 @@ export class AccountPool {
     this.guardReadable();
     const session = Object.hasOwn(this.state.sessions, id) ? this.state.sessions[id] : null;
     const account = session?.accountId ? this.state.accounts.find(a => a.id === session.accountId) : null;
-    return { label: account?.label ?? null, assigned: Boolean(session?.accountId), lastUsed: session?.lastUsed ?? null };
+    return { label: account?.label ?? null, assigned: Boolean(session?.accountId), lastUsed: session?.lastUsed ?? null,
+      ...(account && session.preferredAccountId && session.preferredAccountId !== account.id ? { automaticFallback: true } : {}) };
   }
   choices() {
     this.guard();
@@ -470,11 +471,14 @@ export class AccountPool {
     if (preferredAccountId != null) {
       if (!validId(preferredAccountId)) throw fail('선택한 분산 계정이 올바르지 않습니다.');
       const selected = this.state.accounts.find(a => a.id === preferredAccountId);
-      if (!this.eligible(selected)) throw this.accountBlockError(selected, '지정한 분산 계정을 사용할 수 없습니다. ');
-      return selected;
+      const status = this.accountAvailability(selected);
+      if (status.available) return selected;
+      if (status.reason !== 'account-disabled') throw this.accountBlockError(selected, '지정한 분산 계정을 사용할 수 없습니다. ');
+      // Only a routing exclusion permits a temporary automatic assignment.
+      // Keep the pin so a later launch can use it again once re-enabled.
     }
     const session = Object.hasOwn(this.state.sessions, id) ? this.state.sessions[id] : null;
-    const assigned = session?.preferredAccountId ? null : this.state.accounts.find(a => a.id === session?.accountId);
+    const assigned = session?.preferredAccountId && session.preferredAccountId !== preferredAccountId ? null : this.state.accounts.find(a => a.id === session?.accountId);
     if (this.eligible(assigned)) return assigned;
     const preferred = this.state.accounts.find(a => a.id === defaultAccountId);
     if (this.eligible(preferred)) return preferred;

@@ -2310,6 +2310,12 @@ function App() {
       return false;
     }
     if (decision.action === "start") {
+      if ("excludedLabel" in decision) {
+        pushToast(agentId, agent.name, text(
+          `${decision.excludedLabel} 계정이 분산에서 제외되어 다른 계정을 자동으로 선택합니다.`,
+          `${decision.excludedLabel} is excluded from routing. Selecting another account automatically.`,
+        ));
+      }
       recentLaunchErrors.current.delete(agentId);
       return true;
     }

@@ -36,7 +36,7 @@ export function PoolAccountSelect({ value, onChange, disabled = false, alwaysSho
       {value && !accounts.some(account => account.id === value) && <option value={value} disabled>{text("등록되지 않은 계정", "Account no longer registered")}</option>}
     </select>
     <span className="check-hint">{hint ?? (choices?.enabled
-      ? text("자동은 세션 시작 시 배정합니다. 특정 계정은 다음 시작부터 고정하며, 사용 불가 시 시작하지 않습니다.", "Automatic assigns at session start. A specific account stays pinned from the next launch; unavailable accounts prevent launch.")
+      ? text("지정 계정이 분산에서 제외되면 시작할 때 다른 계정을 자동 배정합니다. 다시 참여하면 다음 시작부터 지정 계정을 사용합니다.", "If the pinned account is excluded from routing, another account is selected automatically at launch. The pin applies again on the next launch after rejoining.")
       : text("계정 분산이 꺼져 있습니다. 분산을 켠 뒤 시작하면 선택이 적용됩니다.", "Account routing is off. This choice applies after routing is enabled and the session starts."))}</span>
     {alwaysShow && !choices && <span className="check-hint" role={loadError ? "alert" : "status"}>{loadError
       ? text("분산 계정을 불러오지 못했습니다. 설정을 다시 열어 주세요.", "Could not load routed accounts. Reopen settings to retry.")

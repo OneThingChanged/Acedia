@@ -180,7 +180,7 @@ describe('Acedia account pool', () => {
     await request(pool, 'one'); await request(pool, 'one');
     expect(seen.map(call => call.headers['chatgpt-account-id'])).toEqual(['A', 'A']);
   });
-  it.each(['quota', 'excluded'])('keeps an unavailable pin (%s) until explicitly changed back to auto', async reason => {
+  it.each(['quota', 'excluded'])('falls back only for an excluded pin and retains the saved preference (%s)', async reason => {
     const { pool, root } = fixture(); const first = add(pool, 'A'), second = add(pool, 'B');
     await pool.setEnabled(true);
     expect(pool.choices().accounts).toMatchObject([{ id: first, available: true }, { id: second, available: true }]);
@@ -194,7 +194,22 @@ describe('Acedia account pool', () => {
     expect(pool.state.sessions.manual.accountId).toBe(second);
     if (reason === 'excluded') pool.update(second, false);
     else pool.account(second).limits = { rateLimits: { primary: { usedPercent: 100, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } };
-    await expect(pool.launch('manual', second)).rejects.toMatchObject({ code: reason === 'excluded' ? 'account-disabled' : 'quota-exhausted' });
+    if (reason === 'excluded') {
+      expect(pool.launchAccount('manual', second).id).toBe(first);
+      expect(pool.state.sessions.manual.accountId).toBe(second);
+      await pool.launch('manual', second);
+      expect(pool.state.sessions.manual).toMatchObject({ accountId: first, preferredAccountId: second });
+      expect(pool.sessionAssignment('manual')).toMatchObject({ label: 'A', automaticFallback: true });
+      pool.update(first, false);
+      await expect(pool.launch('manual', second)).rejects.toMatchObject({ code: 'account-disabled' });
+      expect(pool.state.sessions.manual.accountId).toBe(first);
+      pool.update(first, true);
+      pool.update(second, true);
+      await pool.launch('manual', second);
+      expect(pool.sessionAssignment('manual').automaticFallback).toBeUndefined();
+    } else {
+      await expect(pool.launch('manual', second)).rejects.toMatchObject({ code: 'quota-exhausted' });
+    }
     expect(pool.state.sessions.manual.accountId).toBe(second);
     await pool.launch('manual');
     expect(pool.state.sessions.manual).toMatchObject({ accountId: first, preferredAccountId: null });

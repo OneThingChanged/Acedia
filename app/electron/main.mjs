@@ -6731,9 +6731,14 @@ async function invokeCommand(event, command, rawArgs) {
       }
       if (!live && args.aiToolId === "codex" && accountPool.state.enabled) {
         const choices = accountPool.choices().accounts;
+        const pinned = choices.find(account => account.id === args.codexPoolAccountId);
+        if (pinned?.reason === "account-disabled") return {
+          mode: "pool_next", preferred: false, label: pinned.label, excludedPin: true,
+          hasReplacement: choices.some(account => account.available),
+        };
         if (args.codexPoolAccountId) return {
           mode: "pool_next", preferred: true,
-          label: choices.find(account => account.id === args.codexPoolAccountId)?.label ?? null,
+          label: pinned?.label ?? null,
         };
         return { mode: "pool_next", preferred: false, ...accountPool.sessionAssignment(args.id) };
       }

@@ -7,6 +7,9 @@ type AccountStatus = {
   mode: 'pool' | 'pool_next' | 'direct' | 'inactive';
   label: string | null;
   directTransition?: string;
+  automaticFallback?: boolean;
+  excludedPin?: boolean;
+  hasReplacement?: boolean;
   assigned?: boolean;
   preferred?: boolean;
 };
@@ -56,9 +59,17 @@ export function useSessionAccountLabel(agent: Agent | undefined): string | null 
     };
     return account + ' · ' + (reasons[status.directTransition] || reasons.waiting);
   }
+  if (status.mode === 'pool' && status.automaticFallback) {
+    return `${text('자동 배정', 'Automatic')} · ${account} · ${text('지정 계정 제외로 전환', 'Pinned account excluded at launch')}`;
+  }
   if (status.mode === 'pool') return status.assigned
     ? `${text('분산', 'Routing')} · ${account}`
     : text('분산 · 배정 대기', 'Routing · awaiting assignment');
+  if (status.mode === 'pool_next' && status.excludedPin) {
+    const next = status.hasReplacement ? text('다음 시작 시 자동 배정', 'Automatic on next launch')
+      : text('사용 가능한 대체 계정 없음', 'No replacement available');
+    return `${account} · ${text('분산에서 제외됨', 'Excluded from routing')} · ${next}`;
+  }
   if (status.mode === 'pool_next') return status.preferred
     ? `${text('다음 시작', 'Next launch')} · ${account}`
     : text('다음 시작 · 자동 배정', 'Next launch · Automatic');

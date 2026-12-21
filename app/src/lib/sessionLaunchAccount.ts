@@ -30,9 +30,12 @@ export function sessionLaunchAccountDecision(choices: LaunchPoolChoices, default
   if (!choices.enabled) return { action: "start" as const, accountId: sessionAccountId || "" };
   if (defaults.codexSessionAccountMode === "manual") return { action: "ask" as const, accountId: sessionAccountId || "" };
   const accountId = sessionAccountId || "";
-  const available = accountId
-    ? choices.accounts.some(account => account.id === accountId && account.available)
-    : choices.accounts.some(account => account.available);
+  const selected = choices.accounts.find(account => account.id === accountId);
+  if (selected?.reason === "account-disabled") {
+    return { action: choices.accounts.some(account => account.available) ? "start" as const : "blocked" as const,
+      accountId: "", excludedLabel: selected.label };
+  }
+  const available = accountId ? selected?.available : choices.accounts.some(account => account.available);
   return { action: available ? "start" as const : "blocked" as const, accountId };
 }
 

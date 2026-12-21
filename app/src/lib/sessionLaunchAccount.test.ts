@@ -21,6 +21,15 @@ describe("session launch account policy", () => {
     expect(sessionLaunchAccountDecision(choices, defaults)).toEqual({ action: "start", accountId: "" });
     expect(sessionLaunchAccountDecision({ ...choices, accounts: [] }, defaults).action).toBe("blocked");
   });
+  it("automatically replaces only excluded pins and reports when no replacement exists", () => {
+    const pin = { id: "off", label: "Off", available: false, reason: "account-disabled" };
+    const pool = { enabled: true, accounts: [pin, ...choices.accounts] };
+    expect(sessionLaunchAccountDecision(pool, defaults, pin.id))
+      .toEqual({ action: "start", accountId: "", excludedLabel: "Off" });
+    expect(sessionLaunchAccountDecision({ enabled: true, accounts: [pin] }, defaults, pin.id))
+      .toMatchObject({ action: "blocked", accountId: "" });
+    expect(sessionLaunchAccountDecision(pool, { codexSessionAccountMode: "manual" }, pin.id).action).toBe("ask");
+  });
   it("blocks explicit session pins that are missing or exhausted", () => {
     for (const accountId of ["exhausted", "removed"]) {
       expect(sessionLaunchAccountDecision(choices, defaults, accountId).action).toBe("blocked");
