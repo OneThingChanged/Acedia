@@ -1,23 +1,16 @@
 ---
 type: Guide
-title: Pixel Office — 프로젝트 보드와 우측 사무실 보기
-description: Pixel Agents의 공개 픽셀 자산에 Acedia의 세션 상태와 부모·자식 관계를 연결한다.
-status: stable
-last_updated: 2026-11-17
+title: Pixel Office — 이전 버전 기록
+description: 1.8.2.95까지 제공된 세션 사무실 보기의 기록
+status: archived
+last_updated: 2026-12-21
 sources:
-  - resource: ../app/src/components/PixelOffice.tsx
-  - resource: ../app/src/components/PixelOffice.css
-  - resource: ../app/src/components/ProjectBoardPage.tsx
-  - resource: ../app/src/lib/boardOffice.ts
-  - resource: ../app/src/lib/pixelOffice.ts
-  - resource: ../app/src/lib/pixelOfficeRenderer.ts
-  - resource: ../app/src/components/SessionOrganization.tsx
-  - resource: ../app/src/components/FileTreePanel.tsx
-  - resource: ../app/scripts/electron-pixel-office-smoke.mjs
-  - resource: ../app/public/pixel-agents/NOTICE.txt
+  - resource: ../licenses/pixel-agents/NOTICE.txt
 ---
 
 # Pixel Office
+
+1.8.2.96에서 제거했다. 아래 내용은 이전 버전의 기록이다. 현재 화면은 [프로젝트 보드](project-board.md)를 참고한다.
 
 ## 별도 세션 현황 창의 진입점 복구 (1.8.2.26)
 
@@ -178,7 +171,7 @@ SSH는 호스트별로 구분한다. 자식의 실제 작업 폴더가 하위 �
 [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents)의
 `b1bafd02896d90d83457266575a1e8e5011ce997`에서 선택한 자산을 변경 없이 포함했다.
 원문 MIT 라이선스와 Copyright (c) 2026 Pablo De Lucca를
-`app/public/pixel-agents/LICENSE.txt`에 보존한다. 캐릭터의 기반인
+`licenses/pixel-agents/LICENSE.txt`에 보존한다. 캐릭터의 기반인
 [JIK-A-4 MetroCity](https://jik-a-4.itch.io/metrocity-free-topdown-character-pack)는 CC0다.
 가구는 [공개 자산 전환 PR #117](https://github.com/pixel-agents-hq/pixel-agents/pull/117)
 이후의 번들만 사용한다. 자세한 출처는 `NOTICE.txt`에 기록했다.

@@ -38,7 +38,7 @@ it('keeps historical MIT and separately licensed assets while marking only priva
   expect(terms).toContain('including releases through 1.8.2.09');
   expect(fs.readFileSync(path.join(root, 'licenses/ACEDIA-LEGACY-MIT.txt'), 'utf8')).toContain('to use, copy, modify, merge, publish, distribute');
   expect(fs.readFileSync(path.join(root, 'mobile/LICENSE'), 'utf8')).toContain('650 Industries');
-  expect(fs.readFileSync(path.join(root, 'app/public/pixel-agents/LICENSE.txt'), 'utf8')).toContain('Pablo De Lucca');
+  expect(fs.readFileSync(path.join(root, 'licenses/pixel-agents/LICENSE.txt'), 'utf8')).toContain('Pablo De Lucca');
   for (const name of ['app', 'mobile']) {
     const metadata = JSON.parse(fs.readFileSync(path.join(root, name, 'package.json')));
     expect(metadata.private).toBe(true); expect(metadata.license).toBe('UNLICENSED');

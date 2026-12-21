@@ -55,6 +55,7 @@ export class ProjectBoard {
         || typeof i.sessionId !== 'string' || i.kind !== 'result' || !Number.isFinite(i.createdAt)
         || typeof i.summary !== 'string' || !/^[a-f0-9]{64}$/.test(i.fingerprint))) throw Error();
       if (stored.resultPrunedThroughAt !== undefined && !Number.isFinite(stored.resultPrunedThroughAt)) throw Error();
+      if (stored.preferences.viewMode === 'office') stored.preferences.viewMode = 'board';
       this.data = { ...stored, version: 2, results: stored.results || {}, inbox: stored.inbox || {} };
     } catch (error) { if (error.code !== 'ENOENT') this.storageError = '보드 설정을 읽지 못했습니다. 기존 파일을 확인하세요.'; }
   }

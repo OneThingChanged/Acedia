@@ -30,7 +30,7 @@ this bundle changed.
 * [Desktop chat view](chat-view.md) - Chat history loading and layout, model and effort controls, file cards and links, composer and delivery modes, questions, approvals and validation.
 * [Session organization](session-organization.md) - Project relationship boards and folder references, parent/child session trees, setting inheritance and independent execution.
 * [데스크톱 새 세션 만들기](session-creation.md) - 도구·계정·권한 설정을 기억해 프로젝트·세션을 만들고 고급 실행 설정은 필요할 때 펼친다.
-* [Pixel Office](pixel-office.md) - Project Board와 우측 사이드바에서 보는 세션 사무실, Pixel Agents 자산·실제 상태 연동·부모 자식 관계·이미지 캐시와 숨김 시 중단.
+* [Pixel Office 이전 버전 기록](pixel-office.md) - 1.8.2.96에서 제거된 사무실 보기와 자산 출처.
 * [세션별 개인 메모](session-notes.md) - 사람이 사용하는 세션별 메모, 채팅·터미널·Remote 공통 저장과 동시 편집 보호.
 * [Session lifecycle and resume](session-lifecycle-and-resume.md) - PTY startup, hooks, cancellation, shutdown, and provider resume.
 * [Codex·Claude 하위 실행](child-session-launch.md) - 자식 세션의 백그라운드 준비, 범위가 정해진 폴더 Trust, 공급자 설정과 영속 첫 지시 전달.

@@ -23,7 +23,6 @@ import type {
 } from "../platform/ipcContract";
 import { loadDiffToolCommand } from "../lib/diffTool";
 import { useAppLanguage } from "../lib/appLanguage";
-import { PixelOfficeIcon } from './PixelOffice';
 
 // Lazy file explorer: one list_directory call per expanded folder,
 // cached in dirCache (key "" = project root). Expanded state persists per
@@ -367,7 +366,6 @@ export function FileTreePanel({
   onClose,
   activeView,
   onViewChange,
-  onOpenOffice,
 }: {
   projects: Project[];
   activeProject: Project | null;
@@ -385,7 +383,6 @@ export function FileTreePanel({
   onClose: () => void;
   activeView?: 'files' | 'scm';
   onViewChange?: (view: 'files' | 'scm') => void;
-  onOpenOffice?: () => void;
 }) {
   const { text } = useAppLanguage();
   // ---- Shown project: follows the active project unless pinned ----
@@ -1293,7 +1290,6 @@ export function FileTreePanel({
             )}
           </span>
         </button>
-        {onOpenOffice && <button className="file-tree-tab" onClick={onOpenOffice} title="Pixel Office" aria-label="Pixel Office"><PixelOfficeIcon/></button>}
       </div>
       <div className="file-tree-header">
         <div

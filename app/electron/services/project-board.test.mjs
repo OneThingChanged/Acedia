@@ -97,10 +97,13 @@ describe('Independent project board', () => {
     for (const layoutVersion of [2, 3]) expect(contract.assertInvokeRequest('project_board_preferences', { preferences: { layoutVersion } }).preferences.layoutVersion).toBe(layoutVersion);
     expect(contract.assertInvokeRequest('project_board_delegated_wait', { revision: 'a'.repeat(64) })).toEqual({ revision: 'a'.repeat(64) });
     expect(() => contract.assertInvokeRequest('project_board_delegated_wait', { markRead: true })).toThrow();
-    for (const viewMode of ['transfers', 'office']) {
+    for (const viewMode of ['sessions', 'transfers', 'board']) {
       f.board.preferences(contract.assertInvokeRequest('project_board_preferences', { preferences: { viewMode, zoom: .8 } }).preferences);
       expect(new ProjectBoard(f.options).snapshot().preferences).toMatchObject({ viewMode, zoom: .8 });
     }
+    f.board.preferences({ viewMode: 'office', zoom: .8 });
+    expect(new ProjectBoard(f.options).snapshot().preferences).toMatchObject({ viewMode: 'board', zoom: .8 });
+    expect(() => contract.assertInvokeRequest('project_board_preferences', { preferences: { viewMode: 'office' } })).toThrow();
     expect(() => contract.assertInvokeRequest('project_board_preferences', { preferences: { viewMode: 'invalid' } })).toThrow();
     expect(() => contract.assertInvokeRequest('project_board_transfer_detail', { id: 'message', markRead: true })).toThrow();
     expect(() => contract.assertInvokeRequest('project_board_transfer_detail', { id: '' })).toThrow();

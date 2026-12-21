@@ -38,8 +38,7 @@ sources:
 
 What the Project Board shows and how it behaves. Split out of
 [Workspace interactions](workspace-interactions.md). Parent/child relationships
-and project hierarchy editing are in [Session organization](session-organization.md);
-the office view is in [Pixel Office](pixel-office.md).
+and project hierarchy editing are in [Session organization](session-organization.md).
 
 ## Contents
 
@@ -50,10 +49,17 @@ the office view is in [Pixel Office](pixel-office.md).
 * [Native background-agent waiting (1.8.2.10)](#native-background-agent-waiting-18210)
 * [작업 분담과 모델 정책 (2026-10-19, 배포 전 소스)](#작업-분담과-모델-정책-2026-10-19-배포-전-소스)
 
-## Session overview tables (1.8.2.18)
+## 프로젝트 보드 탭 안내 (1.8.2.96)
+
+- **업무 보드**에서 프로젝트별 작업 상태, 위임 관계, 질문과 미확인 결과를 한눈에 확인한다.
+- **세션**에서 세션을 선택하면 오른쪽에 수신 큐가 나타난다. 전달 대기와 보류를 구분하고 원문을 확인할 수 있다.
+- **업무 전달**에서 보낸 세션과 받은 세션, 요청 내용, 전달 단계와 시각을 기록별로 확인한다. 최근 전달 기록만 표시하므로 남은 큐 전체는 세션 탭에서 확인한다.
+- **계층**에서 프로젝트와 세션의 부모·자식 관계, 폴더와 설정 상속을 관리한다. 별도 창에서는 계층 편집 버튼이 작업창으로 연결된다.
+
+## Session overview tables
 
 The desktop Project Board offers **Work board**, **Sessions**, **Handoffs**,
-**Pixel Office** and **Hierarchy** views. **Open in new window** in the workspace
+and **Hierarchy** views. **Open in new window** in the workspace
 board header opens or focuses the dedicated board window. The system tray's
 **프로젝트 보드** menu opens the same window. Until a view has been saved, the board
 page inside the workspace opens on Work board and the separate board window
@@ -62,8 +68,7 @@ opens on Sessions. **Handoffs** shows the retained incoming-request history, and
 selected view is saved in the host's local board preferences; switching views
 does not change sessions or their parents.
 
-The session table groups registered Acedia sessions by project, with current
-execution state, last activity and the latest recorded incoming request. Project,
+The compact session list groups registered Acedia sessions by project. Each row shows a status icon, name, model and effort when known. Select a row to inspect its incoming queue, handoffs and last activity. Opening queued text does not mark it read. Saved Pixel Office views reopen on Work board from 1.8.2.96. Project,
 state, request-sender, task and folder filters work together. Sleeping/stopped
 visibility keeps the required parents of matching children. A parent is an
 organizational relationship, not evidence of who sent a request. An incoming

@@ -21,8 +21,7 @@ import { SessionOrganization } from "./components/SessionOrganization";
 import { ProjectBoardPage, type BoardHierarchyTarget } from "./components/ProjectBoardPage";
 import { boardViewedAgent, type BoardProjectManagement, type BoardSessionManagement } from './lib/workBoard';
 import { remoteAgentStatus, remoteAgentView } from './lib/remoteSessionProjection';
-import { PixelOffice, PixelOfficeIcon } from './components/PixelOffice';
-import { loadRightPanelView, LS_RIGHT_PANEL_VIEW } from './lib/pixelOffice';
+import { loadRightPanelView, LS_RIGHT_PANEL_VIEW } from './lib/rightPanelView';
 import { normalizeBoardPosition, normalizeProjectHierarchy, removeProjectRelationships, resolveProjectSettings, updateProjectHierarchy } from "./lib/projectHierarchy";
 import { launchOptionsProblem, normalizeLaunchOptions } from "./lib/launchOptions";
 import { sameQwenLocalModel, type QwenLocalModel } from "../electron/shared/qwen-local-model.mjs";
@@ -667,7 +666,6 @@ function App() {
   const [renameProjectId, setRenameProjectId] = useState<string | null>(null);
   const [filesOpen, setFilesOpen] = useState(loadFilesOpen);
   const [rightPanelView, setRightPanelView] = useState(loadRightPanelView);
-  const [organizationOffice, setOrganizationOffice] = useState(false);
   const [boardNavigation, setBoardNavigation] = useState<{ id: string; live: boolean; compose: boolean; serial: number } | null>(null);
   const [boardManagement, setBoardManagement] = useState<BoardSessionManagement | null>(null);
   const [boardProjectManagement, setBoardProjectManagement] = useState<{ projectId: string | null; action: BoardProjectManagement['action'] } | null>(null);
@@ -2503,7 +2501,6 @@ function App() {
   const showBoardHierarchy = useCallback((projectId?: string, sessionId?: string) => {
     setHierarchyTarget(current => ({ projectId, sessionId, serial: (current?.serial ?? 0) + 1 }));
     setOrganizationSelectedId(sessionId ?? null);
-    setOrganizationOffice(false);
     setWorkspaceMode('organization');
   }, []);
 
@@ -3179,7 +3176,6 @@ function App() {
 
   const openWorkBoard = useCallback(() => {
     setHierarchyTarget(null);
-    setOrganizationOffice(false);
     setWorkspaceMode('organization');
   }, []);
 
@@ -4673,7 +4669,6 @@ function App() {
       initialSessionId={target.sessionId}
       inspectorOnly={inspectorOnly}
       onCloseInspector={close}
-      onOpenNote={setStandaloneNoteId}
       onSelect={setOrganizationSelectedId}
       onOpenSession={requestSelectAgent}
       onOpenProperties={setPropertiesAgentId}
@@ -4787,13 +4782,10 @@ function App() {
       ) : workspaceMode === "organization" ? (
         <ProjectBoardPage
           hierarchyTarget={hierarchyTarget}
-          startInOffice={organizationOffice}
           onOpenWindow={openWorkBoardWindow}
           projectReferences={boardProjectReferences}
           renderHierarchy={(target, close) => renderBoardOrganization(target, true, close)}
           renderRelations={() => renderBoardOrganization({}, false)}
-          onDockOffice={() => { setRightPanelView('office'); setFilesOpen(true); setWorkspaceMode('sessions'); }}
-          onOpenNote={setStandaloneNoteId}
         />
       ) : (
         <TerminalArea
@@ -4831,22 +4823,13 @@ function App() {
         />
       )}
       {filesOpen && workspaceMode !== "organization" && (
-        <aside className="files-shell" style={{ width: (rightPanelView === 'office' ? Math.max(320, filesWidth) : filesWidth) + 7 }}>
+        <aside className="files-shell" style={{ width: filesWidth + 7 }}>
           <div
             className="files-resizer"
             onPointerDown={handleFilesResizeStart}
             title="Resize file tree"
           />
-          {rightPanelView === 'office' ? <div className="office-sidebar-content" style={{ width: Math.max(320, filesWidth) }}>
-            <nav className="file-tree-tabs office-sidebar-tabs" aria-label={text('오른쪽 패널 보기', 'Right panel views')}>
-              <button className="file-tree-tab" title="Files" onClick={() => setRightPanelView('files')}>🗀</button>
-              <button className="file-tree-tab" title="Source Control" onClick={() => setRightPanelView('scm')}>⎇</button>
-              <button className="file-tree-tab file-tree-tab-active" title="Pixel Office" aria-label="Pixel Office" aria-current="page"><PixelOfficeIcon/></button>
-            </nav>
-            <PixelOffice mode="sidebar" agents={agents} projects={projects} activeProjectId={activeProjectId} selectedId={organizationSelectedId}
-              onSelect={setOrganizationSelectedId} onOpenSession={requestSelectAgent} onOpenNote={setStandaloneNoteId}
-              onClose={() => setFilesOpen(false)} onExpand={() => { setFilesOpen(false); setHierarchyTarget(null); setOrganizationOffice(true); setWorkspaceMode('organization'); }}/>
-          </div> : <FileTreePanel
+          <FileTreePanel
             projects={projects}
             activeProject={activeProject}
             agents={agents}
@@ -4858,8 +4841,7 @@ function App() {
             onClose={() => setFilesOpen(false)}
             activeView={rightPanelView}
             onViewChange={setRightPanelView}
-            onOpenOffice={() => setRightPanelView('office')}
-          />}
+          />
         </aside>
       )}
       {isElectronRuntime() && showUsageBar && (

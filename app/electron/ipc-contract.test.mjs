@@ -23,7 +23,7 @@ describe("Electron IPC contract", () => {
     }
   });
   it('accepts bounded local board placement and rejects malformed coordinates or ordering', () => {
-    for (const viewMode of ['sessions', 'transfers', 'board', 'office'])
+    for (const viewMode of ['sessions', 'transfers', 'board'])
       expect(contract.assertInvokeRequest('project_board_preferences', { preferences: { viewMode } }).preferences.viewMode).toBe(viewMode);
     for (const viewMode of ['unknown', '', null, 42])
       expect(() => contract.assertInvokeRequest('project_board_preferences', { preferences: { viewMode } })).toThrow();
