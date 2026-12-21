@@ -75,7 +75,23 @@ export function SessionDeliveryNotice({ agentId }: { agentId: string }) {
   return <><InboxQueue agentId={agentId} /><LatestDelivery agentId={agentId} /></>;
 }
 
+function DeliveryText({ agentId, messageId }: { agentId: string; messageId: string }) {
+  const { text } = useAppLanguage();
+  const [body, setBody] = useState<string | null>();
+  useEffect(() => {
+    let active = true;
+    void invoke<string | null>('session_delivery_text', { id: agentId, messageId })
+      .then(value => { if (active) setBody(value); })
+      .catch(() => { if (active) setBody(null); });
+    return () => { active = false; };
+  }, [agentId, messageId]);
+  return <pre className="session-delivery-text" tabIndex={0}>{body === undefined
+    ? text('원문을 불러오는 중…', 'Loading original…')
+    : body ?? text('보관된 원문을 찾을 수 없습니다.', 'Original unavailable.')}</pre>;
+}
+
 function LatestDelivery({ agentId }: { agentId: string }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [records, setRecords] = useState<SessionDelivery[]>([]);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const { text } = useAppLanguage();
@@ -99,6 +115,7 @@ function LatestDelivery({ agentId }: { agentId: string }) {
     return () => { cancelled = true; unsubscribe?.(); };
   }, [agentId]);
   const record = records[0];
+  if (record && record.sourceId !== agentId && record.targetId !== agentId) return null;
   if (!record || record.reason === 'queue-cleared' || record.reason === 'queue-expired' || dismissed === record.deliveryId + ':' + record.status) return null;
   const bad = isDeliveryWarning(record);
   const stages = [
@@ -115,11 +132,21 @@ function LatestDelivery({ agentId }: { agentId: string }) {
         : text(`${record.sourceName}에서 받은 작업`, `Task from ${record.sourceName}`)}</strong>
       <span>{text(deliveryStatusMessage(record, false), deliveryStatusMessage(record, true))}{bad && record.reason && !isMailboxConversationChanged(record) ? ` · ${record.reason}` : ''}</span>
     </div>
+    {record.messageId && <div className="session-delivery-controls">
+      <time>{new Date(record.createdAt).toLocaleTimeString()}</time>
+      {record.transport === 'native' && <span>Native API</span>}
+      <button type="button" aria-expanded={expanded === record.messageId}
+        onClick={() => setExpanded(expanded === record.messageId ? null : record.messageId!)}>
+        {expanded === record.messageId ? text('원문 접기', 'Hide original') : text('원문 보기', 'Show original')}
+      </button>
+    </div>}
     <ol aria-label={text('전달 진행 상태', 'Delivery progress')}>
       {stages.map(stage => <li key={stage.en} className={stage.at ? 'confirmed' : ''}>
         <span aria-hidden='true'>{stage.at ? '✓' : '○'}</span> {text(stage.ko, stage.en)}
       </li>)}
     </ol>
+    {record.messageId && expanded === record.messageId &&
+      <DeliveryText key={agentId + record.messageId} agentId={agentId} messageId={record.messageId} />}
     <button type='button' aria-label={text('전달 안내 닫기', 'Dismiss delivery notice')}
       onClick={() => setDismissed(record.deliveryId + ':' + record.status)}>×</button>
   </div>;

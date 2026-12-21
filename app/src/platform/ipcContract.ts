@@ -9,7 +9,7 @@ export type RuntimeCommand =
   | "session_notifications_get" | "session_notifications_set" | "answer_question"
   | "session_favorites_init" | "session_favorite_set" | "session_notes_get" | "session_notes_save"
   | "capacity_retry_get" | "capacity_retry_cancel"
-  | "session_deliveries_get" | "session_queue_get" | "session_queue_clear" | "session_queue_resume"
+  | "session_delivery_text" | "session_deliveries_get" | "session_queue_get" | "session_queue_clear" | "session_queue_resume"
   | "task_orchestration"
   | "saved_commands_get" | "saved_commands_set" | "saved_command_resolve" | "project_startup_claim"
   | "browser_preferences_get" | "browser_preferences_set"
@@ -264,6 +264,9 @@ export type ChatImageSource = { path?: string; dataUrl?: string; url?: string };
 export type TerminalPathResolution = { kind: "image" | "html" | "markdown" | "folder" | "file"; path: string };
 
 export type ChatSessionMessage = {
+  transport?: 'native';
+  readAt?: number | null;
+  startedAt?: number | null;
   deliveryId: string;
   messageId?: string;
   sourceId: string;

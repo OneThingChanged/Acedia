@@ -1238,6 +1238,7 @@ function qwenCanSubmit(entry) {
     && hook.session_id === agentSessionIds.get(entry.id);
 }
 const sessionMessages = new SessionMessages({
+  hasNativeChannel: (id, conversationId) => !!accountPool.nativeChannelFor(id, conversationId),
   qwen: { submit: record => submitQwen(record, deliveryContext, qwenCanSubmit), read: currentQuestion },
   observe: record => delegatedWork.transfer(record, true),
   readActivity: (id, targets, task) => projectBoard.referenceRead(id, targets, task),
@@ -5927,6 +5928,8 @@ async function invokeCommand(event, command, rawArgs) {
       const cleared = sessionMessages.clearQueue(args.id, args.through);
       return { cleared, ...sessionMessages.queueSummary(args.id) };
     }
+    case 'session_delivery_text':
+      return sessionMessages.originalFor(args.id, args.messageId);
     case 'session_deliveries_get':
       { const notices = (await sessionMessages.list(args.id)).map(value => sessionMessages.notice(value));
         return [...new Map([...sessionDeliveries.list(args.id), ...notices].map(value => [value.sourceId + ':' + value.requestKey, value])).values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20); }

@@ -603,3 +603,33 @@ it.runIf(process.platform === 'win32')('verifies Windows PowerShell callers agai
   expect((await f.call('message-receive', {}, 'receiver')).messages[0].message).toBe(text);
   console.log('POWERSHELL_SESSION_MESSAGE_UTF8', JSON.stringify({ legacyStatus: legacy.status, explicitUtf8Status: fixed.status, preserved: fixed.sha256 === hash(text) }));
 }, 20000);
+
+it('pins automatic native handoffs even while busy and keeps the original read-only', async () => {
+  const f = fixture();
+  f.options.context('receiver').entry.poolRouted = true;
+  f.service.hasNativeChannel = (id, thread) => id === 'receiver' && thread === 'conversation';
+  f.service.prepare = async () => ({ ready: false, reason: 'turn-working' });
+  const body = { sessionId: 'receiver', message: text, requestKey: 'auto-busy', waitMs: 0 };
+  const result = await f.call('message-send', body);
+  expect(result.transport).toBe('native');
+  expect(f.notify).not.toHaveBeenCalled();
+  expect(f.service.notice(result)).toMatchObject({ messageId: result.messageId, transport: 'native' });
+  expect(f.service.originalFor('other', result.messageId)).toBeNull();
+  for (const id of ['sender', 'receiver']) expect(f.service.originalFor(id, result.messageId)).toBe(text);
+  expect(f.service.findRecord(result.messageId).readAt).toBeNull();
+  f.service.hasNativeChannel = () => false;
+  f.service.prepare = async (_, options) => ({ ready: options.transport === 'native' });
+  f.notify.mockResolvedValue({ status: 'unconfirmed', reason: 'timeout' });
+  await f.service.wake('receiver', [0]);
+  await f.call('message-send', body);
+  expect(f.notify).toHaveBeenCalledTimes(1);
+  expect(f.notify).toHaveBeenCalledWith('sender', expect.objectContaining({ transport: 'native', expectedConversationId: 'conversation' }));
+});
+
+it('uses the normal notification path without an eligible native channel', async () => {
+  const f = fixture();
+  f.options.context('receiver').entry.poolRouted = true;
+  await f.call('message-send', { sessionId: 'receiver', message: text, requestKey: 'no-channel' });
+  expect(f.notify).toHaveBeenCalledTimes(1);
+  expect(f.notify.mock.calls[0][1].transport).toBeUndefined();
+});

@@ -43,3 +43,11 @@ it('keeps code, links, tables and explicit Markdown hard breaks valid in receive
   expect(html).toContain('<table>'); expect(html).toContain('Docs/Report.md');
   expect(html).toContain('first\nsecond\n'); expect(html).not.toContain('first<br/>');
 });
+
+it('distinguishes an actual read from a response that has not started', () => {
+  const sessionMessage = { ...block.sessionMessage!, messageId: 'm', transport: 'native' as const, readAt: 100 };
+  const html = renderToStaticMarkup(<ChatSessionMessage block={{ ...block, sessionMessage }} />);
+  expect(html).toContain('Native API');
+  expect(html).toContain('✓ 원문 읽음');
+  expect(html).toContain('○ 응답 시작');
+});

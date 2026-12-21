@@ -683,6 +683,26 @@ export function ChatView({
     };
   }, [agentId, active, sessionId]);
 
+  // Receipt changes don't necessarily touch the transcript. Update only the matching card.
+  useEffect(() => {
+    if (!active) return;
+    let disposed = false;
+    const stop = listen<import('../lib/sessionDelivery').SessionDelivery>('agent:session-delivery', ({ payload }) => {
+      if (disposed || payload.targetId !== agentId || !payload.messageId || !(payload.readAt || payload.startedAt)) return;
+      const current = blocksRef.current;
+      const index = current.findIndex(b => b.sessionMessage?.messageId === payload.messageId);
+      if (index < 0) return;
+      const card = current[index].sessionMessage!;
+      const readAt = card.readAt || payload.readAt, startedAt = card.startedAt || payload.startedAt;
+      if (readAt === card.readAt && startedAt === card.startedAt) return;
+      const next = current.slice();
+      next[index] = { ...current[index], sessionMessage: { ...card, readAt, startedAt } };
+      blocksRef.current = next;
+      setBlocks(next);
+    });
+    return () => { disposed = true; void stop.then(fn => fn()).catch(() => {}); };
+  }, [active, agentId]);
+
   // Instant refresh when the transcript file changes on disk (fs.watch push),
   // instead of waiting for the 3s poll. Only the focused pane subscribes.
   useEffect(() => {

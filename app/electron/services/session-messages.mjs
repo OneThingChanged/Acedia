@@ -94,9 +94,9 @@ export function sessionMessageText(body) {
  * that prompt by the receiver's hook, a long one stays in the inbox. Terminal
  * delivery receipts are pushed into the message record as they change. */
 export class SessionMessages {
-  constructor({ file, sessionFor, context, notify, qwen = null, start = null, startBlocker = () => null, prepare = null, receipt = async () => null, publish = () => {}, observe = () => {}, readActivity = (_id, _targets, task) => task(), now = Date.now,
+  constructor({ file, sessionFor, context, notify, qwen = null, start = null, startBlocker = () => null, hasNativeChannel = () => false, prepare = null, receipt = async () => null, publish = () => {}, observe = () => {}, readActivity = (_id, _targets, task) => task(), now = Date.now,
     wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-    Object.assign(this, { file, sessionFor, context, notify, qwen, start, startBlocker, prepare, receipt, publish, observe, readActivity, now, wait });
+    Object.assign(this, { file, sessionFor, context, notify, qwen, start, startBlocker, hasNativeChannel, prepare, receipt, publish, observe, readActivity, now, wait });
     this.records = []; this.inflight = new Map(); this.targets = new Set(); this.waking = new Set(); this.sequence = 0; this.closed = false;
     this.persisted = new Map();
     this.archive = new SessionMessageArchive(file + '.archive.sqlite', validRecord);
@@ -265,10 +265,15 @@ export class SessionMessages {
     const archived = this.archiveRead(() => this.archive.select({ recent: true, limit, exclude: this.records.map(r => r.messageId) }));
     return [...hot, ...archived].sort((a, b) => a.sequence - b.sequence).slice(-limit);
   }
+  originalFor(sessionId, messageId) {
+    const r = this.findRecord(messageId);
+    if (!r || r.cancelledAt || (r.sourceId !== sessionId && r.targetId !== sessionId)) return null;
+    return r.message;
+  }
   notice(value) {
     return { ...value.delivery, deliveryId: value.delivery?.deliveryId || value.messageId, requestKey: 'text_' + value.messageId.replace(/-/g, ''),
       sourceId: value.sourceId, targetId: value.targetId, sourceName: value.sourceName, targetName: value.targetName,
-      createdAt: value.createdAt, savedAt: value.createdAt, readAt: value.readAt, isMessage: true,
+      createdAt: value.createdAt, savedAt: value.createdAt, messageId: value.messageId, transport: value.transport, readAt: value.readAt, isMessage: true,
       status: value.delivery?.status === 'notification-error' ? 'failed' : value.delivery?.status === 'inbox' ? 'saved' : value.delivery?.status };
   }
   #state(record, delivery) {
@@ -433,7 +438,7 @@ export class SessionMessages {
           || !context.conversationId && current?.conversationId && !status?.firstMessageReady) {
           this.#state(record, { status: 'notification-error', reason: 'session-or-conversation-changed', nothingSent: true }); return;
         }
-        clearDraft = record.pinProvider !== 'qwen' && replaceDraft && status?.reason === 'composer-draft';
+        clearDraft = !record.transport && record.pinProvider !== 'qwen' && replaceDraft && status?.reason === 'composer-draft';
         if (clearDraft && current.entry.lastInputAt !== inputAt) { this.#queue(record, 'input-changed'); return; }
         if (!status?.ready && !clearDraft) {
           this.#queue(record, status?.reason || 'startup-pending', status?.retryAt); return;
@@ -609,10 +614,15 @@ export class SessionMessages {
     if (notify && (!qwen && !['codex', 'claude'].includes(target.aiToolId) || !context?.entry && !needsStart || context?.entry?.ssh || target.sshHostId)) throw fail('자동 알림은 로컬 Codex·Claude 및 Codex의 직속 Qwen 자식에 지원합니다. 비활성 대상은 startIfOffline:true로 시작하거나 notify:false로 저장하세요.', 409);
     if (needsStart && !this.start) throw fail('비활성 세션 시작 기능을 사용할 수 없습니다.', 503);
     if (body.expectedConversationId && context?.conversationId !== body.expectedConversationId) throw fail('받는 대화가 변경되었습니다. 다시 조회하세요.', 409);
+    // Pin once, before enqueueing. A busy channel waits for idle. Retrying the
+    // same request must never switch transport after a possible submission.
+    const useNative = body.transport === 'native' || (notify && !body.replaceDraft &&
+      target.aiToolId === 'codex' && context?.entry?.poolRouted && context.conversationId &&
+      this.hasNativeChannel(body.sessionId, context.conversationId));
     const record = { messageId: randomUUID(), sequence: ++this.sequence, requestKey: body.requestKey, sourceId, sourceName: source.name || sourceId,
       targetId: body.sessionId, targetName: target.name || body.sessionId, message, sha256: sha(message), signature, notify,
       ...(body.startIfOffline === true ? { startIfOffline: true } : {}),
-      ...(body.transport ? { transport: body.transport } : {}),
+      ...(useNative ? { transport: 'native' } : {}),
       ...(needsStart ? { activation: { status: 'pending' } } : {}),
       ...(body.replyTo ? { replyTo: body.replyTo } : {}), createdAt: this.now(), readAt: null,
       ...(notify ? { pinConversationId: context?.conversationId ?? null, pinStartedAt: Number.isFinite(context?.entry?.startedAt) ? context.entry.startedAt : null, pinProvider: target.aiToolId } : {}),

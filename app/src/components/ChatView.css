@@ -10,7 +10,9 @@
 .chat-view-modern .chat-turn.user:hover .chat-user-actions, .chat-view-modern .chat-turn.user:focus-within .chat-user-actions { opacity: 1; }
 .chat-view-modern .chat-user-text { word-break: keep-all; }
 .chat-view-modern .chat-session-message { box-sizing: border-box; width: 100%; min-width: 0; padding: 14px 18px; border: 1px solid color-mix(in srgb, var(--app-accent) 35%, var(--app-border)); border-left: 3px solid var(--app-accent); border-radius: 12px; background: var(--app-panel); color: var(--app-text); overflow-wrap: anywhere; }
-.chat-session-message-head { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--app-muted); }
+.chat-session-message-stages { display: flex; flex-wrap: wrap; gap: 5px 14px; margin-top: 12px; font-size: 12px; color: var(--app-success, #3fb950); }
+.chat-session-message-stages [data-confirmed="false"] { color: var(--app-muted); }
+.chat-session-message-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11px; color: var(--app-muted); }
 .chat-session-message-head .chat-copy-button { margin-left: auto; }
 .chat-session-message-received { border: 1px solid var(--app-border); padding: 1px 6px; border-radius: 5px; }
 .chat-session-message-route { display: flex; flex-wrap: wrap; gap: 6px; margin: 9px 0 12px; font-size: 13px; }

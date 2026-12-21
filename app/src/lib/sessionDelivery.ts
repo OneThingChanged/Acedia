@@ -2,6 +2,8 @@ import { accountBlockMessage, isAccountBlockReason } from './sessionLaunchAccoun
 
 export type SessionDelivery = {
   deliveryId: string;
+  messageId?: string;
+  transport?: 'native';
   requestKey: string;
   sourceId: string;
   sourceName: string;

@@ -61,7 +61,10 @@ export function presentChatSessionMessages(result, { agentId, messages, deliveri
       deliveryId, ...(messageId ? { messageId } : {}),
       sourceId: delivery.sourceId, sourceName: delivery.sourceName || delivery.sourceId,
       targetId: delivery.targetId, targetName: delivery.targetName || delivery.targetId,
-      message, createdAt: delivery.createdAt,
+      message, createdAt: record?.createdAt ?? delivery.createdAt,
+      ...(record?.transport === 'native' ? { transport: 'native' } : {}),
+      ...(!record?.readAt ? {} : { readAt: record.readAt }),
+      ...((delivery.startedAt || record?.delivery?.startedAt) ? { startedAt: delivery.startedAt || record.delivery.startedAt } : {}),
     } };
   });
   return changed ? { ...result, blocks } : result;
