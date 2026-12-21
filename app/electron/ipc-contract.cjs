@@ -442,11 +442,15 @@ function assertInvokeRequest(command, rawArgs) {
       assertId(args);
       if (typeof args.favorite !== 'boolean') throw new TypeError("Invalid favorite");
       break;
+    case "session_queue_get":
+      assertId(args);
+      if (args.sequence !== undefined && (!Number.isSafeInteger(args.sequence) || args.sequence < 1)) throw new TypeError('Invalid message sequence');
+      if (args.previews !== undefined && typeof args.previews !== 'boolean') throw new TypeError('Invalid queue preview flag');
+      break;
     case "session_notes_get":
     case "session_notifications_get":
     case "capacity_retry_get":
     case "capacity_retry_cancel":
-    case "session_queue_get":
     case "session_deliveries_get":
     case "session_notifications_set":
       assertId(args);

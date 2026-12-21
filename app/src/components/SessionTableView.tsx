@@ -36,7 +36,7 @@ export function SessionTableView({ data, mode, projectId, query, visible, filter
     const t = latestIncoming(data, s.id), context = !rows.direct.has(s.id);
     return <tr key={s.id} data-table-session-id={s.id} data-selected={selectedId === s.id} data-context={context}
       onClick={e => { if (!(e.target as Element).closest('button')) onChoose(s.id, e.currentTarget); }} onDoubleClick={() => onOpen(s.id)}>
-      <td>{identity(s, t, context)}</td><td className="st-origin">{origin(t)}</td><td>{state(s)}<small>{step(s)}</small>{s.runtime !== 'running' && <small>{s.runtime === 'sleeping' ? 'Sleeping' : text('중지', 'Stopped')}</small>}</td><td>{time(s.lastActivityAt || s.updatedAt)}</td>
+      <td>{identity(s, t, context)}</td><td className="st-origin">{origin(t)}</td><td>{state(s)}<small>{step(s)}</small>{s.messageQueue && <small className="wb-queue-count">{text('수신 대기', 'Queued')} {s.messageQueue.waiting} · {text('보류', 'Held')} {s.messageQueue.held}</small>}{s.runtime !== 'running' && <small>{s.runtime === 'sleeping' ? 'Sleeping' : text('중지', 'Stopped')}</small>}</td><td>{time(s.lastActivityAt || s.updatedAt)}</td>
     </tr>;
   };
   return <section className="session-table-view" aria-label={text(mode === 'sessions' ? '프로젝트별 세션 표' : '업무 전달 표', mode === 'sessions' ? 'Sessions by project' : 'Handoff history')}>

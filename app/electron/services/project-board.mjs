@@ -39,8 +39,8 @@ function completionReviews(items) {
 
 /** Host-owned, bounded projection. No transcripts, tool arguments, credentials or PTY subscriptions. */
 export class ProjectBoard {
-  constructor({ file, catalog, live, hook, runs, waitingSince = () => 0, delegations = () => [], delegationError = () => null, transfers = () => [], transferContent = () => null, runtimeInfo = () => ({}), onCompletionsReviewed = () => {}, now = Date.now }) {
-    Object.assign(this, { file, catalog, live, hook, runs, waitingSince, delegations, delegationError, transfers, transferContent, runtimeInfo, onCompletionsReviewed, now });
+  constructor({ file, catalog, live, hook, runs, waitingSince = () => 0, delegations = () => [], delegationError = () => null, queues = () => new Map(), transfers = () => [], transferContent = () => null, runtimeInfo = () => ({}), onCompletionsReviewed = () => {}, now = Date.now }) {
+    Object.assign(this, { file, catalog, live, hook, runs, waitingSince, delegations, delegationError, queues, transfers, transferContent, runtimeInfo, onCompletionsReviewed, now });
     this.data = { version: 2, acknowledged: {}, preferences: {}, results: {}, inbox: {} };
     this.observed = new Map();
     this.devices = new Map();
@@ -300,6 +300,11 @@ export class ProjectBoard {
     for (const session of sessions) if (delegated.has(session.id)) session.delegatedWait = delegated.get(session.id);
     const delegations = this.delegations().filter(t => byId.has(t.from) && byId.has(t.to));
     const references = [...this.references.values()].filter(r => byId.has(r.from) && byId.has(r.to)).map(({ readers, ...r }) => ({ ...r, active: readers > 0 }));
+    const queues = this.queues();
+    for (const session of sessions) {
+      const queue = queues.get(session.id);
+      if (queue) session.messageQueue = queue;
+    }
     const value = { sessions, projects: (source.projects || []).map(p => ({ id: p.id, name: short(p.name, 200), folder: short(p.folder || p.remoteFolder, 4096),
       ...(p.sshHostId ? { sshHostId: short(p.sshHostId, 256), remoteFolder: short(p.remoteFolder, 4096) } : {}),
       ...(p.hierarchy?.parentId ? { hierarchy: { parentId: short(p.hierarchy.parentId, 256) } } : {}) })),

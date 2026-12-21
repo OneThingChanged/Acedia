@@ -16,6 +16,7 @@ function boardProjectGrid(count: number, columns = Math.max(1, Math.min(3, Math.
 }
 export type BoardState = 'idle' | 'working' | 'background' | 'waiting' | 'waiting_external' | 'paused' | 'review' | 'responded' | 'completed' | 'interrupted' | 'failed' | 'unknown' | 'planned';
 export type BoardSession = {
+  messageQueue?: { waiting: number; held: number; through: number };
   id: string; projectId: string; name: string; provider: string; parentId: string | null; folder: string;
   runtime: string; state: BoardState; updatedAt: number; summary: string; reason: string;
   fingerprint: string; needsAttention: boolean; unreviewedResults?: number;
@@ -60,6 +61,7 @@ export function boardDisplayState(session: BoardSession, unreadResults: number):
   return session.state === 'review' && unreadResults === 0 ? 'responded' : session.state;
 }
 export function boardTransferLabel(t: BoardTransfer): [string, string] {
+  if (t.status === 'queued' && t.reason === 'legacy-backlog') return ['이전 메시지 보류 · 자동 전달 안 됨', 'Held after update · automatic delivery paused'];
   if (t.status === 'queued' && t.reason === 'target-starting') return ['세션 시작 중', 'Starting session'];
   if (t.status === 'queued' && t.reason === 'startup-pending') return ['입력 준비 확인 중', 'Checking input readiness'];
   if (t.status === 'queued') return ['입력 준비 후 전달 대기', 'Queued until input is ready'];

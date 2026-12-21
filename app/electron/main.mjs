@@ -757,6 +757,7 @@ const projectBoard = new ProjectBoard({ file: path.join(hookBaseDir, 'project-bo
   },
   delegations: pendingDelegations,
   delegationError: () => delegatedWork.error ? '하달 상태 기록을 확인할 수 없어 완료 알림을 보류합니다. delegated-work.json을 확인하세요.' : null,
+  queues: () => sessionMessages.boardQueues(),
   transfers: () => [
     ...[...sessionDeliveries.records.values()].filter(r => !r.requestKey.startsWith('text_')).slice(-50).map(r => ({ id: r.deliveryId, from: r.sourceId, to: r.targetId, summary: r.summary, status: r.status, reason: r.reason, savedAt: r.createdAt, sentAt: r.sentAt, receivedAt: r.receivedAt, startedAt: r.startedAt })),
     ...sessionMessages.recentRecords(50).map(r => ({ id: r.messageId, from: r.sourceId, to: r.targetId, status: r.delivery?.status, reason: r.delivery?.reason,
@@ -5912,6 +5913,8 @@ async function invokeCommand(event, command, rawArgs) {
       return taskOrchestration.handle({ action: args.action, body: args.body, operator: true });
     }
     case 'session_queue_get':
+      if (args.sequence !== undefined) return sessionMessages.queuedText(args.id, args.sequence);
+      if (args.previews === true) return sessionMessages.queuePreviews(args.id);
       return sessionMessages.queueSummary(args.id);
     case 'session_queue_resume':
     case 'session_queue_clear': {

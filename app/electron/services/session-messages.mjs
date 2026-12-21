@@ -198,6 +198,28 @@ export class SessionMessages {
     if (!this.sessionFor(agentId)) throw fail('호출 세션을 찾을 수 없습니다.', 404);
     return action === 'message-send' ? this.send(agentId, body) : action === 'message-receive' ? this.receive(agentId, body) : Promise.reject(fail('지원하지 않는 메시지 작업입니다.', 404));
   }
+  boardQueues() {
+    const queues = new Map();
+    for (const r of this.records) {
+      if (!queued(r)) continue;
+      const q = queues.get(r.targetId) || { waiting: 0, held: 0, through: 0 };
+      if (r.held) q.held++; else q.waiting++;
+      q.through = r.sequence;
+      queues.set(r.targetId, q);
+    }
+    return queues;
+  }
+  queuedText(id, sequence) {
+    if (this.closed || this.unavailable) throw fail('Mailbox unavailable', 503);
+    return this.records.find(r => r.sequence === sequence && r.targetId === id && queued(r))?.message ?? null;
+  }
+  queuePreviews(id) {
+    if (this.closed || this.unavailable) throw fail('Mailbox unavailable', 503);
+    return this.records.filter(r => r.targetId === id && queued(r)).map(r => ({
+      sequence: r.sequence, sender: r.sourceName, createdAt: r.createdAt, held: !!r.held,
+      reason: r.delivery.reason || '', preview: r.message.slice(0, 240) + (r.message.length > 240 ? '…' : ''),
+    }));
+  }
   queueSummary(id) {
     const rows = this.records.filter(r => r.targetId === id && queued(r));
     const head = this.records.find(r => r.targetId === id && blocksQueue(r));

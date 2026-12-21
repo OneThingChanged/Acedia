@@ -85,6 +85,11 @@ it('holds a legacy offline backlog across restart without blocking fresh request
   const first = new SessionMessages(f.options);
   await first.poll();
   expect(first.queueSummary('receiver')).toMatchObject({ count: 2, held: 2 });
+  expect(first.boardQueues().get('receiver')).toEqual({ waiting: 0, held: 2, through: 2 });
+  expect(first.queuePreviews('receiver').map(r => r.sequence)).toEqual([1, 2]);
+  expect(first.queuedText('receiver', 1)).toBe(text);
+  expect(first.queuedText('sender', 1)).toBeNull();
+  expect(first.queueSummary('receiver').count).toBe(2);
   expect((await first.receive('receiver', {})).messages).toHaveLength(0);
   expect(f.notify).not.toHaveBeenCalled();
   first.close();

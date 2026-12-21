@@ -8,6 +8,7 @@ import { ProviderLogo } from './ProviderLogo';
 import './ProjectBoardPage.css';
 import './BackgroundWork.css';
 import { backgroundWaitingLabels } from '../lib/agentActivity';
+import { QueueSidebar, SidebarDivider } from './QueueSidebar';
 import { SessionTableView } from './SessionTableView';
 import { PixelOffice } from './PixelOffice';
 import { boardOfficeData } from '../lib/boardOffice';
@@ -636,6 +637,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffi
         {viewMode === 'board' && motionSwitch}</div>
       <div className="wb-device-strip"><span>{text('컴퓨터 사용', 'Computer activity')}</span>{!data?.devices.length ? <small>{text('현재 수신된 사용 신호 없음', 'No current activity signals')}</small> : data.devices.map((device, i) => <button key={`${device.sessionId}:${i}`} onClick={() => choose(device.sessionId)}>{device.kind === 'desktop' ? '🖱' : '🌐'} {sessionsById.get(device.sessionId)?.name} · {device.tool}{device.state === 'unconfirmed' ? ` · ${text('종료 신호 확인 필요', 'Awaiting end signal')}` : ''}</button>)}</div>
     </section>
+    {!editingHierarchy && <SidebarDivider/>}
     {editingHierarchy && renderHierarchy && !showRelations && viewMode !== 'office' ? <div className="wb-inspector wb-hierarchy-inspector" aria-label={text('계층 편집', 'Edit hierarchy')}>
       {renderHierarchy(editingHierarchy, () => setEditingHierarchy(null))}
     </div> : <aside className="wb-inspector" ref={inspector} aria-label={text('내 확인', 'Your attention')}>
@@ -644,6 +646,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, startInOffi
         <div className="wb-detail-state" data-child-wait={selectedSession.state !== 'background' && !!selectedSession.delegatedWait?.count || undefined}><StateIcon state={boardDisplayState(selectedSession, itemsBySession.get(selectedSession.id)?.filter(i => i.kind === 'result').length || 0)}/><strong>{text(...labels[boardDisplayState(selectedSession, itemsBySession.get(selectedSession.id)?.filter(i => i.kind === 'result').length || 0)])}</strong><span>{selectedSession.runtime === 'sleeping' ? 'Sleeping' : selectedSession.runtime}</span></div>
         <p className="wb-copy">{step(selectedSession)}</p><button className="wb-locate" onClick={() => locate(selectedSession.id)}>{text('보드에서 찾기', 'Locate on board')}</button>
         {renderHierarchy && <button onClick={() => manageSession({ id: selectedSession.id, action: 'hierarchy' })}>{text('계층 편집', 'Edit hierarchy')}</button>}
+        <QueueSidebar key={selectedSession.id} session={selectedSession}/>
         {!!transfersBySession.get(selectedSession.id)?.length && <section className="wb-transfers"><h3>{text('업무 전달', 'Handoffs')}</h3>{[...(transfersBySession.get(selectedSession.id) || [])].reverse().slice(0, 8).map(t => <p key={t.id} data-status={t.status}>
           <button onClick={() => { choose(t.to); setSelectedTransferId(t.id); }}>{t.from === selectedSession.id ? '→' : '←'} {sessionsById.get(t.from === selectedSession.id ? t.to : t.from)?.name} · {text(...transferTitle(t, sessionsById.get(t.from)?.name || text('이전 세션', 'Former session')))}
             {t.summary?.trim() && <small>{t.savedAt ? new Date(t.savedAt).toLocaleString() : ''} · #{t.id.slice(0, 8)}</small>}</button><br/>{text(...boardTransferLabel(t))}{t.reason && <small> · {t.reason}</small>}</p>)}</section>}
