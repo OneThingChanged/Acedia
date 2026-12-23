@@ -9,7 +9,7 @@ const INVOKE_COMMANDS = Object.freeze([
   "notification_preferences_get", "notification_preferences_set", "power_policy_status", "notification_policy_check",
   "session_notifications_get", "session_notifications_set", "session_favorites_init", "session_favorite_set", "session_notes_get", "session_notes_save", "answer_question",
   "capacity_retry_get", "capacity_retry_cancel",
-  "session_delivery_text", "session_deliveries_get", "session_queue_get", "session_queue_clear", "session_queue_resume",
+  "external_mailbox", "session_delivery_text", "session_deliveries_get", "session_queue_get", "session_queue_clear", "session_queue_resume",
   "task_orchestration",
   "open_project_board", "project_board_snapshot", "project_board_delegated_wait", "project_board_transfer_detail", "project_board_ack", "project_board_ack_results", "project_board_preferences", "project_board_open_session", "project_board_session_action", "project_board_manage_session", "project_board_manage_project",
   "project_board_question", "project_board_retry_transfer",
@@ -441,6 +441,12 @@ function assertInvokeRequest(command, rawArgs) {
     case "session_favorite_set":
       assertId(args);
       if (typeof args.favorite !== 'boolean') throw new TypeError("Invalid favorite");
+      break;
+    case "external_mailbox":
+      if (!['list','register','revoke'].includes(args.action)) throw new TypeError('Invalid mailbox action');
+      if (args.action === 'revoke') assertId(args);
+      if (args.action === 'register' && (typeof args.projectId !== 'string' || typeof args.name !== 'string'))
+        throw new TypeError('Missing registration fields');
       break;
     case "session_delivery_text":
       assertId(args);

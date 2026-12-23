@@ -1054,3 +1054,17 @@ workspace snapshot 저장과 첫 터미널 시작 시도가 끝난 뒤 결과를
 위 실제 Electron 검사를 통과했다. 분산 계정의 native CLI 도구·계정 전환·대화 복원
 검사는 [계정 분산 문서](account-pool.md)에 기록한다. 설치 파일 배포와 공개 업데이트
 검증 결과는 [1.8.1.48 릴리스 문서](release-1-8-1-48.md)에 기록한다.
+
+## Claude Desktop 외부 세션 (1.8.2.100)
+
+Windows의 같은 PC에서 Acedia를 실행하고 Claude Desktop에 Node.js를 실행할 수 있는 환경을 준비한다.
+
+1. Acedia 작업창의 **설정 → 에이전트 → Claude Desktop · MCP**에서 로컬 프로젝트를 고르고 연결 이름을 입력한 뒤 **외부 세션 등록**을 누른다.
+2. 일회 표시되는 설정을 복사한다. Claude Desktop 설정에서 개발자 설정 파일 `claude_desktop_config.json`을 연다. 기존 설정이 있으면 `mcpServers` 내부에 새 서버 항목만 병합한다. 기존 구성을 덮어쓰지 않는다. 토큰이 포함되므로 채팅, 저장소, 프로젝트 공용 설정에 넣지 않는다.
+3. Claude Desktop을 완전히 종료하고 다시 연다. 로컬 Code 탭에서 새 연결의 `acedia_sessions_list`를 호출해 등록 이름과 프로젝트, 대상의 ID와 실행 여부를 확인한다.
+4. **메시지 전송**은 `acedia_session_message_send`에 대상 `sessionId`, 원문 `message`, 중복 방지용 `requestKey`를 지정한다. 같은 요청을 다시 확인할 때는 같은 키와 본문을 쓴다. 응답이 필요하면 대상에게 원래 발신 ID와 `replyTo`로 회신하도록 요청한다.
+5. **답장 확인**은 `acedia_session_message_receive`로 한다. 기본값은 안 읽은 메시지 조회와 읽음 처리다. `markRead:false`는 미리보기, `unreadOnly:false`는 지난 기록, `direction:"outbox"`는 발신 기록과 전달 상태를 조회한다. Desktop 대화는 자동으로 깨어나지 않는다.
+
+한 연결의 권한과 수신함은 이 MCP 서버를 사용하는 모든 대화에 공유된다. 프로젝트별로 연결을 나누고 접근시키려는 클라이언트에만 설정한다. 이 연결은 Desktop의 기존 대화 기록을 가져오거나 CLI를 조작하지 않는다. 등록한 프로젝트의 로컬 Codex·Claude 세션만 대상이며 외부에서 세션 시작, 파일 경로 전송, 승인 처리는 지원하지 않는다.
+
+설정의 **새로고침**으로 마지막 호출 시각을 확인한다. 연결 정보를 잃어버리면 **연결 해제** 후 새로 등록하고 Desktop의 기존 항목을 교체한다. 해제하면 인증이 차단되며 전송이 끝난 메시지 기록은 유지된다. 아직 제출되지 않은 대기 건은 다음 전달 검사에서 권한을 재확인한다.

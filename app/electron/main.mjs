@@ -1,3 +1,4 @@
+import { ExternalMailbox } from './services/external-mailbox.mjs';
 import { processChildren, sessionProcesses, terminationTargets, terminateWindowsProcesses } from "./services/resource-processes.mjs";
 import { gifClipboardHtml, readClipboardGif, terminalClipboardText } from './services/clipboard-gif.mjs';
 import { listSubagents } from './services/subagent-monitor.mjs';
@@ -1167,7 +1168,16 @@ const remoteSessionCreateBroker = new RemoteSessionCreateBroker({
   dispatch: dispatchRemoteSessionCreate,
   timeoutMs: 45_000,
 });
+const externalMail = new ExternalMailbox({
+  file: path.join(app.getPath('userData'), 'external-mailboxes.json'),
+  script: path.join(path.dirname(browserMcpScriptPath), 'desktop-mail-mcp.mjs'),
+  catalog: () => monitorService?.state || {},
+  active: id => !!ptys.get(id)?.process && !ptys.get(id)?.ssh,
+  messages: () => sessionMessages,
+});
 function deliveryContext(id) {
+  const peer = externalMail.lookup(id);
+  if (peer) return { name: peer.name, projectName: 'External MCP', entry: null, conversationId: null };
   // Mira's direct input API remains Codex/Claude only.
   const saved = monitorService?.state?.agents?.find(item => item.id === id);
   const agent = saved?.aiToolId === 'qwen' ? saved : miraControlAgent(id);
@@ -1250,7 +1260,7 @@ const sessionMessages = new SessionMessages({
     catch (error) { if (error.code) return { reason: error.code, retryAt: error.retryAt }; }
     return null;
   },
-  sessionFor: id => (monitorService?.state?.agents || []).find(agent => agent.id === id),
+  sessionFor: id => externalMail.lookup(id) || (monitorService?.state?.agents || []).find(agent => agent.id === id),
   context: deliveryContext,
   prepare: async (id, { waitMs, context, transport }) => {
     if (transport !== 'native') return sessionReadiness.waitForReady(id, waitMs, context);
@@ -5928,6 +5938,9 @@ async function invokeCommand(event, command, rawArgs) {
       const cleared = sessionMessages.clearQueue(args.id, args.through);
       return { cleared, ...sessionMessages.queueSummary(args.id) };
     }
+    case 'external_mailbox':
+      if (!runtimeByWebContents.get(event.sender.id)?.workspace_window) throw Error('Workspace required.');
+      return externalMail.manage(args);
     case 'session_delivery_text':
       return sessionMessages.originalFor(args.id, args.messageId);
     case 'session_deliveries_get':
@@ -7168,6 +7181,7 @@ app.on("before-quit", (event) => {
   updaterLifecycle.clearInstallWatchdog();
   if (questionPollTimer) { clearInterval(questionPollTimer); questionPollTimer = null; }
   capacityRetry.dispose();
+  externalMail.close();
   sessionMessages.close();
   sessionDeliveries.dispose();
   sessionRuns.close();
@@ -7216,6 +7230,7 @@ if (singleInstanceLockAcquired) void app.whenReady().then(async () => {
   console.log("[electron] ready");
   const smokeMode = bridgeSmoke || closeSmoke || workspaceSmoke || securitySmoke || singleInstanceSmoke;
   if (!smokeMode) {
+    if (externalMail.rows.length) void externalMail.start().catch(() => console.warn('[electron] External mailbox unavailable'));
     try { getCentralCollector().start(); } catch (error) { console.warn('[electron] usage collector unavailable:', error.message); }
   }
   if (profileMigration?.migrated && profileMigration.secondaryCount > 0 && !smokeMode) {

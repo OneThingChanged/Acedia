@@ -412,8 +412,16 @@ export class SessionMessages {
   async #notify(record, waitMs, replaceDraft) {
     if (this.closed || this.unavailable) return;
     if (record.readAt) { this.#state(record, { status: 'inbox', reason: 'already-read' }); return; }
+    const externalAllowed = () => {
+      if (!record.externalProjectId) return true;
+      const source = this.sessionFor(record.sourceId), target = this.sessionFor(record.targetId);
+      return source?.externalMailbox && source.projectId === record.externalProjectId &&
+        target?.projectId === record.externalProjectId && !target.sshHostId;
+    };
+    const denyExternal = () => this.#state(record, { status: 'notification-error', reason: 'external-access-changed', nothingSent: true });
     const prior = record.pinProvider !== 'qwen' && await this.receipt(record.sourceId, record.notificationKey).catch(() => null);
     if (prior && !(prior.status === 'failed' && prior.reason === 'not-sent')) { this.#state(record, prior); return; }
+    if (!externalAllowed()) return denyExternal();
     if (this.closed) return;
     if (record.readAt) { this.#state(record, { status: 'inbox', reason: 'already-read' }); return; }
     const context = this.context(record.targetId);
@@ -450,6 +458,7 @@ export class SessionMessages {
     if (record.pinProvider === 'qwen' && (current.entry.lastInputAt !== inputAt || this.sessionFor(record.targetId)?.sessionHierarchy?.parentId !== record.sourceId)) {
       this.#queue(record, 'input-or-parent-changed'); return;
     }
+    if (!externalAllowed()) return denyExternal();
     record.pinConversationId = current.conversationId ?? null;
     record.notificationAttempts = (record.notificationAttempts || 0) + 1;
     // Persist uncertain intent before any terminal call. A crash here is never
@@ -575,7 +584,12 @@ export class SessionMessages {
     if (!Number.isInteger(waitMs) || waitMs < 0 || waitMs > 10000) throw fail('waitMs는 0~10000입니다.');
     const target = this.sessionFor(body.sessionId), source = this.sessionFor(sourceId);
     if (!target) throw fail('받는 세션을 찾을 수 없습니다.', 404);
-    const message = sessionMessageText(body), notify = body.notify !== false;
+    if (target.externalMailbox || source?.externalMailbox) {
+      if (!source || source.projectId !== target.projectId || source.sshHostId || target.sshHostId ||
+          (target.externalMailbox && (source.externalMailbox || body.transport || body.startIfOffline || body.replaceDraft)))
+        throw fail('External mailbox is restricted to this project and inbox delivery.', 403);
+    }
+    const message = sessionMessageText(body), notify = !target.externalMailbox && body.notify !== false;
     const signature = sha(JSON.stringify([body.sessionId, message, notify, body.replyTo || null, body.expectedConversationId || null,
       ...(body.startIfOffline === true ? [{ startIfOffline: true }] : []), ...(body.transport ? [body.transport] : [])]));
     const old = this.records.find(r => r.sourceId === sourceId && r.requestKey === body.requestKey)
@@ -620,6 +634,7 @@ export class SessionMessages {
       target.aiToolId === 'codex' && context?.entry?.poolRouted && context.conversationId &&
       this.hasNativeChannel(body.sessionId, context.conversationId));
     const record = { messageId: randomUUID(), sequence: ++this.sequence, requestKey: body.requestKey, sourceId, sourceName: source.name || sourceId,
+      ...(source.externalMailbox ? { externalProjectId: source.projectId } : {}),
       targetId: body.sessionId, targetName: target.name || body.sessionId, message, sha256: sha(message), signature, notify,
       ...(body.startIfOffline === true ? { startIfOffline: true } : {}),
       ...(useNative ? { transport: 'native' } : {}),
