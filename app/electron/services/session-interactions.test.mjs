@@ -11,7 +11,7 @@ describe.each(['dashboard', 'remote'])('%s session interaction API', channel => 
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-interactions-'));
     const store = new SessionNotifications(root); const answers = [];
     const providers = { sessionNotifications: (id, change) => change ? store.set(id, change.enabled, change.revision) : store.get(id),
-      answerQuestion: (id, body) => { if (body.questionId !== 'current') throw new Error('Question changed'); answers.push(body); return { status: 'sent' }; } };
+      answerQuestion: (id, body) => { if (body.questionId === 'unpainted') throw Object.assign(new Error('Loading'), { answerNotSent: true }); if (body.questionId !== 'current') throw new Error('Question changed'); answers.push(body); return { status: 'sent' }; } };
     const service = channel === 'dashboard' ? new LocalDashboardService({ title: 'Test', defaultPort: 0, baseDir: root, configName: 'dashboard.json', providers })
       : new RemoteDashboardService({ baseDir: root, ...providers });
     if (channel === 'remote') service.config.server_port = 0;
@@ -23,6 +23,7 @@ describe.each(['dashboard', 'remote'])('%s session interaction API', channel => 
       expect(store.get('a').enabled).toBe(false);
       expect((await post('/api/session/notifications', { id: 'a', enabled: true, revision: 0 })).status).toBe(409);
       expect((await post('/api/session/notifications', { id: 'a', enabled: true, revision: 1 }, 'https://other.invalid')).status).toBe(403);
+      expect(await (await post('/api/session/answer', { id: 'a', questionId: 'unpainted' })).json()).toMatchObject({ answerNotSent: true });
       expect((await post('/api/session/answer', { id: 'a', questionId: 'old' })).status).toBe(409);
       expect((await post('/api/session/answer', { id: 'a', questionId: 'current' })).status).toBe(200);
       expect(answers).toHaveLength(1);

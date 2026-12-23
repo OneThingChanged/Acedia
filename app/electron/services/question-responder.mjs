@@ -130,6 +130,7 @@ export class QuestionResponder {
       return { status: 'sent' };
     } catch (error) {
       if (wrote) this.submitted.set(key, 'unknown');
+      else if (error?.code === 'claude-form-changed') error.answerNotSent = true;
       throw error;
     } finally {
       this.busy.delete(id);

@@ -295,6 +295,8 @@ export const messages = [
   ["에이전트가 질문 또는 승인을 기다리고 있습니다. 터미널에서 내용을 확인하고 답변해 주세요.", "The agent is waiting for a question or approval. Open the terminal to review and answer it."],
   ["답변을 기다리는 상태입니다. 터미널에서 질문에 답하면 작업이 이어집니다.", "Waiting for your answer. Respond in the terminal to continue."],
   ["답변을 보냈습니다. 계속 대기하면 터미널에서 확인해 주세요.", "Answer sent. If waiting continues, check the terminal."],
+  ["Claude 질문 화면을 확인하지 못해 입력하지 않았습니다. 선택을 확인하고 다시 보내세요.", "Could not verify the Claude question. No input was sent. Check your selection and try again."],
+  ["답변 접수 여부를 확인할 수 없습니다. 다시 보내기 전에 터미널을 확인하세요.", "Could not confirm the answer. Check the terminal before trying again."],
   ["답변을 보내지 못했습니다. 터미널에서 질문을 확인해 주세요.", "Could not send the answer. Check the question in the terminal."],
   ["Claude 목록은 설치된 CLI의 모델 별칭입니다. 계정 접근 권한과 모델별 effort 지원은 실행 시 Claude CLI가 확인합니다.", "Claude lists model aliases from the installed CLI. Claude verifies account access and model effort support at launch."],
   ["모델 / effort", "Model / effort"],

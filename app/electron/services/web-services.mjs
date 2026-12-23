@@ -537,7 +537,8 @@ async function serveSessionInteraction(request, response, url, providers, allowe
     const provider = preference ? providers.sessionNotifications : providers.answerQuestion;
     if (!provider) { sendJson(response, 503, { error: 'Session interaction unavailable' }); return true; }
     sendJson(response, 200, preference ? await provider(body.id, request.method === 'POST' ? body : null) : await provider(body.id, body));
-  } catch (error) { sendJson(response, error instanceof TypeError ? 400 : 409, { error: error.message || 'Session changed' }); }
+  } catch (error) { sendJson(response, error instanceof TypeError ? 400 : 409, { error: error.message || 'Session changed',
+    ...(answer && error.answerNotSent === true ? { answerNotSent: true } : {}) }); }
   return true;
 }
 

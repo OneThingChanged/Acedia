@@ -28,21 +28,25 @@ export function validateClaudeQuestionAnswers(raw, answers) {
 
 export function claudeQuestionFrame(raw) {
   const lines = stripVTControlCharacters(String(raw ?? '')).split(/\r?\n/);
-  const start = lines.findLastIndex(line => /^\s*(?:←\s*)?[☐☒☑]\s/.test(line));
+  const tabs = /^\s*Ask\s{2,}(.+?)\s{2,}Submit\s*$/;
+  const start = lines.findLastIndex(line => tabs.test(line) || /^\s*Ask\s*·\s*\S/.test(line) || /^\s*(?:←\s*)?[☐☒☑]\s/.test(line));
   if (start < 0) return null;
-  const body = lines.slice(start + 1).join('\n'), checks = [...lines[start].matchAll(/[☐☒☑]/g)].map(match => match[0] !== '☐');
+  const headings = tabs.exec(lines[start])?.[1].split(/\s{2,}/);
+  const body = lines.slice(start + 1).join('\n');
+  const checks = headings ? headings.map(h => /[✔✓☒]$/.test(h)) : /^\s*Ask\s*·/.test(lines[start]) ? [false] : [...lines[start].matchAll(/[☐☒☑]/g)].map(match => match[0] !== '☐');
   const selected = body.match(/^\s*❯\s*(\d+)\.\s*(.*)$/m);
-  if (!selected) return null;
+  const submitSelected = /^\s*Ask\s*·/.test(lines[start]) && /^\s*❯\s+Submit\s*$/m.test(body) && /enter to confirm/i.test(body);
+  if (!selected && !submitSelected) return null;
   const choices = [...body.matchAll(/^\s*(?:❯\s*)?(\d+)\.\s*(?:\[([ ✔xX✓])\]\s*)?(.*)$/gm)]
     .map(match => ({ index:Number(match[1])-1, checked:match[2] === undefined ? null : match[2] !== ' ', label:match[3].trim() }));
   const submit = body.match(/^[ \t]*(?:❯[ \t]*)?1\.[ \t]+Submit answers[ \t]*$/m);
-  const review = /^[ \t]*Review your answers[ \t]*$/m.test(body) && checks.every(Boolean) && Boolean(submit)
+  const review = (headings || /^[ \t]*Review your answers[ \t]*$/m.test(body)) && checks.every(Boolean) && Boolean(submit)
     && choices.some(choice => choice.index === 1 && choice.label === 'Cancel');
-  if (!review && !/Enter to select/.test(body)) return null;
+  if (!review && !/Enter to (?:select|submit|confirm)|space to toggle/i.test(body)) return null;
   const summary = review ? body.slice(0, submit.index).replace(/^[ \t]*Ready to submit your answers\?[ \t]*$/m, '') : '';
   const firstOption = body.search(/^[ \t]*(?:❯[ \t]*)?1\.[ \t]+/m);
   const question = firstOption < 0 ? '' : body.slice(0, firstOption).trim().replace(/^[ \t]*│[ \t]+/gm, '');
-  return { checks, body, choices, selected:Number(selected[1])-1, review, summary, question };
+  return { tabReview: !!headings && review, checks, body, choices, submitSelected, selected:submitSelected ? -1 : Number(selected[1])-1, review, summary, question };
 }
 
 // The containing QuestionResponder owns identity checks, input serialization and
@@ -55,11 +59,11 @@ export async function respondClaudeQuestion({ raw, answers: input, current, snap
       if (frame && test(frame)) return frame;
       await wait(80);
     }
-    throw new Error('Claude question form changed. Check the terminal.');
+    throw Object.assign(new Error('Claude question form changed. Check the terminal.'), { code: 'claude-form-changed' });
   };
   const questionFrame = (i, selected, checked) => poll(frame => {
     const q = answers[i].question;
-    if (frame.review || frame.checks.length !== count || compact(frame.question) !== compact(q.text)
+    if (frame.submitSelected || frame.review || frame.checks.length !== count || compact(frame.question) !== compact(q.text)
       || frame.checks.some((value,j) => j < i ? !value : j > i ? value : !q.multiSelect && value)
       || frame.selected > q.options.length || (selected !== undefined && frame.selected !== selected)) return false;
     const choice = frame.choices.find(choice => choice.index === frame.selected);
@@ -93,7 +97,7 @@ export async function respondClaudeQuestion({ raw, answers: input, current, snap
     if (text) {
       await move(q.options.length);
       const other = frame.choices.find(choice => choice.index === q.options.length);
-      if (!other || !/^Type something\.?$/.test(other.label)) throw new Error('Claude answer text was edited in the terminal');
+      if (!other || !/^Type something(?: else)?\.?$/.test(other.label)) throw new Error('Claude answer text was edited in the terminal');
       await write(`\x1b[200~${text}\x1b[201~`);
       await poll(value => value.selected === q.options.length && compact(value.body).includes(compact(text))
         && value.checks.length === count && compact(value.question) === compact(q.text));
@@ -108,7 +112,26 @@ export async function respondClaudeQuestion({ raw, answers: input, current, snap
   for (let n=0;n<25;n++) {
     if (!await current(true)) return;
     const frame = claudeQuestionFrame(snapshot());
+    if (frame?.submitSelected && count === 1 && answers[0].question.multiSelect) {
+      const { indices, question, text } = answers[0];
+      const labels = [...question.options.map(o => o.label), text || 'Type something else'];
+      if (compact(frame.question) !== compact(question.text) || frame.choices.length !== labels.length ||
+          frame.choices.some((choice, i) => choice.index !== i || compact(choice.label) !== compact(labels[i])
+            || choice.checked !== (i === question.options.length ? !!text : indices.includes(i))))
+        throw new Error('Claude review does not match the selected answers');
+      await write('\r'); return;
+    }
     if (frame?.review && frame.checks.length === count && frame.checks.every(Boolean) && frame.selected === 0) {
+      if (frame.tabReview) {
+        const form = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const expected = answers.map(({ question, indices, text }, i) => {
+          const header = form.questions[i].header;
+          if (!header) throw new Error('Missing Claude question header');
+          return header + ': ' + [...indices.map(index => question.options[index].label), ...(text ? [text] : [])].join(', ');
+        });
+        if (compact(frame.summary) !== compact(expected.join('\n'))) throw new Error('Claude review does not match the selected answers');
+        await write('\r'); return;
+      }
       const sections = frame.summary.split(/^[ \t]*●[ \t]+/m).slice(1);
       if (sections.length !== count) throw new Error('Claude review does not match the selected answers');
       for (const [index, {question,indices,text}] of answers.entries()) {

@@ -597,7 +597,7 @@ function promptCard(agent, prompt, data, openTerminal) {
   if (['codex-form','claude-form'].includes(prompt.answerStyle)) {
     let draft = questionDrafts.get(agent.id);
     if (draft?.key !== key) { draft = { key, answers: prompt.questions.map(q => ({ id: q.id, optionIndex: q.options.length ? undefined : null, text: '' })) }; questionDrafts.set(agent.id, draft); }
-    card.appendChild(questionForm(prompt.questions, { disabled: !pendingQuestionFor(agent, data)?.id || !!(state?.sending || state?.sent || state?.error), answers: draft.answers,
+    card.appendChild(questionForm(prompt.questions, { disabled: !pendingQuestionFor(agent, data)?.id || !!(state?.sending || state?.sent || (state?.error && !state.retryable)), answers: draft.answers,
       onSubmit: async answers => {
         const previous = promptResponses.get(agent.id);
         if (previous?.key === key && (previous.sending || previous.sent)) return;
@@ -606,10 +606,18 @@ function promptCard(agent, prompt, data, openTerminal) {
         try {
           const result = await requestJson('/api/session/answer', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ id: agent.id, sessionId: agent.hook?.session_id || data?.sessionId, questionId: pendingQuestionFor(agent, data)?.id, answers }) }, 30000);
-          if (!result.response.ok) throw new Error('Answer unavailable');
+          if (!result.response.ok) {
+            responseState.retryable = prompt.answerStyle === 'claude-form' && result.data?.answerNotSent === true;
+            throw new Error('Answer unavailable');
+          }
           responseState.sent = true; lastChatFetch = { id: null, at: 0 };
         } catch { responseState.error = true; }
-        finally { responseState.sending = false; refreshPromptViews(agent.id); }
+        finally {
+          responseState.sending = false;
+          refreshPromptViews(agent.id);
+          if (prompt.answerStyle === 'claude-form' && selectedAgent()?.id === agent.id && chatAgent === agent.id)
+            void fetchChat(agent.id);
+        }
       } }));
   } else {
     const details = make("div", "chat-prompt-text", prompt.text || t("에이전트가 질문 또는 승인을 기다리고 있습니다. 터미널에서 내용을 확인하고 답변해 주세요."));
@@ -628,7 +636,11 @@ function promptCard(agent, prompt, data, openTerminal) {
     : prompt.answerStyle === 'codex-approval' ? t('명령과 허용 범위를 검토한 뒤 아래에서 선택해 주세요.')
     : asyncQuestion ? t('작업은 계속 진행 중입니다. 답변을 선택해 보낼 수 있습니다.') : ['codex-form','claude-form'].includes(prompt.answerStyle) ? t('답변을 선택한 뒤 보내기를 누르면 작업이 이어집니다.') : t("답변을 기다리는 상태입니다. 터미널에서 질문에 답하면 작업이 이어집니다.")));
   if (state?.error) {
-    const error = make("div", "chat-prompt-error", t("답변을 보내지 못했습니다. 터미널에서 질문을 확인해 주세요."));
+    const error = make("div", "chat-prompt-error", t(state.retryable
+      ? "Claude 질문 화면을 확인하지 못해 입력하지 않았습니다. 선택을 확인하고 다시 보내세요."
+      : prompt.answerStyle === 'claude-form'
+        ? "답변 접수 여부를 확인할 수 없습니다. 다시 보내기 전에 터미널을 확인하세요."
+        : "답변을 보내지 못했습니다. 터미널에서 질문을 확인해 주세요."));
     error.setAttribute("role", "alert");
     card.appendChild(error);
   }

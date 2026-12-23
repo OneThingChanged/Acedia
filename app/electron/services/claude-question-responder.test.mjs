@@ -79,3 +79,28 @@ describe('Claude native question answers',()=>{
     for(const text of ['Choose?\n1. A\n2. B','Old Review your answers\n❯ Type a message','☐ Q\nChoose?\n❯ 1. A'])expect(claudeQuestionFrame(text)).toBeNull();
   });
 });
+
+it('retries an untouched Remote form with the new Ask header, but never replays partial input', async () => {
+  const f = fixture({ questions: [input.questions[0]] });
+  const request = { ...f.request, answers: [{ id: 'claude-0', optionIndex: 1, text: '' }] };
+  f.service.snapshot = () => 'Loading';
+  await expect(f.service.answer('a', request)).rejects.toMatchObject({ answerNotSent: true });
+  expect(f.writes).toEqual([]);
+  const modern = () => f.frame().replace('☐ Q0','Ask · 선택').replace('Enter to select','enter to select');
+  f.service.snapshot = modern;
+  await expect(f.service.answer('a', request)).resolves.toEqual({ status: 'sent' });
+  expect(f.completed).toEqual(['A+B']);
+  const partial = fixture({ questions: [input.questions[0]] });
+  const stale = partial.frame();
+  partial.service.snapshot = () => stale;
+  await expect(partial.service.answer('a', request)).rejects.toThrow('form changed');
+  await expect(partial.service.answer('a', request)).rejects.toThrow('outcome unknown');
+  expect(partial.writes).toHaveLength(1);
+});
+
+it('recognizes new Claude tab receipts and checkbox submit buttons', () => {
+  const tabs = claudeQuestionFrame('Ask  범위 ✔   기간 ✔   Submit\n범위: 전체\n기간: 7일\n❯ 1. Submit answers\n  2. Cancel');
+  expect(tabs).toMatchObject({ tabReview:true, checks:[true,true], selected:0 });
+  const checks = claudeQuestionFrame('Ask · 파일\n종류?\n1. [✔] A\n2. [ ] B\n❯ Submit\nenter to confirm');
+  expect(checks).toMatchObject({ submitSelected:true, choices:[{checked:true},{checked:false}] });
+});

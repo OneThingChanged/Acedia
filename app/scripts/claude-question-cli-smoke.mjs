@@ -20,6 +20,12 @@ import {SessionMessages} from '../electron/services/session-messages.mjs';
 import {submitPtyMessage} from '../electron/services/pty-submit.mjs';
 const require=createRequire(import.meta.url),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const cases=[
+  {name:'remote-korean',form:{questions:[{header:'표시 기준',multiSelect:false,
+    question:"기존 화면을 기준으로 다시 구성하려고 합니다. 비교 페이지에 표시된 세 가지 항목 중 어떤 것을 기준으로 사용할까요?",
+    options:[{label:"'첫 번째' 탭",description:'첫 번째 미리보기의 기준을 유지합니다.'},
+      {label:"'두 번째 (작업 중)' 탭",description:'새로 작업한 화면으로 진행합니다.'},
+      {label:'원본 기준',description:'기존 화면으로 진행합니다.'}]}]},
+    answers:[{id:'claude-0',optionIndex:2,text:''}],expected:['원본 기준']},
   {name:'three',form:{questions:[
     {header:'Scope',question:'어느 범위로 구현할까요?',options:[{label:'A+B+C (권장)',description:'세 가지'},{label:'A+B',description:'두 가지'}],multiSelect:false},
     {header:'Period',question:'기간 기본값은?',options:[{label:'7일',description:'최근 일주일'},{label:'30일',description:'최근 한 달'}],multiSelect:false},
