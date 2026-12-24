@@ -4,7 +4,7 @@
   "author": "Acedia",
   "private": true,
   "version": "1.8.2",
-  "multiAgentReleaseVersion": "1.8.2.109",
+  "multiAgentReleaseVersion": "1.8.2.110",
   "multiAgentVariant": "standard",
   "type": "module",
   "engines": {
@@ -113,6 +113,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@huggingface/transformers": "3.8.1",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/addon-serialize": "^0.14.0",
@@ -131,7 +132,6 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
-    "@huggingface/transformers": "3.8.1",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^5.2.0",
@@ -162,6 +162,8 @@
     "asar": true,
     "npmRebuild": false,
     "asarUnpack": [
+      "node_modules/onnxruntime-node/bin/**",
+      "node_modules/@img/**",
       "node_modules/node-pty/**",
       "electron/services/browser-mcp-server.mjs",
       "electron/services/queue-tools.mjs",
@@ -170,6 +172,8 @@
     ],
     "files": [
       "!ref/**",
+      "!node_modules/onnxruntime-node/bin/napi-v3/{linux,darwin}/**",
+      "!node_modules/onnxruntime-node/bin/napi-v3/win32/arm64/**",
       "!**/ref/**",
       "dist/**",
       "electron/**",
@@ -192,9 +196,9 @@
       ]
     },
     "nsis": {
-      "artifactName": "Acedia-Setup-1.8.2.109-${arch}.${ext}",
+      "artifactName": "Acedia-Setup-1.8.2.110-${arch}.${ext}",
       "shortcutName": "Acedia",
-      "uninstallDisplayName": "Acedia 1.8.2.109",
+      "uninstallDisplayName": "Acedia 1.8.2.110",
       "include": "electron/installer.nsh"
     },
     "publish": [

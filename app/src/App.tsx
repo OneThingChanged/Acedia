@@ -2124,11 +2124,11 @@ function App() {
     ]
   );
 
-  const requestSelectAgent = useCallback(
-    async (agentId: string) => {
+  const selectAgentWithClaim = useCallback(
+    async (agentId: string, beforeSelect?: () => boolean) => {
       if (!await chooseSessionAccountBeforeLaunch(agentId)) return;
       if (!isElectronRuntime()) {
-        selectAgent(agentId);
+        if (!beforeSelect || beforeSelect()) selectAgent(agentId);
         return;
       }
       await invoke<{ claimed: boolean }>("claim_agent_for_window", { agentId })
@@ -2157,7 +2157,7 @@ function App() {
             ownedAgentIdsRef.current = next;
             return next;
           });
-          selectAgent(agentId);
+          if (!beforeSelect || beforeSelect()) selectAgent(agentId);
         })
         .catch((error) => {
           const agent = agentsRef.current.find((item) => item.id === agentId);
@@ -2170,6 +2170,8 @@ function App() {
     },
     [chooseSessionAccountBeforeLaunch, pushToast, selectAgent, text]
   );
+
+  const requestSelectAgent = useCallback((id: string) => selectAgentWithClaim(id), [selectAgentWithClaim]);
 
   useEffect(() => {
     let stopped = false;
@@ -2798,9 +2800,24 @@ function App() {
   }, [createAgent]);
   useEffect(() => {
     const openTask = (event: Event) => { const id = (event as CustomEvent<string>).detail; if (agentsRef.current.some(a => a.id === id)) requestSelectAgent(id); };
+    const openVoice = (event: Event) => {
+      const request = (event as CustomEvent<{id:string;source:string;open?: (commit: () => boolean) => Promise<void>}>).detail;
+      const origin = agentsRef.current.find(a=>a.id===request.source);
+      const target = agentsRef.current.find(a=>a.id===request.id);
+      if (!origin?.projectId || !target || target.projectId!==origin.projectId || target.id===origin.id) return;
+      request.open = commit => selectAgentWithClaim(target.id, () => {
+        if (!agentsRef.current.some(a => a.id === target.id && a.projectId === origin.projectId) || !commit()) return false;
+        setChatModeAgents(previous => new Set(previous).add(target.id));
+        return true;
+      });
+    };
+    window.addEventListener('acedia:voice-target', openVoice);
     window.addEventListener('acedia:open-task-session', openTask);
-    return () => window.removeEventListener('acedia:open-task-session', openTask);
-  }, [requestSelectAgent]);
+    return () => {
+      window.removeEventListener('acedia:voice-target', openVoice);
+      window.removeEventListener('acedia:open-task-session', openTask);
+    };
+  }, [requestSelectAgent, selectAgentWithClaim]);
   useEffect(() => {
     const onProject = (event: Event) => {
       const projectId = (event as CustomEvent<string>).detail;

@@ -18,9 +18,9 @@ const { resolveReleaseVersions } = require("./scripts/release-version.cjs") as {
 };
 const { releaseVersion } = resolveReleaseVersions(packageMetadata);
 
-const voiceAssets = new Map(["dictation-worker.js", "transformers.min.js",
+const voiceAssets = new Map(["dictation-worker.js", "voice-capture.js", "transformers.min.js",
   "ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"].map(file =>
-  [file, appDir + (file === "dictation-worker.js" ? "electron/remote-pwa/" : "node_modules/@huggingface/transformers/dist/") + file]));
+  [file, appDir + (file === "dictation-worker.js" || file === "voice-capture.js" ? "electron/remote-pwa/" : "node_modules/@huggingface/transformers/dist/") + file]));
 
 export default defineConfig(async () => ({
   plugins: [react(), {

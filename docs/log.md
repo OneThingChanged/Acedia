@@ -1,5 +1,9 @@
 # OKF Update Log
 
+## 2026-12-24
+
+* [한국어 음성 입력](voice-input.md) (1.8.2.110, source)에서 데스크톱과 Remote의 처리 위치, 녹음 제한과 대상 세션 초안을 설명합니다.
+
 ## 2026-12-21
 
 * [Remote session navigation](remote-session-navigation.md) (1.8.2.91, source) includes live idle terminals in Active, shares favorites with the desktop, and reuses session and project indexes within each refresh.

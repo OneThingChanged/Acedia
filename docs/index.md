@@ -13,6 +13,7 @@ this bundle changed.
 
 ## Product and architecture
 
+* [한국어 음성 입력](voice-input.md) - 데스크톱과 Remote의 받아쓰기 설정, 용어 보정과 세션 초안 검토.
 * [Product overview](product-overview.md) - Product goals, runtime shape, capabilities, and variants.
 * [System architecture](system-architecture.md) - Electron boundaries, workspace model, layout invariants, and IPC rules.
 * [Shared user data](shared-user-data.md) - EXE/Store common profile, migration, and single active channel.

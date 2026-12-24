@@ -10,6 +10,8 @@ const INVOKE_COMMANDS = Object.freeze([
   "session_notifications_get", "session_notifications_set", "session_favorites_init", "session_favorite_set", "session_notes_get", "session_notes_save", "answer_question",
   "capacity_retry_get", "capacity_retry_cancel",
   "external_mailbox", "session_delivery_text", "session_deliveries_get", "session_queue_get", "session_queue_clear", "session_queue_resume",
+  "voice_sessions",
+  "voice_transcribe",
   "task_orchestration",
   "open_project_board", "project_board_snapshot", "project_board_delegated_wait", "project_board_transfer_detail", "project_board_ack", "project_board_ack_results", "project_board_preferences", "project_board_open_session", "project_board_session_action", "project_board_manage_session", "project_board_manage_project",
   "project_board_question", "project_board_retry_transfer",
@@ -401,6 +403,14 @@ function assertInvokeRequest(command, rawArgs) {
       break;
     case "get_session_model":
       assertId(args);
+      break;
+    case "voice_sessions":
+      assertId(args);
+      break;
+    case "voice_transcribe":
+      assertId(args);
+      if (!['base','small'].includes(args.model) || typeof args.pcm !== 'string' || args.pcm.length>640000)
+        throw new TypeError('Invalid speech request');
       break;
     case "task_orchestration":
       if (typeof args.action !== 'string' || !['issues', 'list', 'get', 'navigation', 'catalog', 'policy', 'policy-save', 'plan', 'pause', 'resume', 'cancel', 'retry', 'override', 'review', 'answer', 'reconcile', 'finish'].includes(args.action)

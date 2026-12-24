@@ -143,6 +143,10 @@ const REMOTE_ATTACHMENT_TYPES = new Map([
 ]);
 const REMOTE_PWA_ASSETS = new Map([
   ["/pwa/dictation.js", { file: "dictation.js", type: "text/javascript", cache: "no-cache" }],
+  ["/pwa/voice-panel.js", { file: "voice-panel.js", type: "text/javascript", cache: "no-cache" }],
+  ["/pwa/speech-segments.js", { file: "speech-segments.js", type: "text/javascript", cache: "no-cache" }],
+  ["/pwa/voice.css", { file: "voice.css", type: "text/css", cache: "no-cache" }],
+  ["/pwa/voice/voice-capture.js", { file: "voice-capture.js", type: "text/javascript", cache: "no-cache" }],
   ["/pwa/voice/dictation-worker.js", { file: "dictation-worker.js", type: "text/javascript", cache: "no-cache", voiceWorker: true }],
   ...["transformers.min.js", "ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"].map(file => [
     "/pwa/voice/" + file, { file, voice: true, type: file.endsWith(".wasm") ? "application/wasm" : "text/javascript", cache: "private, max-age=86400" }
@@ -1281,8 +1285,8 @@ export class LocalDashboardService {
 }
 
 export class RemoteDashboardService {
-  constructor({ baseDir, stateProvider, writePty, submitPty, inputStatus, requestAccess, fetchImpl = fetch, terminalSnapshot, subscribeTerminal, terminalSize, chatProvider, chatImages, chatDetails, modelDefaults, sessionNotes, sessionFavorites, tasks, closeSession, restartSession, cancelSession, createSession, renameSession, sessionModels, usageProvider, usageSessionProvider, usageProfileVisibility, browserProvider, accountPoolApi, remoteClaudeAccounts, sessionNotifications, answerQuestion, notificationAllowed, mobileApkPath = DEFAULT_REMOTE_MOBILE_APK_PATH, mobileApkVersion, pushService = null, deviceMonitorService = null, trashDocument = null }) {
-    Object.assign(this, { chatImages, chatDetails, modelDefaults, sessionNotes, sessionFavorites, tasks, closeSession });
+  constructor({ baseDir, stateProvider, writePty, submitPty, inputStatus, requestAccess, fetchImpl = fetch, terminalSnapshot, subscribeTerminal, terminalSize, chatProvider, chatImages, chatDetails, modelDefaults, sessionNotes, sessionFavorites, tasks, transcribe, closeSession, restartSession, cancelSession, createSession, renameSession, sessionModels, usageProvider, usageSessionProvider, usageProfileVisibility, browserProvider, accountPoolApi, remoteClaudeAccounts, sessionNotifications, answerQuestion, notificationAllowed, mobileApkPath = DEFAULT_REMOTE_MOBILE_APK_PATH, mobileApkVersion, pushService = null, deviceMonitorService = null, trashDocument = null }) {
+    Object.assign(this, { chatImages, chatDetails, modelDefaults, sessionNotes, sessionFavorites, tasks, transcribe, closeSession });
     this.sessionNotifications = sessionNotifications;
     this.answerQuestion = answerQuestion;
     this.notificationAllowed = notificationAllowed ?? (() => true);

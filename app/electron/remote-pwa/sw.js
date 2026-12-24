@@ -1,6 +1,6 @@
 const BASE_PATH = new URL(self.registration.scope).pathname;
 const CACHE_PREFIX = `acedia-remote:${BASE_PATH}:`;
-const CACHE_NAME = CACHE_PREFIX + 'multiagent-remote-v148';
+const CACHE_NAME = CACHE_PREFIX + 'multiagent-remote-v149';
 const scopePath = path => BASE_PATH + path.replace(/^\//, '');
 const STATIC_ASSETS = [
   '/pwa/base-path.js',
@@ -17,6 +17,10 @@ const STATIC_ASSETS = [
   "/pwa/terminal-touch.js",
   "/pwa/app.js",
   "/pwa/dictation.js",
+  "/pwa/voice-panel.js",
+  "/pwa/speech-segments.js",
+  "/pwa/voice.css",
+  "/pwa/voice/voice-capture.js",
   "/pwa/task-flow.js",
   "/pwa/project-issues.js",
   "/pwa/issue-overview.js",
@@ -90,7 +94,7 @@ self.addEventListener("fetch", (event) => {
 
   // Fetch the entire application module graph fresh. Only the vendor terminal
   // and static images use cached responses first.
-  const isAppShell = /^\/pwa\/[^/]+\.(?:js|css)$/.test(pathname)
+  const isAppShell = pathname === '/pwa/voice/voice-capture.js' || /^\/pwa\/[^/]+\.(?:js|css)$/.test(pathname)
     && pathname !== '/pwa/xterm.js' && pathname !== '/pwa/xterm.css';
   const cached = () => caches.open(CACHE_NAME).then(cache => cache.match(request));
   if (isAppShell) {

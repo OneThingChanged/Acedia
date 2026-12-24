@@ -1,7 +1,7 @@
 import { createSessionEditor } from './session-editor.js';
 import { createLiveTerminals } from './live-terminals.js';
 import { createUsageView } from './usage-view.js';
-import { createDictation } from './dictation.js';
+import { mountVoicePanel } from './voice-panel.js';
 import { remotePath, remoteLocalPath, REMOTE_BASE_PATH } from './base-path.js';
 import { renderMarkdownBlocks } from './markdown-blocks.js';
 import { createWorkspaceReview, reviewEntries } from './workspace-shell.js';
@@ -431,25 +431,42 @@ const sessionQueueErrors = new Map();
 let composerAgentId = null;
 const voiceButton = $('#voiceButton');
 const voiceStatus = $('#voiceStatus');
-const mic = createDictation(remotePath('/pwa/voice/dictation-worker.js'), (phase, message) => {
-  voiceStatus.hidden = !message;
-  voiceStatus.textContent = message;
-  voiceButton.setAttribute('aria-pressed', String(phase !== 'idle'));
-  voiceButton.title = phase === 'recording' ? '녹음 완료' : phase === 'idle' ? '한국어 음성 입력 · 첫 사용 시 약 80 MB 다운로드' : '받아쓰기 취소';
-  voiceButton.setAttribute('aria-label', voiceButton.title);
-  updateComposerSendState();
-}, text => {
-  const input = ui.messageInput;
-  const pos = input.selectionEnd;
-  const snippet = (pos && !/\s/.test(input.value[pos - 1]) ? ' ' : '') + text + (/^\S/.test(input.value.slice(pos)) ? ' ' : '');
-  if (input.value.length + snippet.length > input.maxLength) {
-    voiceStatus.hidden = false;
-    voiceStatus.textContent = '입력 길이 초과 · 복사해서 사용하세요 — ' + text;
-    return;
+const mic = mountVoicePanel({
+  root:voiceStatus, button:voiceButton, input:ui.messageInput, remote:true,
+  workerUrl:remotePath('/pwa/voice/dictation-worker.js'),
+  changed:busy=>{ $('#voiceSettings').disabled=busy; updateComposerSendState(); },
+  async transcribe(payload) {
+    const {response,data}=await requestJson('/api/voice/transcribe',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:composerAgentId,...payload})
+    },190000);
+    if (!response.ok) throw Error(data.error || 'PC 음성 인식에 실패했습니다.');
+    return data;
+  },
+  peers:()=>{
+    const current=agentMap().get(composerAgentId);
+    return [...agentMap().values()].filter(a=>current?.projectId && a.projectId===current.projectId && a.id!==current.id && ['codex','claude','qwen'].includes(toolName(a).toLowerCase()));
+  },
+  draft(id,message) {
+    const agent=agentMap().get(id);
+    if (!agent?.projectId || agent.projectId!==agentMap().get(composerAgentId)?.projectId || id===composerAgentId) return false;
+    const previous=sessionDrafts.get(id);
+    const next=previous? previous+'\n\n'+message : message;
+    if (next.length>ui.messageInput.maxLength) return false;
+    sessionDrafts.set(id,next);
+    selectSession(id);
+    setSessionViewMode('chat');
+    return true;
+  },
+  insert(text) {
+    const input=ui.messageInput;
+    const pos=input.selectionEnd;
+    const snippet=(pos && !/\s/.test(input.value[pos-1])?' ':'')+text+(/^\S/.test(input.value.slice(pos))?' ':'');
+    if (input.value.length+snippet.length>input.maxLength) return '입력 길이 초과 · 복사해서 사용하세요 — '+text;
+    input.setRangeText(snippet,pos,pos,'end');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
   }
-  input.setRangeText(snippet, pos, pos, 'end');
-  input.dispatchEvent(new Event('input', { bubbles: true }));
 });
+$('#voiceSettings').addEventListener('click',()=>mic.configure());
 voiceButton.addEventListener('click', () => void mic.toggle());
 new ResizeObserver(() => {
   if (mic.busy && !voiceButton.getClientRects().length) mic.cancel();

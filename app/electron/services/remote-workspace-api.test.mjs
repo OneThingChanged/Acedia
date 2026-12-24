@@ -14,6 +14,29 @@ afterEach(async () => {
   }
 });
 describe.each(['remote', 'dashboard'])('%s workspace API', kind => {
+  it('gates speech decoding on same-origin JSON and an existing session', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-workspace-api-')); roots.push(root);
+    const received = [];
+    const providers = { transcribe: async data => { received.push(data); return { text:'ok' }; } };
+    const stateProvider = () => ({ agents:[{id:'a'}] });
+    const service = kind==='remote' ? new RemoteDashboardService({ baseDir:root, stateProvider, ...providers })
+      : new LocalDashboardService({ baseDir:root, configName:'speech.json', title:'Fixture', defaultPort:0, stateProvider, providers });
+    if (kind==='remote') service.config.server_port=0;
+    services.push(service);
+    const {url}=await service.start();
+    const endpoint=url+'/api/voice/transcribe';
+    const post=(body,origin=url)=>fetch(endpoint,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
+    expect((await fetch(endpoint)).status).toBe(405);
+    expect((await post({id:'a'},'https://other.invalid')).status).toBe(403);
+    expect((await post({id:'other'})).status).toBe(404);
+    expect((await post({id:'a',pcm:'0'.repeat(642001)})).status).toBe(413);
+    const segment={model:'base',pcm:'A'.repeat(5120)};
+    expect(await post({...segment,id:'a'}).then(r=>r.json())).toEqual({text:'ok'});
+    expect(received).toEqual([segment]);
+    for(const file of ['voice-panel.js','speech-segments.js','voice.css','voice/voice-capture.js'])
+      expect((await fetch(url+'/pwa/'+file)).status).toBe(200);
+  });
+
   it('shares task summaries and revisioned controls, enforcing origin, JSON size and session membership', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acedia-workspace-api-')); roots.push(root);
     const calls = [], providers = { tasks: async request => { calls.push(request); return { revision: 3, runs: [], request }; } };

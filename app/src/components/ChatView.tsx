@@ -1,4 +1,5 @@
-import { createDictation } from "../../electron/remote-pwa/dictation.js";
+import { mountVoicePanel } from "../../electron/remote-pwa/voice-panel.js";
+import "../../electron/remote-pwa/voice.css";
 import { pastedGifFiles, readGifFile } from "../lib/clipboardGif";
 import { hasSubmissionReceipt, sameSubmission, type ChatFailure } from "../lib/chatSubmission";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, useImperativeHandle, type Ref, type KeyboardEvent, type ReactNode } from "react";
@@ -58,6 +59,7 @@ const failedSubmissionStore = new Map<string, ChatFailure>();
 // The in-progress composer draft + image attachments, likewise kept per session
 // so switching to the terminal and back doesn't lose them.
 const draftStore = new Map<string, string>();
+const voiceDrafts = new Map<string, string>();
 type PastedTextFile = { kind: "pasted-file"; characters: number } & (
   | { state: "saving" | "failed"; text: string }
   | { state: "ready"; path: string }
@@ -1451,10 +1453,11 @@ function ChatComposer({
   };
   const updateAttachments = (fn: (attachments: Attachment[]) => Attachment[]) => setComposerAttachments(storageKey, fn);
 
-  const [voice, setVoice] = useState({ phase: "idle", message: "" });
-  const mic = useRef<ReturnType<typeof createDictation> | null>(null);
-  const voiceActive = voice.phase !== "idle";
-  const micLabel = voice.phase === "recording" ? "녹음 완료" : voiceActive ? "받아쓰기 취소" : "한국어 음성 입력 · 첫 사용 시 모델 약 80 MB 다운로드";
+  const [voiceActive,setVoiceActive] = useState(false);
+  const mic = useRef<ReturnType<typeof mountVoicePanel> | null>(null);
+  const voicePanel = useRef<HTMLDivElement>(null);
+  const voiceButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => { if (!active) mic.current?.cancel(); }, [active]);
   const send = () => {
     if (mic.current?.busy) return;
     if (authenticationRequired || attachmentPending || isChatSessionModelChanging(agentId)) return;
@@ -1648,26 +1651,56 @@ function ChatComposer({
     sendModeStore.set(storageKey, next);
     setSendMode(next);
   };
+  useEffect(() => {
+    function takeDraft() {
+      const message = voiceDrafts.get(agentId);
+      if (!active || !message) return;
+      voiceDrafts.delete(agentId);
+      const draft = draftStore.get(storageKey);
+      updateText(draft ? draft + '\n\n' + message : message);
+      taRef.current?.focus();
+    }
+    takeDraft();
+    window.addEventListener('acedia:voice-pending', takeDraft);
+    return () => window.removeEventListener('acedia:voice-pending', takeDraft);
+  }, [storageKey, agentId, active]);
   useLayoutEffect(() => {
-    const control = createDictation(new URL("./voice/dictation-worker.js", document.baseURI).href,
-      (phase, message) => setVoice({ phase, message }), insertAtCursor);
-    mic.current = control;
-    setVoice({ phase: "idle", message: "" });
     const input = taRef.current;
-    const observer = new ResizeObserver(() => {
-      if (control.busy && !input?.getClientRects().length) control.cancel();
+    if (!input || !voicePanel.current || !voiceButton.current) return;
+    const control = mountVoicePanel({
+      input, root: voicePanel.current, button: voiceButton.current,
+      workerUrl:new URL("./voice/dictation-worker.js", document.baseURI).href,
+      insert:insertAtCursor, changed:setVoiceActive,
+      transcribe: payload => invoke('voice_transcribe',{id:agentId,...payload}),
+      peers: () => invoke('voice_sessions',{id:agentId}),
+      draft: async (id, message, current) => {
+        const detail = { id, source:agentId, open:undefined as undefined | ((commit: () => boolean) => Promise<void>) };
+        window.dispatchEvent(new CustomEvent('acedia:voice-target',{detail}));
+        let staged = false;
+        await detail.open?.(() => {
+          if (!current()) return false;
+          const previous = voiceDrafts.get(id);
+          voiceDrafts.set(id, previous ? previous + '\n\n' + message : message);
+          window.dispatchEvent(new Event('acedia:voice-pending'));
+          staged = true;
+          return true;
+        });
+        return staged;
+      },
     });
-    if (input) observer.observe(input);
-    return () => { observer.disconnect(); control.cancel(); mic.current = null; };
-  }, [storageKey, authenticationRequired]);
+    mic.current = control;
+    const observer = new ResizeObserver(() => {
+      if (control.busy && !input.getClientRects().length) control.cancel();
+    });
+    observer.observe(input);
+    return () => { observer.disconnect(); control.destroy(); mic.current = null; };
+  }, [storageKey, authenticationRequired, agentId]);
   const contextName = projectName || folder?.split(/[\\/]/).filter(Boolean).pop();
 
   return (
     <div className="chat-composer-area">
       {contextName && <div className="chat-composer-context"><span title={folder}><ChatIcon name="folder" />{contextName}</span>{connectionLabel && <><span aria-hidden="true">·</span><span><ChatIcon name="computer" />{connectionLabel}</span></>}</div>}
-      {voice.message && <div className="voice-status" role="status">{voice.message}
-        {voiceActive && <button type="button" onClick={() => mic.current?.cancel()}>취소</button>}
-      </div>}
+      <div ref={voicePanel} hidden />
       <div className="chat-composer">
       {context && <div className="chat-composer-reference">
         <ChatIcon name={context.mode === "quote" ? "quote" : "edit"} />
@@ -1785,10 +1818,11 @@ function ChatComposer({
           aria-label={localize(`전송 방식: ${modeLabel}`, `Delivery: ${modeLabel}`)}>
           <ChatIcon name={effectiveSendMode === "queue" ? "queue" : "send"} /><span aria-live="polite">{modeLabel}</span><kbd>Tab</kbd>
         </button>}
-        <button type="button" className="chat-composer-attach voice-mic" title={micLabel} aria-label={micLabel}
+        <button type="button" ref={voiceButton} className="chat-composer-attach voice-mic"
           aria-pressed={voiceActive} disabled={authenticationRequired} onMouseDown={e => e.preventDefault()} onClick={() => void mic.current?.toggle()}>
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg>
         </button>
+        <button type="button" className="av-options" disabled={voiceActive || authenticationRequired} title="음성 입력 설정" aria-label="음성 입력 설정" onClick={() => mic.current?.configure()}>⌄</button>
         {onInterrupt && <button type="button" className="chat-composer-stop" onClick={onInterrupt} title={localize("진행 중단 (Esc)", "Stop progress (Esc)")} aria-label={localize("진행 중단", "Stop progress")}><ChatIcon name="stop" /></button>}
         <button
           type="button"

@@ -31,6 +31,7 @@ import { DelegatedWork, pendingTaskDelegations, delegatedCompletion } from './se
 import { ProjectBoardWindow, BoardSessionNavigation, BoardSessionActions, BOARD_COMMANDS, assertBoardAccess } from './services/project-board-window.mjs';
 import {
   app,
+  utilityProcess,
   BrowserWindow,
   WebContentsView,
   clipboard,
@@ -107,6 +108,7 @@ import { SessionStart } from "./services/session-start.mjs";
 import { SessionRegistry } from "./services/session-registry.mjs";
 import { SessionMessages, attachedMessageContext } from './services/session-messages.mjs';
 import { presentChatSessionMessages } from './services/chat-session-messages.mjs';
+import { SpeechEngine } from './services/speech-engine.mjs';
 import { TaskOrchestration } from "./services/task-orchestration.mjs";
 import { taskFileSnapshot } from './services/task-file-audit.mjs';
 import { RemoteSessionActivationBroker } from "./services/remote-session-activation-broker.mjs";
@@ -1853,7 +1855,12 @@ function modelInputReady(entry) {
 
 // Session capabilities shared by every web surface (Remote + local Dashboard):
 // send input, stream the live terminal, read the chat transcript, restart.
+const speechEngine = new SpeechEngine(() => utilityProcess.fork(
+  path.join(__dirname, 'services', 'speech-worker.mjs'),
+  [path.join(app.getPath('userData'), 'speech-models')], { serviceName:'Acedia Speech' }
+));
 const sessionProviders = {
+  transcribe: request => speechEngine.transcribe(request),
   inputStatus: request => submitChatMessage.readiness(request),
   sessionFavorites,
   sessionNotes: sessionNoteProvider,
@@ -4807,6 +4814,16 @@ async function invokeCommand(event, command, rawArgs) {
       const opened = boardSessionNavigation.open(args);
       return args.reviewResults ? { ...opened, snapshot: projectBoard.acknowledgeResults(args.id, args.reviewResults) } : opened;
     }
+    case 'voice_sessions':
+    case 'voice_transcribe': {
+      if (!runtimeByWebContents.get(event.sender.id)?.workspace_window) throw new Error('작업창에서 음성 입력을 사용하세요.');
+      const agents = monitorService?.state?.agents || [];
+      const source = agents.find(a => a.id === args.id);
+      if (!source) throw new Error('세션을 찾을 수 없습니다.');
+      if (command === 'voice_transcribe') return speechEngine.transcribe(args);
+      return agents.filter(a => a.projectId && a.projectId === source.projectId && a.id !== source.id && !a.externalMailbox && ['codex','claude','qwen'].includes(a.aiToolId))
+        .map(({id, name}) => ({id, name}));
+    }
     case 'task_orchestration': {
       const runtime = runtimeByWebContents.get(event.sender.id);
       if (!runtime?.workspace_window) throw new Error('작업창에서 작업 분담을 확인하세요.');
@@ -5888,6 +5905,7 @@ app.on("before-quit", (event) => {
   sessionMessages.close();
   sessionDeliveries.dispose();
   sessionRuns.close();
+  speechEngine.close();
   taskOrchestration.close();
   projectIssues.close();
   if (hookMaintenanceTimer) {

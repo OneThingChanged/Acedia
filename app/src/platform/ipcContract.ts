@@ -10,6 +10,7 @@ export type RuntimeCommand =
   | "session_favorites_init" | "session_favorite_set" | "session_notes_get" | "session_notes_save"
   | "capacity_retry_get" | "capacity_retry_cancel"
   | "external_mailbox" | "session_delivery_text" | "session_deliveries_get" | "session_queue_get" | "session_queue_clear" | "session_queue_resume"
+  | "voice_sessions" | "voice_transcribe"
   | "task_orchestration"
   | "saved_commands_get" | "saved_commands_set" | "saved_command_resolve" | "project_startup_claim"
   | "browser_preferences_get" | "browser_preferences_set"

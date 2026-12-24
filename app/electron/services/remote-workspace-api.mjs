@@ -1,6 +1,6 @@
 import { sendJson } from './remote-http.mjs';
 
-const routes = new Set(['/api/session/favorite', '/api/chat/images', '/api/chat/details', '/api/session/defaults', '/api/session/close', '/api/session/notes', '/api/tasks']);
+const routes = new Set(['/api/voice/transcribe', '/api/session/favorite', '/api/chat/images', '/api/chat/details', '/api/session/defaults', '/api/session/close', '/api/session/notes', '/api/tasks']);
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const sessionId = value => {
   if (typeof value !== 'string' || !value.trim() || value.length > 200 || /[\x00-\x1f]/.test(value)) throw fail('Invalid session id');
@@ -20,11 +20,18 @@ export async function serveRemoteWorkspaceApi(request, response, url, { provider
   try {
     const mutation = request.method === 'POST';
     if (!['GET', 'POST'].includes(request.method) || (url.pathname === '/api/chat/images' && mutation)
-      || (['/api/session/close', '/api/chat/details', '/api/session/favorite'].includes(url.pathname) && !mutation)) throw fail('Method not allowed', 405);
+      || (['/api/voice/transcribe', '/api/session/close', '/api/chat/details', '/api/session/favorite'].includes(url.pathname) && !mutation)) throw fail('Method not allowed', 405);
     if (mutation && !allowed()) throw fail('Cross-origin request blocked', 403);
     if (mutation && !String(request.headers['content-type'] || '').toLowerCase().startsWith('application/json')) throw fail('application/json required', 415);
-    const body = mutation ? await readJson(request, url.pathname === '/api/session/notes' ? 400 * 1024 : 16 * 1024) : {};
+    const body = mutation ? await readJson(request, url.pathname === '/api/voice/transcribe' ? 642000 : url.pathname === '/api/session/notes' ? 400 * 1024 : 16 * 1024) : {};
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail('Invalid JSON object');
+    if (url.pathname === '/api/voice/transcribe') {
+      if (!providers.transcribe) throw fail('PC 음성 인식을 사용할 수 없습니다.', 503);
+      const id = sessionId(body.id);
+      if (!(snapshot().agents || []).some(a=>a.id===id)) throw fail('Session not found',404);
+      sendJson(response,200,await providers.transcribe({ model:body.model, pcm:body.pcm }));
+      return true;
+    }
     if (url.pathname === '/api/tasks') {
       if (!providers.tasks) throw fail('작업 분담을 사용할 수 없습니다.', 503);
       const action = mutation ? body.action : url.searchParams.get('runId') ? 'get' : 'list';
