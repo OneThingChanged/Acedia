@@ -1,4 +1,4 @@
-import { queueAction, queueTools } from './queue-tools.mjs';
+import { queueAction, queueTools, inboxAction, inboxTools } from './queue-tools.mjs';
 // Minimal stdio MCP bridge for the browser owned by Acedia. It deliberately
 // has no Electron dependency and talks only to the authenticated loopback API
 // for the agent and runtime that launched it.
@@ -26,7 +26,7 @@ const qwenLocalModelSchema = {
 };
 
 const tools = [
-  ...queueTools,
+  ...queueTools, ...inboxTools,
   {
     name: 'acedia_connection',
     description: 'Diagnose this Acedia-launched session without UI, CLI input or mutations. Reports the actual host version, registered/active caller, supported versus currently available API groups, installed skill status and bridge/host tool-list differences. Use before an unfamiliar Acedia workflow or when tools appear missing. Support is not target readiness or permission. A missing tool in your current client may still require an MCP/CLI reload even when this bridge is compatible. Never print or replace runtime credentials.',
@@ -460,7 +460,7 @@ async function callTool(name, args) {
     if (!response.ok) throw new Error(result.error || `Acedia task request failed (${response.status})`);
     return result;
   }
-  const queue = queueAction(name);
+  const queue = queueAction(name) || inboxAction(name);
   if (queue || ['acedia_dashboard', 'acedia_board', 'acedia_projects', 'acedia_sessions_list', 'acedia_project_create', 'acedia_session_create', 'acedia_session_run', 'acedia_session_run_status', 'acedia_session_settings', 'acedia_session_routing', 'acedia_session_start', 'acedia_session_status', 'acedia_session_stop', 'acedia_session_restart', 'acedia_session_delete', 'acedia_sessions_organize', 'acedia_sessions_relocate', 'acedia_session_send', 'acedia_session_delivery', 'acedia_session_message_send', 'acedia_session_message_receive'].includes(name)) {
     const connection = await requireEndpoint();
     const method = name === 'acedia_projects' ? 'GET' : 'POST';

@@ -1,4 +1,4 @@
-import { queueTools } from './queue-tools.mjs';
+import { queueTools, inboxTools } from './queue-tools.mjs';
 export const ACEDIA_CAPABILITIES_VERSION = 1;
 
 // These are supported API operations, not a claim that a target is ready or
@@ -17,7 +17,7 @@ const groups = {
   relocation: { tools: ['acedia_sessions_relocate'], services: ['relocation'] },
   permissions: { tools: ['acedia_session_settings'], services: ['sessionSettings'] },
   routing: { tools: ['acedia_session_routing'], services: ['sessionRouting'] },
-  messages: { tools: ['acedia_session_message_send', 'acedia_session_message_receive', ...queueTools.map(t => t.name)], services: ['messages'] },
+  messages: { tools: ['acedia_session_message_send', 'acedia_session_message_receive', ...queueTools.map(t => t.name), ...inboxTools.map(t => t.name)], services: ['messages'] },
   delivery: { tools: ['acedia_session_send', 'acedia_session_delivery'], services: ['deliveries'] },
   childRuns: { tools: ['acedia_session_run', 'acedia_session_run_status'], services: ['runs'] },
   tasks: { tools: ['acedia_task_plan', 'acedia_task_list', 'acedia_task_get', 'acedia_task_wait', 'acedia_task_result', 'acedia_task_control'], services: ['tasks'] },

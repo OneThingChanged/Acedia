@@ -672,7 +672,7 @@ export class HookService {
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/delivery' ? 'delivery' : null;
       const messageAction = request.method === 'POST' && url.pathname === '/integration/v1/workspace/messages/send' ? 'message-send'
         : request.method === 'POST' && url.pathname === '/integration/v1/workspace/messages/receive' ? 'message-receive'
-        : request.method === 'POST' && /^\/integration\/v1\/workspace\/messages\/queue-(list|cancel|clear|retry)$/.test(url.pathname) ? url.pathname.split('/').pop() : action;
+        : request.method === 'POST' && /^\/integration\/v1\/workspace\/messages\/(?:queue-(list|cancel|clear|retry)|inbox-(list|read-batch|ack-batch))$/.test(url.pathname) ? url.pathname.split('/').pop() : action;
       const workspaceAction = request.method === 'POST' && url.pathname === '/integration/v1/workspace/tasks' ? 'task' : messageAction;
       try {
         if (!workspaceAction) throw Object.assign(new Error('not found'), { statusCode: 404 });

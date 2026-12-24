@@ -15,3 +15,19 @@ export const queueTools = [
 ];
 export const queueAction = name => queueTools.some(t => t.name === name)
   ? 'queue-' + name.slice('acedia_session_queue_'.length) : null;
+
+const sequences = { type: 'array', items: sequence, minItems: 1, maxItems: 20, uniqueItems: true };
+function inboxTool(action, description, properties, required) {
+  return { name: 'acedia_inbox_' + action, description,
+    inputSchema: { type: 'object', properties, required, additionalProperties: false } };
+}
+export const inboxTools = [
+  inboxTool('list', 'Preview this conversation’s waiting handoffs grouped by sender. Page with nextAfter. No read receipts.',
+    { after: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, []),
+  inboxTool('read_batch', 'Fetch exact queued originals by sequence without marking read. Up to 20 and 128 KiB. Review before acknowledging.',
+    { sequences }, ['sequences']),
+  inboxTool('ack_batch', 'Mark only reviewed originals from read_batch as read. Stops individual notifications for these records. Does not mean work completed.',
+    { sequences }, ['sequences']),
+];
+export const inboxAction = name => inboxTools.some(t => t.name === name)
+  ? 'inbox-' + name.slice('acedia_inbox_'.length).replace('_', '-') : null;

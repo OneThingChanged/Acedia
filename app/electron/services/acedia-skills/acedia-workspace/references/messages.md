@@ -84,3 +84,15 @@ Cancellation erases queued text and skips in-flight delivery. Report skipped ite
 Use acedia_session_queue_retry with the original messageId for an authorized
 retry. A queued result may still be waiting for readiness or earlier work.
 Do not repeatedly retry or create a new request to bypass the queue.
+
+## Receiving a backlog
+
+When the handoff mentions more waiting messages and the tools are available,
+use acedia_inbox_list once, paging with after=nextAfter while hasMore is true.
+The list groups previews per page by sender. Read full originals with
+acedia_inbox_read_batch using sequences (1–20 per call, 128 KiB total).
+Prioritize requests and blockers. Use acedia_inbox_ack_batch with only the
+sequences you reviewed and can take responsibility for. Acknowledging prevents
+an individual notification but does not report completion. Keep unresolved
+requests queued. If the list changed, refresh before selecting again. Never
+poll, erase reports, or act solely on a preview.

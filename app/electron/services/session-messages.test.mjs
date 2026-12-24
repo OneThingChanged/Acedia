@@ -661,3 +661,74 @@ it('manages only the caller outgoing queue through stdio and the authenticated w
   expect(f.notify).toHaveBeenCalledTimes(1);
   expect((await tool('list',{})).count).toBe(0);
 }, 15000);
+
+it('offers a single backlog hint, then acknowledges only reviewed queued originals', async () => {
+  const f = fixture();
+  f.service.prepare = async () => ({ ready: false, reason: 'turn-working' });
+  for (let i = 0; i < 4; i++)
+    await f.call('message-send', { sessionId: 'receiver', requestKey: 'batch-' + i, message: text + i });
+  f.service.prepare = async () => ({ ready: true });
+  await f.service.wake('receiver', [0]);
+  expect(f.notify).toHaveBeenCalledTimes(1);
+  expect(f.notify.mock.calls[0][1].message).toContain('acedia_inbox_list');
+  const inbox = (action, body) => f.call('inbox-' + action, body, 'receiver');
+  const page = await inbox('list', { limit: 2 });
+  expect(page).toMatchObject({ total: 3, hasMore: true, nextAfter: 3 });
+  expect(page.groups[0].messages.map(m => m.sequence)).toEqual([2, 3]);
+  expect((await inbox('list', { after: page.nextAfter })).groups[0].messages[0].sequence).toBe(4);
+  await expect(inbox('ack-batch', { sequences: [2] })).rejects.toMatchObject({ statusCode: 409 });
+  const batch = await inbox('read-batch', { sequences: [2, 3] });
+  expect(batch.messages.map(m => m.message)).toEqual([text + 1, text + 2]);
+  await expect(f.call('inbox-ack-batch', { sequences: [2] }, 'other')).rejects.toThrow();
+  await expect(inbox('ack-batch', { sequences: [2, 4] })).rejects.toThrow();
+  expect(f.service.queueSummary('receiver').count).toBe(3);
+  await inbox('ack-batch', { sequences: [2, 3] });
+  expect(f.service.queueSummary('receiver').count).toBe(1);
+  expect(f.service.records[1]).toMatchObject({ message: text + 1, readAt: 1000, delivery: { status: 'inbox' } });
+  expect(f.notify).toHaveBeenCalledTimes(1);
+});
+
+it('excludes held, expired, in-flight and mismatched conversations from batch reads', async () => {
+  const f = fixture();
+  f.service.prepare = async () => ({ ready: false, reason: 'turn-working' });
+  for (let i = 0; i < 4; i++)
+    await f.call('message-send', { sessionId: 'receiver', requestKey: 'guard-' + i, message: text });
+  const [a, b, c, d] = f.service.records;
+  a.held = true;
+  b.createdAt -= 86400000;
+  c.pinConversationId = 'another';
+  f.service.inflight.set(d.messageId, Promise.resolve());
+  expect((await f.call('inbox-list', {}, 'receiver')).total).toBe(0);
+  await expect(f.call('inbox-read-batch', { sequences: [1, 2, 3, 4] }, 'receiver')).rejects.toThrow();
+});
+
+it('drains 214 handoffs in one notified turn when the receiver reviews the entire backlog', async () => {
+  const f = fixture();
+  f.service.prepare = async () => ({ ready: false, reason: 'turn-working' });
+  for (let i = 1; i <= 214; i++)
+    await f.call('message-send', { sessionId: 'receiver', requestKey: 'load-' + i, message: text + i });
+  f.service.prepare = async () => ({ ready: true });
+  await f.service.wake('receiver', [0]);
+  let after = 0, batches = 0;
+  const ids = [];
+  for (;;) {
+    const page = await f.call('inbox-list', { after }, 'receiver');
+    ids.push(...page.groups.flatMap(g => g.messages.map(m => m.sequence)));
+    if (!page.hasMore) break;
+    expect(page.nextAfter).toBeGreaterThan(after);
+    after = page.nextAfter;
+  }
+  expect(ids).toHaveLength(213);
+  while (ids.length) {
+    const sequences = ids.splice(0, 20);
+    const batch = await f.call('inbox-read-batch', { sequences }, 'receiver');
+    expect(batch.messages.map(m => m.message)).toEqual(sequences.map(seq => text + seq));
+    await f.call('inbox-ack-batch', { sequences }, 'receiver');
+    batches++;
+  }
+  expect(batches).toBe(11);
+  await f.service.wake('receiver', [0]);
+  expect(f.notify).toHaveBeenCalledTimes(1);
+  expect(f.service.queueSummary('receiver').count).toBe(0);
+  expect(f.service.records.filter(r => r.message === text + r.sequence)).toHaveLength(214);
+}, 30000);

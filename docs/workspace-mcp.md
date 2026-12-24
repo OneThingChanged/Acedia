@@ -1079,3 +1079,13 @@ Codex, Claude CLI와 Claude Desktop 연결에서 호출자 자신이 보낸 미�
 - `acedia_session_queue_retry`는 `messageId`를 그대로 사용한다. 입력 준비와 순서, 재시도 제한이 적용되며 계속 대기할 수 있다. 이전 버전에서 보류된 메시지는 Acedia에서 먼저 재개한다.
 
 인증된 작업창 API는 각각 POST `/integration/v1/workspace/messages/queue-{list,cancel,clear,retry}`를 사용한다.
+
+## 수신 대기 메시지 묶음 처리 (1.8.2.105)
+
+Acedia가 실행한 로컬 Codex·Claude 세션에서 첫 알림을 보낼 때 같은 대화에 추가 대기가 있으면 묶음 조회 방법을 안내한다. 첫 메시지는 기존 전달 절차를 유지한다. 나머지 메시지는 별도로 확인하기 전까지 큐에 남으며, 수신자가 이 기능을 사용하지 않으면 기존 순서로 전달한다.
+
+- `acedia_inbox_list({limit:50, after:0})`은 페이지 안에서 발신자별로 미리보기를 묶는다. hasMore가 참이면 nextAfter를 after로 사용한다.
+- `acedia_inbox_read_batch({sequences:[12,13]})`은 최대 20건, UTF-8 합계 128 KiB까지 원문을 조회한다. 읽음 상태는 바뀌지 않는다.
+- `acedia_inbox_ack_batch({sequences:[12]})`은 같은 실행 세션과 대화에서 원문을 조회한 항목만 일괄 읽음 처리한다. 선택한 항목이 변경되면 전체 요청을 거절한다. 재시작 후에는 다시 읽어야 한다.
+
+확인한 원문은 보존하며 작업 완료로 기록하지 않는다. 보류·만료·전송 중·전송 시도 이력이 있는 항목과 외부 계정에서 온 메시지는 대상에서 제외한다. 긴급도와 완료 여부는 수신자가 원문으로 판단한다.

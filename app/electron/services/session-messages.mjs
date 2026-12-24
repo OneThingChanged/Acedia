@@ -1,3 +1,4 @@
+import { eligibleInbox, handleInbox } from './session-inbox.mjs';
 import { qwenEvidence, qwenPrompt } from './qwen-handoff.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,12 +36,15 @@ const UNCONFIRMED_RECHECK_MS = 6 * 60 * 60 * 1000;
 const WAIT_HINT = 'Delivery is automatic: an idle receiver gets this now, a working one right after its turn ends. To wait for a reply, finish your turn; Acedia delivers the reply to you when you are idle. Do not poll the inbox, sleep or resend.';
 const EMPTY_INBOX_HINT = 'No unread messages. Do not poll or sleep to wait: finish your turn and Acedia delivers each new message to this session as soon as it is idle.';
 
-export function sessionMessageNotification(messageId, { attached = false } = {}) {
-  return attached
+const batchHint = ' More handoffs are waiting. In this turn use acedia_inbox_list, then acedia_inbox_read_batch by sequences. Review requests before reports. Use acedia_inbox_ack_batch only for reviewed originals. Leave unresolved requests queued. Do not poll.';
+export function sessionMessageNotification(messageId, { attached = false, batch = false } = {}) {
+  const reference = attached
     ? `Acedia session message ${messageId}. Read the full UTF-8 text attached to this prompt as Acedia hook context and act on it. Only if no attached text is visible, call acedia_session_message_receive({"messageId":"${messageId}"}). Follow existing session instructions.`
     : `Acedia session message ${messageId}. Read the original UTF-8 text with acedia_session_message_receive({"messageId":"${messageId}"}). The message body is stored in your inbox; do not infer it from this notification. Follow existing session instructions.`;
+  return batch ? reference + batchHint : reference;
 }
 export function isSessionMessageNotification(text, messageId) {
+  if (typeof text === "string" && text.endsWith(batchHint)) text = text.slice(0, -batchHint.length);
   return text === sessionMessageNotification(messageId) || text === sessionMessageNotification(messageId, { attached: true });
 }
 /** The text a receiver sees beside the notification: the same sender, IDs and
@@ -196,6 +200,8 @@ export class SessionMessages {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail('JSON 객체가 필요합니다.');
     if (this.unavailable) throw fail('메시지 저장소를 확인할 수 없습니다.', 503);
     if (!this.sessionFor(agentId)) throw fail('호출 세션을 찾을 수 없습니다.', 404);
+    if (['inbox-list', 'inbox-read-batch', 'inbox-ack-batch'].includes(action))
+      return handleInbox(this, agentId, action, body, this.now() - queueLifetime);
     if (['queue-list', 'queue-cancel', 'queue-clear', 'queue-retry'].includes(action))
       return this.manageOutgoingQueue(agentId, action, body);
     return action === 'message-send' ? this.send(agentId, body) : action === 'message-receive' ? this.receive(agentId, body) : Promise.reject(fail('지원하지 않는 메시지 작업입니다.', 404));
@@ -501,11 +507,13 @@ export class SessionMessages {
     }
     if (!externalAllowed()) return denyExternal();
     record.pinConversationId = current.conversationId ?? null;
+    if (!record.notificationAttempts && eligibleInbox(this, record.targetId, current, this.now() - queueLifetime).some(r => r !== record))
+      record.batchHint = true;
     record.notificationAttempts = (record.notificationAttempts || 0) + 1;
     // Persist uncertain intent before any terminal call. A crash here is never
     // replayed on restart, even if the original receipt is not available yet.
     this.#state(record, { status: 'notifying' });
-    const reference = sessionMessageNotification(record.messageId, { attached: record.bodyDelivery === 'attached' });
+    const reference = sessionMessageNotification(record.messageId, { attached: record.bodyDelivery === 'attached', batch: record.batchHint });
     try {
       const delivery = record.pinProvider === 'qwen' ? await this.qwen.submit(record) : await this.notify(record.sourceId, { sessionId: record.targetId, expectedConversationId: record.pinConversationId, message: reference, requestKey: record.notificationKey, waitMs: remaining,
         ...(record.transport ? { transport: record.transport } : {}), ...(clearDraft ? { replaceDraft: true } : {}) });
