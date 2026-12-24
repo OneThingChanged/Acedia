@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import type { Agent, Project } from "../types";
 import { invoke } from "../platform/runtime";
 import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
@@ -180,7 +179,8 @@ export function VoiceCommands({agents,projects,activeId,apply}: Props) {
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg>
       <span>음성 명령</span>
     </button>
-    {createPortal(<dialog ref={dialog} aria-label="음성 명령 테스트" className="acmd"
+    {/* showModal uses the top layer and keeps the app theme inherited from the workspace. */}
+    <dialog ref={dialog} aria-label="음성 명령 테스트" className="acmd"
       onCancel={e=>{e.preventDefault();close();}} onKeyDown={e=>e.stopPropagation()}>
       <header><strong>음성 명령 테스트</strong><span>로컬 Whisper</span><button type="button" onClick={close} aria-label="닫기">×</button></header>
       <div className="acmd-body">
@@ -226,6 +226,6 @@ export function VoiceCommands({agents,projects,activeId,apply}: Props) {
         </section>}
         <small>명령은 직접 확인한 뒤 실행합니다. 녹음은 비교용으로 메모리에 보관하고 창을 닫으면 버립니다.</small>
       </div>
-    </dialog>,document.body)}
+    </dialog>
   </>;
 }
