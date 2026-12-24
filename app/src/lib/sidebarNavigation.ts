@@ -136,11 +136,9 @@ export function matchesSidebarFilter(agent: Agent, filter: SidebarFilter, favori
 }
 
 export function isSidebarIdleSession(agent: Agent): boolean {
-  const runtime = runtimeStatusOf(agent);
-  if (runtime === "idle") return true;
-  if (runtime !== "running" || (agent.status !== "running" && agent.status !== "idle")) return false;
-  const work = agent.activity?.workStatus;
-  return !work || work === "idle" || work === "unknown";
+  // A live CLI waiting at its prompt still has a green running indicator.
+  // Idle visibility follows the runtime, independent of work hooks.
+  return runtimeStatusOf(agent) === "idle" && agent.status === "idle";
 }
 
 export function sidebarSessionTime(agent: Agent): number {

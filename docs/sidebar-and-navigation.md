@@ -8,7 +8,7 @@ tags:
   - navigation
   - sessions
 status: stable
-last_updated: 2026-11-28
+last_updated: 2026-12-25
 stale_after: 2027-02-28
 sources:
   - id: app-shell
@@ -223,10 +223,11 @@ Active includes running,
 starting, recovering, working, and question/permission-waiting sessions.
 Sleeping means the steady blue, deferred session that can start or resume when
 selected; it has no active process. Never-started, explicitly deactivated,
-exited, and unreachable entries remain available in All. Two icon toggles beside
-the list heading, **Show sleeping sessions** and **Show idle sessions**, can hide
-those entries from every filter, including All; turning off sleeping sessions
-while the Sleeping filter is selected returns the list to All.[^sidebar]
+exited, and unreachable entries remain available in All. **Hide idle sessions** hides gray idle entries in the
+project and recent lists. A green running session stays visible even when the
+CLI is waiting for input or has no recent activity signal. The separate
+**Hide sleeping sessions** button hides sleeping entries and switches the
+Sleeping filter back to All. Favorites and search ignore these toggles.[^sidebar]
 
 In the 2026-10-27 source update, Active hides sleeping, stopped, exited and
 never-started descendants by default. Right-click a parent session and choose

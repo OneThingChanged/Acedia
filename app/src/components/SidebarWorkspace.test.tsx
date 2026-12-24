@@ -150,8 +150,28 @@ describe("workspace sidebar", () => {
     expect(html).toContain(`aria-pressed="${idle}" aria-label="대기 세션 표시"`);
     const count = (id: string) => html.split(`data-sidebar-agent-id="${id}"`).length - 1;
     expect(count('sleep')).toBe(sleeping ? 2 : 0);
-    for (const id of ['idle', 'live-idle']) expect(count(id)).toBe(idle ? 2 : 0);
-    for (const id of ['stopped', 'working', 'question']) expect(count(id)).toBe(2);
+    expect(count('idle')).toBe(idle ? 2 : 0);
+    for (const id of ['live-idle', 'stopped', 'working', 'question']) expect(count(id)).toBe(2);
+  });
+  it.each(['all', 'active'])('keeps green terminals in both %s trees when idle sessions are hidden', filter => {
+    const saved: Record<string, string> = { [LS_SIDEBAR_FILTER]: filter, [LS_SIDEBAR_SHOW_IDLE]: 'false',
+      [LS_SIDEBAR_SHOW_SLEEPING]: 'false', 'multiagent.sidebarExpandedProjects.v1': '["p"]' };
+    vi.stubGlobal('localStorage', { getItem: (key: string) => saved[key] ?? null, setItem: vi.fn() });
+    const html = render([
+      agent('lead', { status: 'running', runtimeStatus: 'running' }),
+      ...(['idle', 'unknown', 'done'] as const).map(workStatus => agent('child-' + workStatus, {
+        status: 'running', runtimeStatus: 'running', sessionHierarchy: { parentId: 'lead' },
+        activity: { source: 'hook', workStatus, receivedAt: 1, stateStartedAt: 1 },
+      })),
+      agent('legacy', { status: 'running' }), agent('inactive', { runtimeStatus: 'idle' }),
+      agent('sleeping', { deferredStart: true, resumeEligible: true }),
+    ]);
+    for (const id of ['lead', 'child-idle', 'child-unknown', 'child-done', 'legacy']) {
+      expect(html.split(`data-sidebar-agent-id="${id}"`).length - 1).toBe(2);
+    }
+    expect(html.match(/class="status status-running"/g)).toHaveLength(10);
+    expect(html).not.toContain('data-sidebar-agent-id="inactive"');
+    expect(html).not.toContain('data-sidebar-agent-id="sleeping"');
   });
   it('keeps the ancestors of visible work but filters out other inactive children in Active', () => {
     const saved: Record<string, string> = { [LS_SIDEBAR_FILTER]: 'active', [LS_SIDEBAR_SHOW_SLEEPING]: 'false', [LS_SIDEBAR_SHOW_IDLE]: 'false' };
