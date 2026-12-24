@@ -3329,6 +3329,7 @@ function App() {
     );
     if (!agent || !project?.folder) return;
     try {
+      const folder = resolveSessionSettings(agent, agentsRef.current, projectsRef.current).folder || project.folder;
       let target = path;
       if (!/[\\/]/.test(path)) {
         const blocks = [] as ChatBlocksResult['blocks'];
@@ -3340,11 +3341,11 @@ function App() {
           if (!history.hasOlder || !history.firstSequence || history.firstSequence === beforeSequence) break;
           beforeSequence = history.firstSequence;
         }
-        const candidates = viewedImagePaths(blocks, path);
+        const candidates = viewedImagePaths(blocks, path, folder);
         if (candidates.length > 1) throw new Error(text(`같은 이름의 이미지가 여러 경로에 있습니다. 전체 경로로 열어주세요: ${candidates.join(' · ')}`, `Multiple images have this name. Open a full path: ${candidates.join(' · ')}`));
         if (candidates.length === 1) target = candidates[0];
       }
-      const resolved = await invoke<TerminalPathResolution>('resolve_terminal_path', { folder: resolveSessionSettings(agent, agentsRef.current, projectsRef.current).folder || project.folder, path: target });
+      const resolved = await invoke<TerminalPathResolution>('resolve_terminal_path', { folder, path: target });
       if (resolved.kind !== 'image') throw new Error(text('이미지 파일이 아닙니다.', 'This is not an image file.'));
       if (reveal) { await invoke("reveal_local_path", { path: resolved.path }); return; }
       setImageViewer({ path: resolved.path, folder: null });

@@ -97,7 +97,13 @@ export class ProjectIssues {
     const session = agents.find(a => a.id === agentId);
     const project = operator ? b.projectId : session?.projectId;
     const actor = operator ? null : agentId;
-    if (operator && b.op === 'projects') return { projects: projects.map(brief), selected: agents.find(a => a.id === b.ownerId)?.projectId };
+    if (operator && b.op === 'projects') {
+      const managed = new Set(this.db.prepare('SELECT project FROM boards WHERE enabled=1').all().map(row => row.project));
+      return {
+        projects: projects.map(p => ({ ...brief(p), enabled: managed.has(p.id) })),
+        selected: agents.find(a => a.id === b.ownerId)?.projectId,
+      };
+    }
     requireThat(project && projects.some(p => p.id === project) && (operator || !b.projectId || b.projectId === project), '프로젝트 접근 불가', 403);
     const members = agents.filter(a => a.projectId === project && !a.sshHostId && !a.externalMailbox).map(brief);
     const member = id => members.some(a => a.id === id);

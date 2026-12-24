@@ -199,3 +199,13 @@ it('rejects stale writes even after a second SQLite connection commits', async()
     issues.close(); second.close(); unlinkSync(file); rmdirSync(dir);
   }
 });
+
+it('shows managed projects in the operator picker without exposing issue contents', async () => {
+  const { call, enable } = setup();
+  await enable();
+  const projects = () => call('projects',{ownerId:'extra'},null);
+  expect(await projects()).toMatchObject({ selected:'other', projects:[{id:'project',enabled:true},{id:'other',enabled:false}] });
+  await call('enable',{enabled:false},null);
+  expect((await projects()).projects.every(p=>!p.enabled)).toBe(true);
+  await expect(call('projects')).rejects.toThrow();
+});

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
 import { useAppLanguage } from "../lib/appLanguage";
 import { invoke } from "../platform/runtime";
-import { copyImageToClipboard, revealImagePath } from "../lib/imageActions";
+import { copyImageToClipboard, resolveImagePath, revealImagePath } from "../lib/imageActions";
 import { ImageContextMenu } from "./ImageContextMenu";
 
 function fileName(path: string) {
@@ -42,6 +42,19 @@ export function ImageViewer({
     const ratio = zoom / current.zoom;
     return { zoom, x: x - (x - current.x) * ratio, y: y - (y - current.y) * ratio };
   });
+  async function copyPath() {
+    if (!localPath) return;
+    try {
+      await navigator.clipboard.writeText(await resolveImagePath(localPath, folder));
+      setCopyStatus(text("경로를 복사했습니다.", "Path copied."));
+    } catch { setCopyStatus(text("경로를 복사하지 못했습니다.", "Could not copy the path.")); }
+  }
+
+  function showLocation() {
+    if (localPath) void revealImagePath(localPath, folder).catch(() =>
+      setCopyStatus(text("파일 위치를 열지 못했습니다.", "Could not show the file location.")));
+  }
+
   async function copyImage() {
     if (!dataUrl || copying) return;
     setCopying(true); setCopyStatus("");
@@ -134,11 +147,15 @@ export function ImageViewer({
           </button>
           </div>
         </div>
-        {!suppliedDataUrl && <div className="image-viewer-path" title={path}>{path}</div>}
+        {localPath && <div className="image-viewer-source">
+          <span className="image-viewer-path" title={localPath}>{localPath}</span>
+          <button type="button" className="chat-path-link" onClick={copyPath}>{text("경로 복사", "Copy path")}</button>
+          <button type="button" className="chat-path-link" onClick={showLocation}>{text("탐색기에서 표시", "Show in Explorer")}</button>
+        </div>}
         {copyStatus && <div className="image-viewer-status" role="status">{copyStatus}</div>}
         <div className="image-viewer-body" ref={bodyRef}
           title={localPath ? text("Ctrl+클릭: 탐색기에서 표시", "Ctrl+click: Show in Explorer") : undefined}
-          onClick={event => { if (localPath && (event.ctrlKey || event.metaKey)) void revealImagePath(localPath, folder).catch(() => setCopyStatus(text("파일 위치를 열지 못했습니다.", "Could not show the file location."))); }}
+          onClick={event => { if (event.ctrlKey || event.metaKey) showLocation(); }}
           onContextMenu={event => { if (!dataUrl) return; event.preventDefault(); event.stopPropagation(); setMenu({ x: event.clientX, y: event.clientY }); }}
           onDoubleClick={reset}
           onPointerDown={event => { if (!dataUrl || event.button !== 0 || event.ctrlKey || event.metaKey) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, originX: view.x, originY: view.y }; }}

@@ -278,4 +278,3 @@
 }
 
 .work-board-page .wb-issues { flex: 1; min-height: 0; height: auto; background: inherit; }
-.wb-issues .issue-tools select[data-project] { width: min(100%, 340px); }

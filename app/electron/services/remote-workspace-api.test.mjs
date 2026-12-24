@@ -32,6 +32,7 @@ describe.each(['remote', 'dashboard'])('%s workspace API', kind => {
     expect((await post({ action: 'pause', body: { runId: 'r' } })).status).toBe(200);
     expect((await post({ action: 'issues', body: { op: 'projects' } }).then(r => r.json())).request).toEqual({ action: 'issues', body: { op: 'projects' } });
     expect((await fetch(url + '/pwa/project-issues.js')).status).toBe(200);
+    expect((await fetch(url + '/pwa/issue-overview.js')).status).toBe(200);
     expect((await fetch(url + '/pwa/task-flow.js')).status).toBe(200);
     expect((await fetch(url + '/pwa/task-flow.css')).status).toBe(200);
     expect(calls.map(c => c.action)).toEqual(['list', 'get', 'pause', 'issues']);
