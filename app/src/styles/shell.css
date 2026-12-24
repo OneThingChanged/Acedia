@@ -1,0 +1,224 @@
+:root {
+  color-scheme: dark;
+}
+
+.image-viewer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+
+.image-viewer {
+  width: min(1100px, 100%);
+  height: min(800px, 100%);
+  background: var(--app-bg-elevated, #161b22);
+  border: 1px solid var(--app-border, #30363d);
+  border-radius: 10px;
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+
+.image-viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--app-border, #30363d);
+}
+
+.image-viewer-name {
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  font-family: Consolas, monospace;
+  color: var(--app-text, #c9d1d9);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-viewer-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.image-viewer-body img {
+  max-width: none;
+  max-height: none;
+  flex-shrink: 0;
+  pointer-events: none;
+  object-fit: contain;
+  image-rendering: auto;
+}
+
+.image-viewer-error {
+  color: #f87171;
+  font-size: 13px;
+  padding: 20px;
+}
+
+.image-viewer-loading {
+  color: var(--app-muted, #8b949e);
+  font-size: 13px;
+  padding: 20px;
+}
+
+.term-search-bar {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 1500;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--app-bg-elevated, #1f2937);
+  border: 1px solid var(--app-border, #30363d);
+  border-radius: 6px;
+  padding: 4px 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.term-search-input {
+  background: var(--app-bg, #0d1117);
+  border: 1px solid var(--app-border, #30363d);
+  border-radius: 4px;
+  color: var(--app-fg, #c9d1d9);
+  font-size: 13px;
+  padding: 4px 8px;
+  width: 220px;
+  outline: none;
+}
+
+.term-search-input:focus {
+  border-color: var(--app-accent, #58a6ff);
+}
+
+.term-search-btn {
+  background: transparent;
+  border: none;
+  color: var(--app-muted, #8b949e);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+.term-search-btn:hover {
+  background: var(--app-bg-hover, #21262d);
+  color: var(--app-fg, #c9d1d9);
+}
+
+.term-search-close {
+  font-size: 16px;
+  line-height: 1;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: #0d1117;
+  color: #b8c2cc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.app {
+  --app-bg: #0d1117;
+  --app-panel: #161b22;
+  --app-panel-soft: #1a1f26;
+  --app-panel-hover: #1f2937;
+  --app-input-bg: #0d1117;
+  --app-button-bg: #21262d;
+  --app-button-hover: #30363d;
+  --app-button-active: #263344;
+  --app-border: #30363d;
+  --app-text: #b8c2cc;
+  --app-muted: #8b949e;
+  --app-soft-text: #6e7681;
+  --app-heading: #d7dee8;
+  --app-inverse-text: #eef3f8;
+  --app-accent: #58a6ff;
+  --app-accent-strong: #1f6feb;
+  --app-active-bg: rgba(31, 111, 235, 0.08);
+  --app-active-bg-hover: rgba(31, 111, 235, 0.16);
+  --app-active-bg-strong: rgba(31, 111, 235, 0.22);
+  --app-drop-bg: rgba(31, 111, 235, 0.25);
+  --app-danger: #f85149;
+  --app-success: #238636;
+  --app-success-hover: #2ea043;
+  --app-success-dot: #3fb950;
+  --app-warning: #d29922;
+  --app-overlay: rgba(0, 0, 0, 0.55);
+  --app-shadow: rgba(0, 0, 0, 0.5);
+  position: relative;
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  background: var(--app-bg);
+  color: var(--app-text);
+}
+
+.app-desktop {
+  display: grid;
+  grid-template-columns: 220px minmax(180px, 1fr) auto;
+  grid-template-rows: 36px minmax(0, 1fr);
+}
+
+.app-desktop.app-with-usage-status {
+  grid-template-rows: 36px minmax(0, 1fr) 28px;
+}
+
+.app-desktop.app-sidebar-collapsed {
+  grid-template-columns: 0 minmax(180px, 1fr) auto;
+}
+.app-sidebar-collapsed > .sidebar {
+  display: none;
+}
+
+.app-desktop > .app-topbar {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+.app-desktop > .sidebar {
+  grid-column: 1;
+  grid-row: 2;
+  min-height: 0;
+}
+
+.app-desktop > .terminal-area {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.app-desktop > .files-shell {
+  grid-column: 3;
+  grid-row: 2;
+  min-height: 0;
+}

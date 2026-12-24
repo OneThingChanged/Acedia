@@ -310,6 +310,10 @@ describe("Electron dashboard server", () => {
     const invalidUsage = await fetch(`${status.url}/api/usage?period=quarter&year=2025`);
     const pageBody = await page.text();
     const appScriptBody = await appScript.text();
+    expect(appScriptBody).toContain("from './usage-view.js'");
+    const usageResponse = await fetch(`${status.url}/pwa/usage-view.js`);
+    expect(usageResponse.status).toBe(200);
+    const usageScriptBody = await usageResponse.text();
     const touchScriptBody = await touchScript.text();
     const stylesBody = await styles.text();
     const manifestBody = await manifest.json();
@@ -387,16 +391,16 @@ describe("Electron dashboard server", () => {
     expect(appScriptBody).toContain("function buildDocumentTree(documents)");
     expect(appScriptBody).toContain("function appendDocumentTree(container, node, projectId, query");
     expect(appScriptBody).toContain("const documentExpandedFolders = new Map()");
-    expect(appScriptBody).toContain("function renderUsage()");
-    expect(appScriptBody).toContain("function renderUsageChart()");
-    expect(appScriptBody).toContain("function formatTokenCount(value)");
-    const usageHistoryRenderer = appScriptBody.slice(
-      appScriptBody.indexOf("function renderUsageHistory()"),
-      appScriptBody.indexOf("function renderUsage()"),
+    expect(usageScriptBody).toContain("function renderUsage()");
+    expect(usageScriptBody).toContain("function renderUsageChart()");
+    expect(usageScriptBody).toContain("function formatTokenCount(value)");
+    const usageHistoryRenderer = usageScriptBody.slice(
+      usageScriptBody.indexOf("function renderUsageHistory()"),
+      usageScriptBody.indexOf("function renderUsage()"),
     );
     expect(usageHistoryRenderer).not.toContain("usageSelection =");
-    expect(appScriptBody).toContain("const requestedSelection = { ...usageSelection };");
-    expect(appScriptBody).toContain("period: requestedSelection.mode");
+    expect(usageScriptBody).toContain("const requestedSelection = { ...usageSelection };");
+    expect(usageScriptBody).toContain("period: requestedSelection.mode");
     expect(appScriptBody).toContain("ui.appShell.dataset.view = selection.type");
     expect(appScriptBody).toContain("function setSessionViewMode(mode)");
     expect(appScriptBody).toContain("function loadRemoteBrowserFrame()");
@@ -418,8 +422,8 @@ describe("Electron dashboard server", () => {
     expect(appScriptBody).toContain('inactive && sessionViewMode !== "chat"');
     expect(appScriptBody).toContain("dataset.sessionMode = sessionViewMode");
     expect(appScriptBody).toContain('fetch(remotePath("/api/attachment"');
-    expect(appScriptBody).toContain("refreshPending");
-    expect(appScriptBody).toContain("usageRefreshPollTimer");
+    expect(usageScriptBody).toContain("refreshPending");
+    expect(usageScriptBody).toContain("usageRefreshPollTimer");
     expect(appScriptBody).toContain("function clipboardAttachmentFiles(event)");
     expect(appScriptBody).toContain("function handleComposerPaste(event)");
     expect(appScriptBody).toContain('addEventListener("paste", handleComposerPaste)');
@@ -508,11 +512,12 @@ describe("Electron dashboard server", () => {
     expect(manifestBody.display).toBe("standalone");
     expect(worker.headers.get("service-worker-allowed")).toBe("/");
     expect(workerBody).toContain("notificationclick");
-    expect(workerBody).toContain('multiagent-remote-v143');
+    expect(workerBody).toContain('multiagent-remote-v144');
     expect(pageBody).toContain('id="childSessionVisibility"');
     for (const status of ['idle', 'stopped', 'sleeping']) expect(pageBody).toContain(`data-child-visibility="${status}"`);
     for (const asset of ['session-notes.js', 'session-notes.css', 'session-notes-client.js']) expect(workerBody).toContain(`/pwa/${asset}`);
     expect(workerBody).toContain('/pwa/usage-sessions.js');
+    expect(workerBody).toContain('/pwa/usage-view.js');
     expect(pageBody).toContain('type="module" src="/pwa/startup.js"');
     for (const name of ["workspace-shell.js", "markdown-blocks.js", "dom.js", "i18n.js", "translations.js", "chat-markup.js", "image-annotation.js", "chat-render.js", "chat-history.js", "chat-prompt.js", "requests.js", "attachments.js", "session-model.js", "session-state.js", "session-tree.js", "chat-requests.js", "queue-delivery.js", "codex-quota.js"]) {
       const module = await fetch(`${status.url}/pwa/${name}`);

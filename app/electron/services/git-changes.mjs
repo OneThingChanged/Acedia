@@ -36,7 +36,7 @@ export function parseGitStatusZ(stdout) {
   return { staged, unstaged };
 }
 
-function parseNumstat(stdout) {
+export function parseNumstat(stdout) {
   const stats = new Map();
   for (const line of stdout.split("\n")) {
     const match = line.match(/^(\d+|-)\t(\d+|-)\t(.+)$/);

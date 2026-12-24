@@ -1,0 +1,624 @@
+/* ---- Doc tab viewer (main workspace) ---- */
+
+.doc-view-header {
+  min-height: 36px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--docs-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.doc-view-path {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--docs-soft-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doc-view-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.doc-view-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.doc-html-frame {
+  flex: 1;
+  width: 100%;
+  border: none;
+  background: #fff;
+}
+
+.doc-html-launch {
+  width: min(560px, calc(100% - 48px));
+  margin: auto;
+  padding: 28px 30px;
+  border: 1px solid var(--docs-border);
+  border-radius: 12px;
+  background: var(--docs-bg-strong);
+  text-align: center;
+}
+
+.doc-html-launch-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 54px;
+  height: 28px;
+  margin-bottom: 14px;
+  padding: 0 9px;
+  border: 1px solid #d29922;
+  border-radius: 6px;
+  color: #f2cc60;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.doc-html-launch-title {
+  color: var(--docs-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.doc-html-launch-copy {
+  margin: 10px auto 18px;
+  color: var(--docs-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* Electron's isolated HTML WebContentsView is attached to the current
+   workspace window and positioned over this host. Keeping the host in the
+   document tab makes the browser feel like a normal Codex-style pane instead
+   of opening a second native window. */
+.embedded-document-browser {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--app-bg, #0d1117);
+  color: var(--app-text, #c9d1d9);
+}
+
+.embedded-document-browser-toolbar {
+  flex: 0 0 48px;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.embedded-document-browser-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--app-bg, #0d1117);
+  border-top: 1px solid var(--app-border, #30363d);
+}
+
+/* ---- Global browser hub ---- */
+
+.browser-hub {
+  flex-direction: column;
+  min-height: 0;
+}
+
+.browser-hub-tabs {
+  flex: 0 0 34px;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--app-bg);
+  border-bottom: 1px solid var(--app-border);
+  user-select: none;
+}
+
+.browser-hub-tabs::-webkit-scrollbar {
+  height: 4px;
+}
+
+.topbar-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
+.topbar-quick-search {
+  width: clamp(120px, calc(env(titlebar-area-width, 100vw) + env(titlebar-area-width, 100vw) - 100vw - 384px), 260px);
+  box-sizing: border-box;
+  height: 25px; display: flex; align-items: center; gap: 8px; padding: 0 9px;
+  border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-bg);
+  color: var(--app-muted); cursor: pointer; font: inherit; font-size: 11px;
+  -webkit-app-region: no-drag; app-region: no-drag;
+}
+.topbar-quick-search:hover { border-color: var(--app-accent); color: var(--app-heading); }
+.topbar-quick-search:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.topbar-quick-search .sidebar-icon { width: 13px; height: 13px; }
+.topbar-quick-search > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-quick-search kbd { margin-left: auto; flex-shrink: 0; padding: 1px 4px; border: 1px solid var(--app-border); border-radius: 3px; font: inherit; font-size: 9px; }
+@media (max-width: 950px) { .topbar-quick-search kbd { display: none; } }
+
+.image-viewer-body:active { cursor: grabbing; }
+.image-viewer-actions { display:flex; align-items:center; gap:6px; flex-shrink:0; }
+.image-viewer-actions svg { width:18px; height:18px; }
+.image-viewer-fit { padding:6px; min-width:54px; border:0; background:transparent; color:var(--app-text); cursor:pointer; }
+.image-viewer-status { padding:6px 12px; color:var(--app-muted); font-size:12px; }
+.image-viewer-path { padding:6px 12px; color:var(--app-muted, #8b949e); font-size:12px; overflow-wrap:anywhere; max-height:64px; overflow:auto; }
+.chat-path-link { display:inline; border:0; padding:0; background:transparent; color:var(--app-accent, #58a6ff); font:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:3px; text-align:left; overflow-wrap:anywhere; }
+.chat-path-code code { color:inherit; }
+
+.browser-hub-tabs > select {
+  border: 1px solid var(--app-border);
+  background: var(--app-input-bg);
+  color: var(--app-text);
+  font: inherit;
+}
+
+.browser-hub-tabs > select:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: -2px;
+}
+
+.browser-hub-tabs::-webkit-scrollbar-thumb {
+  background: var(--app-border);
+}
+
+.browser-hub-tab {
+  position: relative;
+  flex: 0 1 220px;
+  min-width: 112px;
+  max-width: 240px;
+  display: flex;
+  align-items: stretch;
+  background: var(--app-panel);
+  border-right: 1px solid var(--app-border);
+  color: var(--app-muted);
+}
+
+.browser-hub-tab:hover {
+  background: var(--app-panel-hover);
+}
+
+.browser-hub-tab.is-active {
+  background: var(--app-bg);
+  color: var(--app-heading);
+  box-shadow: inset 0 2px 0 var(--app-accent);
+}
+
+.browser-hub-tab-select {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 3px 0 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.browser-hub-tab-icon {
+  flex: 0 0 auto;
+  padding: 2px 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--app-accent) 16%, transparent);
+  color: var(--app-accent);
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.browser-hub-tab-icon.is-html {
+  background: rgba(234, 88, 12, 0.18);
+  color: #fb923c;
+}
+
+.browser-hub-tab-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.browser-hub-tab-agent {
+  flex: 0 1 auto;
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: 8px;
+  background: var(--app-button-bg);
+  color: var(--app-soft-text);
+  font-size: 9px;
+}
+
+.browser-hub-tab-loading {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--app-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 20%, transparent);
+}
+
+.browser-hub-tab-close,
+.browser-hub-new-tab {
+  border: 0;
+  background: transparent;
+  color: var(--app-soft-text);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.browser-hub-tab-close {
+  flex: 0 0 26px;
+  padding: 0;
+  font-size: 15px;
+}
+
+.browser-hub-tab-close:hover,
+.browser-hub-new-tab:hover {
+  background: var(--app-button-hover);
+  color: var(--app-text);
+}
+
+.browser-hub-new-tab {
+  flex: 0 0 34px;
+  border-right: 1px solid var(--app-border);
+  font-size: 18px;
+}
+
+.browser-hub-tab-spacer {
+  flex: 1 0 12px;
+}
+
+.browser-hub-count {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 0 10px;
+  color: var(--app-soft-text);
+  font-size: 10px;
+}
+
+.browser-hub-content {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  background: var(--app-bg);
+}
+
+.browser-hub-empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 32px;
+  color: var(--app-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.browser-hub-empty strong {
+  color: var(--app-heading);
+  font-size: 15px;
+}
+
+.browser-hub-empty-icon {
+  padding: 6px 9px;
+  border: 1px solid color-mix(in srgb, var(--app-accent) 55%, transparent);
+  border-radius: 7px;
+  color: var(--app-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.browser-hub-empty button {
+  margin-top: 5px;
+  padding: 6px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  background: var(--app-button-bg);
+  color: var(--app-text);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.browser-hub-empty button:hover {
+  background: var(--app-button-hover);
+}
+
+.browser-hub-error {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--app-danger) 55%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--app-danger) 16%, var(--app-panel));
+  color: var(--app-text);
+  font-size: 11px;
+}
+
+.document-browser-annotation-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-height: 160px;
+  overflow: auto;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--app-border, #303d4d);
+  background: var(--app-panel-soft, #101923);
+  color: var(--app-muted, #8b949e);
+  font: 11px Consolas, "Courier New", monospace;
+}
+
+.document-browser-annotation-bar details {
+  min-width: 0;
+  flex: 1;
+}
+
+.document-browser-annotation-bar summary {
+  cursor: pointer;
+  color: var(--app-accent, #58a6ff);
+}
+
+.document-browser-annotation-bar pre {
+  margin: 6px 0 0;
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Legacy standalone browser shell styles retained for the packaged migration
+   path. The normal Electron HTML viewer now uses the embedded toolbar above
+   and positions its untrusted WebContentsView over the host element. */
+.document-browser-page {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--app-bg, #0d1117);
+  color: var(--app-text, #c9d1d9);
+}
+
+.document-browser-toolbar {
+  height: 48px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--app-border, #30363d);
+  background: var(--app-panel, #111820);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.document-browser-nav,
+.document-browser-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+.document-browser-btn {
+  min-width: 32px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--app-border, #303d4d);
+  border-radius: 6px;
+  background: var(--app-button-bg, #192331);
+  color: var(--app-text, #c9d1d9);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.document-browser-btn:hover:not(:disabled) {
+  background: var(--app-button-hover, #263548);
+  border-color: var(--app-accent, #58a6ff);
+}
+
+.document-browser-btn.is-active {
+  border-color: var(--app-accent, #58a6ff);
+  background: var(--app-active-bg-strong, rgba(31, 111, 235, 0.34));
+  color: var(--app-heading, #ffffff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent, #58a6ff) 16%, transparent);
+}
+
+.document-browser-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.document-browser-location {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+
+.document-browser-address-form {
+  align-items: center;
+}
+
+.document-browser-address {
+  min-width: 80px;
+  flex: 1;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--app-border, #303d4d);
+  border-radius: 6px;
+  outline: none;
+  background: var(--app-input-bg, #0d1117);
+  color: var(--app-text, #c9d1d9);
+  font: 11px Consolas, "Courier New", monospace;
+}
+
+.document-browser-address:focus {
+  border-color: var(--app-accent, #58a6ff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent, #58a6ff) 18%, transparent);
+}
+
+.document-browser-path {
+  min-width: 0;
+  color: var(--app-muted, #8b949e);
+  font: 11px Consolas, "Courier New", monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.document-browser-close {
+  color: var(--app-danger, #ffb4ab);
+}
+
+.document-browser-status-inline {
+  flex-shrink: 0;
+  color: var(--app-muted, #8b949e);
+  font-size: 10px;
+}
+
+.document-browser-error {
+  max-width: 32vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-danger, #ffb4ab);
+}
+
+.doc-image-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+}
+.doc-image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.doc-fallback {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+}
+.doc-fallback-title {
+  font-size: 13px;
+  color: var(--docs-soft-text);
+  text-align: center;
+  word-break: break-all;
+}
+.doc-fallback-error {
+  color: var(--docs-error);
+}
+.doc-fallback-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Doc tab chips in the pane tab strip */
+.tab-doc-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  border: 1px solid var(--app-border);
+  background: var(--app-panel);
+  color: var(--app-muted);
+}
+.tab-doc-icon-md {
+  border-color: #31445f;
+  background: #172436;
+  color: #9ed2ff;
+}
+.tab-doc-icon-html,
+.tab-doc-icon-htm {
+  border-color: #c2410c;
+  background: rgba(234, 88, 12, 0.18);
+  color: #fb923c;
+}
+.tab-doc-icon-browser {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.18);
+  color: #93c5fd;
+}
+
+.term-host {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.term-ime-preview {
+  position: absolute;
+  z-index: 30;
+  display: none;
+  pointer-events: none;
+  min-width: 1ch;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: pre;
+  color: var(--app-heading);
+  background: var(--app-bg);
+  border-bottom: 1px solid var(--app-accent);
+  padding: 0 1px;
+}
+
+.term-ime-preview-active {
+  display: block;
+}
+
+.empty-state {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--app-soft-text);
+  font-size: 14px;
+}

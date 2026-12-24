@@ -175,6 +175,7 @@ const REMOTE_PWA_ASSETS = new Map([
   ["/pwa/account-pool.js", { file: "account-pool.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/claude-accounts.js", { file: "claude-accounts.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/usage-sessions.js", { file: "usage-sessions.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
+  ["/pwa/usage-view.js", { file: "usage-view.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/session-state.js", { file: "../shared/session-state.mjs", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/session-tree.js", { file: "session-tree.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/chat-requests.js", { file: "chat-requests.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],

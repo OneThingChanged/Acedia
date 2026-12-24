@@ -9,7 +9,10 @@ function zIndexFor(css: string, selector: string) {
 
 describe("desktop overlay layering", () => {
   it("keeps dialogs above context-menu click blockers", () => {
-    const css = fs.readFileSync(new URL("./App.css", import.meta.url), "utf8");
+    const entry = fs.readFileSync(new URL("./App.css", import.meta.url), "utf8");
+    const css = entry.replace(/@import "([^"]+)";/g, (_, path) =>
+      fs.readFileSync(new URL(path, import.meta.url), "utf8")
+    );
 
     expect(zIndexFor(css, ".modal-backdrop")).toBeGreaterThan(
       zIndexFor(css, ".ctx-backdrop")
