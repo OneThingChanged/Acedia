@@ -95,6 +95,20 @@ function WorkspaceSidebar(props: SidebarProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const searchResultsRef = useRef<HTMLDivElement>(null);
   const browseScrollRef = useRef(0);
+  useEffect(() => {
+    const showFilter = (event: Event) => {
+      const value = (event as CustomEvent<string>).detail;
+      if (value !== "active" && value !== "favorites" && value !== "all" && value !== "sleeping") return;
+      if (value === "sleeping") setShowSleeping(true);
+      setScope(null);
+      setSearchQuery("");
+      setFilter(value);
+      browseScrollRef.current = 0;
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    };
+    window.addEventListener("acedia:voice-filter", showFilter);
+    return () => window.removeEventListener("acedia:voice-filter", showFilter);
+  }, []);
   const closeArchive = useCallback(() => setShowArchive(false), []);
   const [projectsOpen, setProjectsOpen] = useState(() => readBoolean("multiagent.sidebarProjectsOpen.v1", true));
   const [screensOpen, setScreensOpen] = useState(() => readBoolean("multiagent.sidebarScreensOpen.v1", false));

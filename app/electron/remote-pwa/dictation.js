@@ -41,7 +41,9 @@ function browserDecoder(url) {
   return {decode,close};
 }
 
-export function createDictation(workerUrl, status, insert, {settings,transcribe}={}) {
+export function createDictation(workerUrl, status, insert, {settings,transcribe,limitSeconds=300}={}) {
+  const limit=Math.min(300,Math.max(1,Math.floor(limitSeconds)||300));
+  const maxClock=Math.floor(limit/60)+':'+String(limit%60).padStart(2,'0');
   const local=browserDecoder(workerUrl);
   let current;
   function release(job) {
@@ -74,7 +76,7 @@ export function createDictation(workerUrl, status, insert, {settings,transcribe}
     if (current!==job) return;
     const seconds=Math.floor((Date.now()-job.start)/1000);
     const clock=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
-    const label=job.error || (job.ended?'변환 중':'녹음 중 · '+clock+' / 5:00')+
+    const label=job.error || (job.ended?'변환 중':'녹음 중 · '+clock+' / '+maxClock)+
       (job.queue.length?' · '+(job.progress || '받아쓰기')+' '+job.queue.length+'구간':'');
     status(job.error?'failed':job.ended?'processing':'recording',label,job.text,job.level);
     job.level=0;
@@ -168,7 +170,7 @@ export function createDictation(workerUrl, status, insert, {settings,transcribe}
       ctx.createMediaStreamSource(job.stream).connect(node);
       node.connect(ctx.destination);
       job.tick=setInterval(()=>{
-        if (Date.now()-job.start>=300000) stop(job);
+        if (Date.now()-job.start>=limit*1000) stop(job);
         else display(job);
       },200);
       display(job);

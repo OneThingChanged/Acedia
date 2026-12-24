@@ -20,6 +20,7 @@ import { isChatWorking } from "../lib/chatWorkState";
 import { isChatSessionModelChanging, useChatSessionModelChanging } from "../lib/chatSessionModel";
 import { openDialog } from "../platform/plugins";
 import "./ChatView.css";
+import { stageVoiceDraft, consumeVoiceDraft } from "../lib/voiceDrafts";
 import { invoke, listen } from "../platform/runtime";
 import { electronBridge } from "../platform/electronBridge";
 import { extractDroppedFilePaths, formatDroppedPathForTerminal, hasExternalFiles } from "../lib/fileDrop";
@@ -59,7 +60,6 @@ const failedSubmissionStore = new Map<string, ChatFailure>();
 // The in-progress composer draft + image attachments, likewise kept per session
 // so switching to the terminal and back doesn't lose them.
 const draftStore = new Map<string, string>();
-const voiceDrafts = new Map<string, string>();
 type PastedTextFile = { kind: "pasted-file"; characters: number } & (
   | { state: "saving" | "failed"; text: string }
   | { state: "ready"; path: string }
@@ -1653,9 +1653,9 @@ function ChatComposer({
   };
   useEffect(() => {
     function takeDraft() {
-      const message = voiceDrafts.get(agentId);
-      if (!active || !message) return;
-      voiceDrafts.delete(agentId);
+      if (!active) return;
+      const message = consumeVoiceDraft(agentId);
+      if (!message) return;
       const draft = draftStore.get(storageKey);
       updateText(draft ? draft + '\n\n' + message : message);
       taRef.current?.focus();
@@ -1679,9 +1679,7 @@ function ChatComposer({
         let staged = false;
         await detail.open?.(() => {
           if (!current()) return false;
-          const previous = voiceDrafts.get(id);
-          voiceDrafts.set(id, previous ? previous + '\n\n' + message : message);
-          window.dispatchEvent(new Event('acedia:voice-pending'));
+          stageVoiceDraft(id, message);
           staged = true;
           return true;
         });

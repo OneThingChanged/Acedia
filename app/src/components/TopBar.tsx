@@ -19,6 +19,7 @@ export function TopBar({
   onOpenNewWindow,
   onQuickOpen,
   quickOpenShortcut,
+  voiceCommands,
 }: {
   filesOpen: boolean;
   onToggleFiles: () => void;
@@ -32,17 +33,21 @@ export function TopBar({
   onOpenNewWindow: () => void;
   onQuickOpen: () => void;
   quickOpenShortcut?: string;
+  voiceCommands?: React.ReactNode;
 }) {
   const { text } = useAppLanguage();
   return (
     <header className="app-topbar">
       <div className="topbar-inner">
         <div className="topbar-drag" aria-hidden="true" />
-        <button type="button" className="topbar-quick-search" onClick={onQuickOpen}
-          aria-haspopup="dialog" aria-label={text("통합 검색 · Quick Search", "Search · Quick Search")}
-          title={`Quick Search${quickOpenShortcut ? ` · ${quickOpenShortcut}` : ""}`}>
-          <SidebarIcon name="search" /><span>Quick Search</span>{quickOpenShortcut && <kbd>{quickOpenShortcut}</kbd>}
-        </button>
+        <div className="acmd-launcher">
+          <button type="button" className="topbar-quick-search" onClick={onQuickOpen}
+            aria-haspopup="dialog" aria-label={text("통합 검색 · Quick Search", "Search · Quick Search")}
+            title={`Quick Search${quickOpenShortcut ? ` · ${quickOpenShortcut}` : ""}`}>
+            <SidebarIcon name="search" /><span>Quick Search</span>{quickOpenShortcut && <kbd>{quickOpenShortcut}</kbd>}
+          </button>
+          {voiceCommands}
+        </div>
         <div className="topbar-actions">
         <button
           type="button"

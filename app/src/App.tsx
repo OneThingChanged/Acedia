@@ -224,6 +224,9 @@ import { SessionPropertiesModal } from "./components/SessionPropertiesModal";
 import { ProjectPropertiesModal } from "./components/ProjectPropertiesModal";
 import { ProjectFolderModal } from "./components/ProjectFolderModal";
 import { QuickOpen } from "./components/QuickOpen";
+import { VoiceCommands } from "./components/VoiceCommands";
+import type { VoiceAction } from "./lib/voiceCommands";
+import { stageVoiceDraft } from "./lib/voiceDrafts";
 import { AttentionCenter } from "./components/AttentionCenter";
 import { UsageStatusBar } from "./components/UsageStatusBar";
 import { BrowserHub } from "./components/BrowserHub";
@@ -3982,6 +3985,40 @@ function App() {
     executeCommandRef.current = executeCommand;
   }, [executeCommand]);
 
+  const applyVoiceAction = useCallback(async (action: VoiceAction, current: () => boolean) => {
+    if (!current()) return false;
+    switch (action.kind) {
+      case "settings":
+      case "attention":
+      case "new-session":
+        executeCommand(action.kind === "attention" ? "attention-center" : action.kind);
+        return true;
+      case "board":
+        openWorkBoard();
+        return true;
+      case "filter":
+        setWorkspaceMode("sessions");
+        setSidebarOpen(true);
+        window.dispatchEvent(new CustomEvent("acedia:voice-filter", {detail:action.filter}));
+        return true;
+      case "open":
+      case "draft": {
+        let opened = false;
+        await selectAgentWithClaim(action.id, () => {
+          if (!current() || !agentsRef.current.some(a => a.id === action.id && !a.sidebarArchived)) return false;
+          if (action.kind === "draft") {
+            stageVoiceDraft(action.id, action.message);
+            setChatModeAgents(previous => new Set(previous).add(action.id));
+          }
+          opened = true;
+          return true;
+        });
+        return opened;
+      }
+      case "working": return false;
+    }
+  }, [executeCommand, openWorkBoard, selectAgentWithClaim]);
+
   const quickOpenItems = useMemo<QuickOpenItem[]>(() => {
     const projectById = new Map(projects.map((project) => [project.id, project]));
     const projectItems: QuickOpenItem[] = projects.map((project) => ({
@@ -4281,6 +4318,7 @@ function App() {
     >
       {isElectronRuntime() && (
         <TopBar
+          voiceCommands={<VoiceCommands agents={agents} projects={projects} activeId={activeAgentId} apply={applyVoiceAction} />}
           onQuickOpen={() => setQuickOpen(true)}
           quickOpenShortcut={commandShortcuts["quick-open"]}
           filesOpen={filesOpen}

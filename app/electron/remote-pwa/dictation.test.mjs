@@ -9,7 +9,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(mode='base') {
+function setup(mode='base',limitSeconds) {
   vi.useFakeTimers();
   const stop=vi.fn(), status=vi.fn(), insert=vi.fn();
   const getUserMedia=vi.fn(async()=>({getTracks:()=>[{stop}]}));
@@ -36,7 +36,7 @@ function setup(mode='base') {
     terminate=vi.fn();
   });
   const transcribe=vi.fn(async()=>({text:'유니티 테스트'}));
-  const mic=createDictation('/pwa/voice/dictation-worker.js',status,insert,{settings:()=>({mode}),transcribe});
+  const mic=createDictation('/pwa/voice/dictation-worker.js',status,insert,{settings:()=>({mode}),limitSeconds,transcribe});
   function feed(n,value=.1) {
     for (let i=0;i<n;i++) node.port.onmessage({data:new Float32Array(320).fill(value)});
   }
@@ -202,4 +202,15 @@ it('stops capture on backlog, processes in sequence and keeps the pending phrase
   await tick();
   expect(transcribe).toHaveBeenCalledTimes(6);
   expect(insert.mock.calls).toEqual([['첫 문장'+' Unity 테스트'.repeat(5)]]);
+});
+
+it('ends a command recording after 20 seconds without shortening chat dictation',async()=>{
+  const {mic,stop,feed,insert}=setup('base',20);
+  await mic.toggle();
+  feed(10);
+  await vi.advanceTimersByTimeAsync(19999);
+  expect(stop).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(insert).toHaveBeenCalledWith('Unity 테스트');
 });
