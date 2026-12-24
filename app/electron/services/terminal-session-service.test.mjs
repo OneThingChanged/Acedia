@@ -284,3 +284,52 @@ it("disposes the output filter exactly once when a session is released", () => {
   pty.emitExit(0);
   expect(filter.dispose).toHaveBeenCalledTimes(1);
 });
+
+it('shares the parsing budget across hidden sessions, prioritizes input and preserves replay order', () => {
+  vi.useFakeTimers();
+  const service = new TerminalSessionService();
+  try {
+    const expensive = register(service, 'busy', fakePty(), {
+      filter: { push(data) { vi.advanceTimersByTime(4); return data; }, finish: () => '' }
+    });
+    const hidden = register(service, 'hidden', {...fakePty(), pause:vi.fn(), resume:vi.fn()});
+    const active = register(service, 'active');
+    service.attach('active', 1);
+    expensive.emitData('burst');
+    const raw = '한'.repeat(16383) + '🚀' + '글'.repeat(20000);
+    hidden.emitData(raw);
+    expect(hidden.pause).toHaveBeenCalledOnce();
+    expect(service.snapshotSince('hidden').data).toBe('');
+    service.write('active', '입력');
+    active.emitData('입력');
+    expect(active.write).toHaveBeenCalledWith('입력');
+    expect(service.snapshotSince('active').data).toBe('입력');
+    service.attach('hidden', 2);
+    vi.runAllTimers();
+    expect(hidden.resume).toHaveBeenCalledOnce();
+    expect(service.snapshotSince('hidden').data).toBe(raw);
+  } finally { service.closeAll(); vi.useRealTimers(); }
+});
+
+it('drains a deferred exit and drops old output when replacing the PTY', () => {
+  vi.useFakeTimers();
+  const service = new TerminalSessionService();
+  try {
+    const busy = register(service, 'busy', fakePty(), {
+      filter: { push(data) { vi.advanceTimersByTime(4); return data; }, finish: () => '' }
+    });
+    const old = register(service, 'same');
+    const last = register(service, 'exit');
+    busy.emitData('burst');
+    old.emitData('old');
+    last.emitData('last');
+    const seen = [];
+    service.subscribeData('exit', {onData: e => seen.push(e.data), onExit: () => seen.push('exit')});
+    last.emitExit();
+    expect(seen).toEqual(['last','exit']);
+    service.close('same');
+    register(service,'same').emitData('new');
+    vi.runAllTimers();
+    expect(service.snapshotSince('same').data).toBe('new');
+  } finally { service.closeAll(); vi.useRealTimers(); }
+});

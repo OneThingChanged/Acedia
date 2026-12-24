@@ -21,7 +21,7 @@ export function registeredClaudeTrustRoot(catalog, id) {
   } catch { return null; }
 }
 export function startupPrompt(entry) {
-  if (!entry || entry.ssh || !['codex', 'claude'].includes(entry.aiToolId)) return null;
+  if (!entry || entry.outputChunks?.length || entry.ssh || !['codex', 'claude'].includes(entry.aiToolId)) return null;
   const screen = entry.filter?.shadow ? readTerminalStartupScreen(entry.filter.shadow) : entry.filter?.viewportText?.() || '';
   return parseTerminalStartupPrompt(screen, entry.aiToolId);
 }

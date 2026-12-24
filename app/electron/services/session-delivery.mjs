@@ -40,6 +40,7 @@ export function deliverySummary(message) {
 }
 
 function deliveryComposerState(entry, { allowWorking = false, detectDraft = false } = {}) {
+  if (entry.outputChunks?.length) return false;
   const screen = entry.filter?.viewportText?.() || '';
   const claude = entry.aiToolId === 'claude';
   if (parseTerminalStartupPrompt(screen, claude ? 'claude' : 'codex')) return false;

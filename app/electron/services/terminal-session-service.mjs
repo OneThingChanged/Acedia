@@ -3,6 +3,8 @@ import { SequencedTerminalBuffer } from "./terminal-stream.mjs";
 
 const TERMINATING_ACTIONS = new Set(["sleep", "close", "restart"]);
 const OUTPUT_PER_TURN = 64 * 1024;
+const BACKGROUND_SLICE = 16 * 1024;
+const BACKGROUND_MS = 3;
 
 /**
  * Owns PTY processes and their bounded output models independently from any
@@ -25,6 +27,8 @@ export class TerminalSessionService {
     this.onOutput = onOutput;
     this.sessions = sessions ?? new Map();
     this.generations = new Map();
+    this.pendingOutput = new Set();
+    this.backgroundMs = 0;
     this.sendDataToView = sendDataToView ?? (() => {});
     this.broadcastExit = broadcastExit ?? (() => {});
     this.onSessionsChanged = onSessionsChanged;
@@ -57,6 +61,31 @@ export class TerminalSessionService {
     return this.sessions.keys();
   }
 
+  // One shared budget for hidden terminal parsing, regardless of PTY count.
+  // A single immediate yields to input IPC between batches. Requeue large
+  // writers at the tail so a continuous producer cannot starve another PTY.
+  #scheduleBackground() {
+    if (this.backgroundTimer) return;
+    this.backgroundTimer = setImmediate(() => {
+      this.backgroundTimer = null;
+      this.backgroundMs = 0;
+      while (this.pendingOutput.size && this.backgroundMs < BACKGROUND_MS) {
+        const entry = this.pendingOutput.values().next().value;
+        this.pendingOutput.delete(entry);
+        entry.continueOutput();
+      }
+      if (this.pendingOutput.size || this.backgroundMs) this.#scheduleBackground();
+    });
+    this.backgroundTimer.unref?.();
+  }
+
+  #prioritize(entry) {
+    if (entry.outputChunks?.length && this.pendingOutput.delete(entry)) {
+      entry.outputTimer = setImmediate(entry.continueOutput);
+      entry.outputTimer.unref?.();
+    }
+  }
+
   register(rawEntry, generation) {
     const id = rawEntry.id;
     const entry = rawEntry;
@@ -71,10 +100,19 @@ export class TerminalSessionService {
     const bellParser = new TerminalBellParser();
     entry.outputChunks = [];
     entry.outputRemaining = OUTPUT_PER_TURN;
-    const drainOutput = () => {
+    const foreground = () => entry.subscribers.size > 0 || entry.dataListeners.size > 0 ||
+      (entry.inputRevision > 0 && Date.now() - entry.lastInputAt < 500);
+    const drainOutput = (exiting = false) => {
+      const background = !exiting && !foreground();
+      if (background) {
+        this.#scheduleBackground();
+        if (this.backgroundMs >= BACKGROUND_MS) return;
+      }
       while (entry.outputRemaining > 0 && entry.outputChunks.length) {
         const next = entry.outputChunks[0];
-        let end = Math.min(next.length, entry.outputRemaining);
+        const start = background ? performance.now() : 0;
+        let end = Math.min(next.length, entry.outputRemaining,
+          background && !entry.ssh ? BACKGROUND_SLICE : Infinity);
         // Keep a UTF-16 surrogate pair in the same delivery segment.
         if (end < next.length && /[\uD800-\uDBFF]/.test(next[end - 1])) end--;
         if (!end) break;
@@ -84,22 +122,35 @@ export class TerminalSessionService {
         entry.onRawData?.(data);
         if (bellParser.push(data)) this.onBell(id);
         this.#publish(entry, entry.filter.push(data));
+        if (background) {
+          this.backgroundMs += performance.now() - start;
+          if (this.backgroundMs >= BACKGROUND_MS) break;
+        }
         if (this.sessions.get(id) !== entry) break;
+      }
+    };
+    entry.continueOutput = () => {
+      entry.outputTimer = null;
+      if (this.sessions.get(id) !== entry) return;
+      entry.outputRemaining = OUTPUT_PER_TURN;
+      drainOutput();
+      if (this.sessions.get(id) !== entry) return;
+      if (entry.outputChunks.length) scheduleOutput();
+      else if (entry.outputPaused) {
+        entry.outputPaused = false;
+        entry.process.resume();
       }
     };
     const scheduleOutput = () => {
       if (entry.outputTimer) return;
-      entry.outputTimer = setImmediate(() => {
-        entry.outputTimer = null;
-        if (this.sessions.get(id) !== entry) return;
-        entry.outputRemaining = OUTPUT_PER_TURN;
-        drainOutput();
-        if (entry.outputChunks.length) scheduleOutput();
-        else if (entry.outputPaused) {
-          entry.outputPaused = false;
-          entry.process.resume();
-        }
-      });
+      if (!foreground()) {
+        // Even a fully drained burst must reset the per-session allowance.
+        this.pendingOutput.add(entry);
+        this.#scheduleBackground();
+        return;
+      }
+      this.pendingOutput.delete(entry);
+      entry.outputTimer = setImmediate(entry.continueOutput);
       entry.outputTimer.unref?.();
     };
 
@@ -128,7 +179,7 @@ export class TerminalSessionService {
     entry.process.onExit(({ exitCode }) => {
       if (this.sessions.get(id) !== entry) return;
       entry.outputRemaining = Infinity;
-      drainOutput();
+      drainOutput(true);
       if (this.sessions.get(id) !== entry) return;
       this.#publish(entry, entry.filter.finish());
       this.#remember(entry, "natural");
@@ -153,6 +204,7 @@ export class TerminalSessionService {
     const entry = this.sessions.get(id);
     if (!entry) return null;
     entry.dataListeners.add(listener);
+    this.#prioritize(entry);
     return () => entry.dataListeners.delete(listener);
   }
 
@@ -166,6 +218,7 @@ export class TerminalSessionService {
     if (!entry) throw new Error("활성 PTY를 찾을 수 없습니다.");
     entry.lastViewedAt = Date.now();
     entry.subscribers.add(viewId);
+    this.#prioritize(entry);
     return entry.buffer.readSince(afterSequence);
   }
 
@@ -188,6 +241,7 @@ export class TerminalSessionService {
     entry.lastInputAt = Date.now();
     entry.inputRevision = (entry.inputRevision || 0) + 1;
     entry.process.write(value);
+    this.#prioritize(entry);
   }
 
   resize(id, cols, rows) {
@@ -245,6 +299,7 @@ export class TerminalSessionService {
   #release(entry, killProcess) {
     if (entry.released) return;
     entry.released = true;
+    this.pendingOutput.delete(entry);
     clearImmediate(entry.outputTimer);
     entry.outputChunks.length = 0;
     if (entry.initTimer) {
