@@ -42,7 +42,7 @@ it('pairs a local Desktop stdio client, delivers UTF-8 both ways and revokes its
     const id = data.connections[0].id;
     expect(fs.readFileSync(options.file,'utf8')).not.toContain(config.env.ACEDIA_MAIL_TOKEN);
     expect((await registry.manage({action:'list'})).config).toBeUndefined();
-    expect((await call(config,'',{},'tools/list')).tools).toHaveLength(3);
+    expect((await call(config,'',{},'tools/list')).tools).toHaveLength(7);
     const list = await call(config,'acedia_sessions_list');
     expect(list.sessions.map(s=>s.id)).toEqual(['local']);
     const send = 'acedia_session_message_send', receive = 'acedia_session_message_receive';
@@ -70,6 +70,9 @@ it('pairs a local Desktop stdio client, delivers UTF-8 both ways and revokes its
     messages.prepare = async () => ({ready:false,reason:'turn-working'});
     const queued = await call(config,send,{...req,requestKey:'queued'});
     expect(queued.status).toBe('queued');
+    const listQueue = await call(config, 'acedia_session_queue_list', {sessionId:'local'});
+    expect(listQueue.messages[0]).toMatchObject({messageId:queued.messageId, reason:'turn-working'});
+    expect((await call(config, 'acedia_session_queue_cancel', {messageId:first.messageId})).error).toBeTruthy();
     agents[0].projectId = 'other';
     await messages.wake('local',[0]);
     expect(messages.findRecord(queued.messageId).delivery.reason).toBe('external-access-changed');

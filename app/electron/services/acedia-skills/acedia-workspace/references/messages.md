@@ -72,3 +72,15 @@ Use the original requestKey with `acedia_session_delivery` for direct-delivery
 receipts. Read receipts are not proof of implementation completion. Report
 uncertain submission honestly and reconcile the original receipt rather than
 blindly resending. A question or approval in the target belongs to the user.
+
+## Outgoing queue management
+
+Use acedia_session_queue_list with the destination sessionId for unread waiting
+messages, previews and reasons. Use after=nextAfter while hasMore to page.
+Only the caller's outgoing messages are visible. On user request, use
+acedia_session_queue_cancel with messageId or acedia_session_queue_clear with
+sessionId and the last reviewed through sequence (includes previous pages).
+Cancellation erases queued text and skips in-flight delivery. Report skipped items.
+Use acedia_session_queue_retry with the original messageId for an authorized
+retry. A queued result may still be waiting for readiness or earlier work.
+Do not repeatedly retry or create a new request to bypass the queue.

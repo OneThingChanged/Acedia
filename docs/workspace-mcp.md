@@ -1068,3 +1068,14 @@ Windows의 같은 PC에서 Acedia를 실행하고 Claude Desktop에 Node.js를 �
 한 연결의 권한과 수신함은 이 MCP 서버를 사용하는 모든 대화에 공유된다. 프로젝트별로 연결을 나누고 접근시키려는 클라이언트에만 설정한다. 이 연결은 Desktop의 기존 대화 기록을 가져오거나 CLI를 조작하지 않는다. 등록한 프로젝트의 로컬 Codex·Claude 세션만 대상이며 외부에서 세션 시작, 파일 경로 전송, 승인 처리는 지원하지 않는다.
 
 설정의 **새로고침**으로 마지막 호출 시각을 확인한다. 연결 정보를 잃어버리면 **연결 해제** 후 새로 등록하고 Desktop의 기존 항목을 교체한다. 해제하면 인증이 차단되며 전송이 끝난 메시지 기록은 유지된다. 아직 제출되지 않은 대기 건은 다음 전달 검사에서 권한을 재확인한다.
+
+### 발신 대기 큐 관리 (1.8.2.101)
+
+Codex, Claude CLI와 Claude Desktop 연결에서 호출자 자신이 보낸 미열람 대기 메시지만 관리한다. Desktop은 같은 연결을 쓰는 대화끼리 발신 권한을 공유한다. 수신 세션이 작업 중이어도 메시지 수신 여부는 별도로 확인한다.
+
+- `acedia_session_queue_list`에 선택적으로 대상 `sessionId`를 전달한다. 전체 건수와 본문 앞 200자, 대기 사유, 보류 및 전송 중 여부를 읽음 처리 없이 확인한다. 기본 20건, 최대 50건이며 다음 페이지는 `after`에 `nextAfter`를 사용한다.
+- `acedia_session_queue_cancel`은 `messageId` 한 건을 취소한다.
+- `acedia_session_queue_clear`는 대상 `sessionId`와 목록에서 받은 `through`까지 이전 페이지를 포함해 비운다. 전체를 비울 때는 마지막 페이지의 순번을 쓴다. 전송 중인 항목은 건너뛰며 `skipped`로 수를 알린다. 취소 시 본문을 비우고 같은 요청 키의 재실행을 막는 기록은 유지한다.
+- `acedia_session_queue_retry`는 `messageId`를 그대로 사용한다. 입력 준비와 순서, 재시도 제한이 적용되며 계속 대기할 수 있다. 이전 버전에서 보류된 메시지는 Acedia에서 먼저 재개한다.
+
+인증된 작업창 API는 각각 POST `/integration/v1/workspace/messages/queue-{list,cancel,clear,retry}`를 사용한다.

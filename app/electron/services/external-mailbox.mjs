@@ -1,3 +1,4 @@
+import { queueAction } from './queue-tools.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -80,6 +81,8 @@ export class ExternalMailbox {
     const targets = agents.filter(a => a.projectId === row.projectId && !a.sshHostId && ['codex','claude'].includes(a.aiToolId));
     const invoke = (action, body) => this.messages().handle({ agentId: row.id, action, body });
     this.lastSeen.set(row.id, Date.now());
+    const action = queueAction(tool);
+    if (action) return invoke(action, args);
     if (tool === 'acedia_sessions_list' && allowed(args, [])) return {
       caller: this.lookup(row.id), project: project.name,
       sessions: targets.map(({id, name, aiToolId}) => ({id, name, aiToolId, active: this.active(id)})),

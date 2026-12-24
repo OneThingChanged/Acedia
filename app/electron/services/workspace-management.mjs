@@ -102,7 +102,7 @@ export class WorkspaceManagement {
       return body.transferId ? Promise.resolve().then(() => this.board.transferDetail(body.transferId)) : Promise.resolve().then(() => this.board.snapshot(body.revision));
     }
     if (action === 'run' || action === 'run-status') return this.runs ? this.runs.handle({ action, agentId, body }) : Promise.reject(fail('Child launch service unavailable', 503));
-    if (action === 'message-send' || action === 'message-receive') return this.messages ? this.messages.handle({ action, agentId, body }) : Promise.reject(fail('Session messages unavailable', 503));
+    if (action === 'message-send' || action === 'message-receive' || ['queue-list', 'queue-cancel', 'queue-clear', 'queue-retry'].includes(action)) return this.messages ? this.messages.handle({ action, agentId, body }) : Promise.reject(fail('Session messages unavailable', 503));
     if (action === 'start') return this.sessionStart ? this.sessionStart.handle(body) : Promise.reject(fail('Session start unavailable', 503));
     if (action === 'session-status') return this.readiness ? this.readiness(body) : Promise.reject(fail('Session readiness unavailable', 503));
     if (action === 'session-settings') return this.sessionSettings ? this.sessionSettings.handle(body) : Promise.reject(fail('Session settings unavailable', 503));

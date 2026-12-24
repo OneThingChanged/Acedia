@@ -1,3 +1,4 @@
+import { queueTools } from './queue-tools.mjs';
 // Standalone Node stdio server. No Electron imports, terminal access or agent credentials.
 import http from 'node:http';
 import readline from 'node:readline';
@@ -6,6 +7,7 @@ const { ACEDIA_MAIL_PIPE:socketPath, ACEDIA_MAIL_ID:id, ACEDIA_MAIL_TOKEN:token 
 const string = { type:'string' }, boolean = { type:'boolean' };
 const schema = (properties, required = []) => ({ type:'object', properties, required, additionalProperties:false });
 const tools = [
+  ...queueTools,
   { name:'acedia_sessions_list', description:'Check the registered Claude Desktop mailbox and list local Codex/Claude targets in its project. Each connector has one shared mailbox.', inputSchema:schema({}) },
   { name:'acedia_session_message_send', description:'Send authorized UTF-8 text to an active Acedia session. Use a unique stable requestKey per message and reuse it for retries. Ask the recipient to reply using replyTo. Saved does not mean read. Check replies with acedia_session_message_receive on request.',
     inputSchema:schema({ sessionId:string, message:string, requestKey:{type:'string',pattern:'^[A-Za-z0-9_-]{1,128}$'}, replyTo:string }, ['sessionId','message','requestKey']) },

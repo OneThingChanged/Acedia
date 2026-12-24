@@ -196,7 +196,48 @@ export class SessionMessages {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail('JSON 객체가 필요합니다.');
     if (this.unavailable) throw fail('메시지 저장소를 확인할 수 없습니다.', 503);
     if (!this.sessionFor(agentId)) throw fail('호출 세션을 찾을 수 없습니다.', 404);
+    if (['queue-list', 'queue-cancel', 'queue-clear', 'queue-retry'].includes(action))
+      return this.manageOutgoingQueue(agentId, action, body);
     return action === 'message-send' ? this.send(agentId, body) : action === 'message-receive' ? this.receive(agentId, body) : Promise.reject(fail('지원하지 않는 메시지 작업입니다.', 404));
+  }
+  async manageOutgoingQueue(agentId, action, body) {
+    if (this.closed) throw fail('Mailbox unavailable', 503);
+    const only = (...keys) => Object.keys(body).every(key => keys.includes(key));
+    const own = r => r.sourceId === agentId && queued(r);
+    if (action === 'queue-list') {
+      const { sessionId, after = 0, limit = 20 } = body;
+      if (!only('sessionId', 'after', 'limit') || (sessionId !== undefined && !validId(sessionId)) ||
+          !Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 50)
+        throw fail('Invalid queue filter');
+      const rows = this.records.filter(r => own(r) && (!sessionId || r.targetId === sessionId));
+      const remaining = rows.filter(r => r.sequence > after);
+      const messages = remaining.slice(0, limit).map(r => ({
+        messageId: r.messageId, sequence: r.sequence, requestKey: r.requestKey,
+        targetId: r.targetId, targetName: r.targetName, createdAt: r.createdAt,
+        preview: r.message.slice(0, 200), held: !!r.held, inFlight: this.inflight.has(r.messageId),
+        reason: r.delivery.reason || 'queued', retryAt: r.delivery.retryAt, nextAttemptAt: r.delivery.nextAttemptAt,
+      }));
+      const through = messages.at(-1)?.sequence;
+      return { count: rows.length, messages, through, hasMore: remaining.length > limit, nextAfter: through };
+    }
+    if (action === 'queue-clear') {
+      const { sessionId, through } = body;
+      if (!only('sessionId', 'through') || !validId(sessionId) || !Number.isSafeInteger(through) || through < 1)
+        throw fail('Supply a destination and through from queue_list');
+      const matches = r => own(r) && r.targetId === sessionId && r.sequence <= through;
+      const cleared = this.#cancelWaiting(matches, 'queue-cleared');
+      return { sessionId, through, cleared, skipped: this.records.filter(matches).length };
+    }
+    if (!only('messageId') || !validId(body.messageId)) throw fail('Supply a messageId');
+    const record = this.records.find(r => own(r) && r.messageId === body.messageId);
+    if (!record) throw fail('No waiting outgoing message found', 404);
+    if (this.inflight.has(record.messageId)) throw fail('Delivery already in progress', 409);
+    if (action === 'queue-cancel') {
+      const cleared = this.#cancelWaiting(r => r === record, 'queue-cleared');
+      return { messageId: record.messageId, cleared };
+    }
+    if (record.held) throw fail('Held message requires queue resume in Acedia', 409);
+    return { messageId: record.messageId, ...await this.retryQueued(record.messageId) };
   }
   boardQueues() {
     const queues = new Map();

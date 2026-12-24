@@ -575,7 +575,7 @@ it('round-trips split UTF-8 through real stdio MCP and HTTP, rejects origins/aut
   const f = await integration(), sender = f.client('sender'), receiver = f.client('receiver');
   await sender('initialize'); await receiver('initialize');
   expect((await sender('tools/list')).tools.map(t => t.name)).toContain('acedia_session_message_receive');
-  for (const endpoint of ['send', 'receive']) {
+  for (const endpoint of ['send', 'receive', 'queue-list', 'queue-retry', 'queue-clear', 'queue-cancel']) {
     expect((await fetch(f.base + '/' + endpoint, { method: 'POST', body: '{}' })).status).toBe(401);
     expect((await fetch(f.base + '/' + endpoint, { method: 'POST', headers: { ...f.headers, origin: 'https://elsewhere.invalid' }, body: '{}' })).status).toBe(403);
     expect((await fetch(f.base + '/' + endpoint, { method: 'POST', headers: { ...f.headers, 'x-acedia-agent-id': 'inactive' }, body: '{}' })).status).toBe(409);
@@ -633,3 +633,31 @@ it('uses the normal notification path without an eligible native channel', async
   expect(f.notify).toHaveBeenCalledTimes(1);
   expect(f.notify.mock.calls[0][1].transport).toBeUndefined();
 });
+
+it('manages only the caller outgoing queue through stdio and the authenticated workspace', async () => {
+  const f = await integration(), sender = f.client('sender');
+  const tool = async (action, args) => (await sender('tools/call', { name: 'acedia_session_queue_' + action, arguments: args })).structuredContent;
+  f.service.prepare = async () => ({ ready: false, reason: 'turn-working' });
+  const sessionId = 'receiver';
+  const save = (requestKey, from) => f.call('message-send', {sessionId, message:text, requestKey}, from);
+  const a = await save('a'), b = await save('b'), foreign = await save('foreign','other');
+  const page = await tool('list', {sessionId, limit:1});
+  expect(page).toMatchObject({count:2, hasMore:true, through:a.sequence, messages:[{messageId:a.messageId,reason:'turn-working'}]});
+  expect((await tool('list', {after:page.nextAfter})).messages[0].messageId).toBe(b.messageId);
+  for (const action of ['queue-cancel','queue-retry'])
+    await expect(f.call(action,{messageId:foreign.messageId})).rejects.toMatchObject({statusCode:404});
+  await expect(f.call('queue-clear',{sessionId})).rejects.toMatchObject({statusCode:400});
+  expect(await tool('cancel',{messageId:a.messageId})).toMatchObject({cleared:1});
+  const {through} = await tool('list',{sessionId});
+  const c = await save('c');
+  expect(await tool('clear',{sessionId,through:c.sequence})).toMatchObject({cleared:2});
+  expect((await f.call('queue-list',{},'other')).count).toBe(1);
+  await f.call('queue-cancel',{messageId:foreign.messageId},'other');
+  const d = await save('d');
+  expect(await tool('clear',{sessionId,through})).toMatchObject({cleared:0});
+  expect((await save('a')).messageId).toBe(a.messageId);
+  f.service.prepare = async () => ({ready:true});
+  expect(await tool('retry',{messageId:d.messageId})).toMatchObject({status:'started',messageId:d.messageId});
+  expect(f.notify).toHaveBeenCalledTimes(1);
+  expect((await tool('list',{})).count).toBe(0);
+}, 15000);

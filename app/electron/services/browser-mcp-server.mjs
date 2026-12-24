@@ -1,3 +1,4 @@
+import { queueAction, queueTools } from './queue-tools.mjs';
 // Minimal stdio MCP bridge for the browser owned by Acedia. It deliberately
 // has no Electron dependency and talks only to the authenticated loopback API
 // for the agent and runtime that launched it.
@@ -25,6 +26,7 @@ const qwenLocalModelSchema = {
 };
 
 const tools = [
+  ...queueTools,
   {
     name: 'acedia_connection',
     description: 'Diagnose this Acedia-launched session without UI, CLI input or mutations. Reports the actual host version, registered/active caller, supported versus currently available API groups, installed skill status and bridge/host tool-list differences. Use before an unfamiliar Acedia workflow or when tools appear missing. Support is not target readiness or permission. A missing tool in your current client may still require an MCP/CLI reload even when this bridge is compatible. Never print or replace runtime credentials.',
@@ -458,10 +460,11 @@ async function callTool(name, args) {
     if (!response.ok) throw new Error(result.error || `Acedia task request failed (${response.status})`);
     return result;
   }
-  if (['acedia_dashboard', 'acedia_board', 'acedia_projects', 'acedia_sessions_list', 'acedia_project_create', 'acedia_session_create', 'acedia_session_run', 'acedia_session_run_status', 'acedia_session_settings', 'acedia_session_routing', 'acedia_session_start', 'acedia_session_status', 'acedia_session_stop', 'acedia_session_restart', 'acedia_session_delete', 'acedia_sessions_organize', 'acedia_sessions_relocate', 'acedia_session_send', 'acedia_session_delivery', 'acedia_session_message_send', 'acedia_session_message_receive'].includes(name)) {
+  const queue = queueAction(name);
+  if (queue || ['acedia_dashboard', 'acedia_board', 'acedia_projects', 'acedia_sessions_list', 'acedia_project_create', 'acedia_session_create', 'acedia_session_run', 'acedia_session_run_status', 'acedia_session_settings', 'acedia_session_routing', 'acedia_session_start', 'acedia_session_status', 'acedia_session_stop', 'acedia_session_restart', 'acedia_session_delete', 'acedia_sessions_organize', 'acedia_sessions_relocate', 'acedia_session_send', 'acedia_session_delivery', 'acedia_session_message_send', 'acedia_session_message_receive'].includes(name)) {
     const connection = await requireEndpoint();
     const method = name === 'acedia_projects' ? 'GET' : 'POST';
-    const endpoint = name === 'acedia_dashboard' ? 'dashboard' : name === 'acedia_session_delete' ? 'delete-session'
+    const endpoint = queue ? 'messages/' + queue : name === 'acedia_dashboard' ? 'dashboard' : name === 'acedia_session_delete' ? 'delete-session'
       : name === 'acedia_sessions_list' ? 'list-sessions' : name === 'acedia_session_restart' ? 'restart-session'
       : name === 'acedia_board' ? 'board' : name === 'acedia_session_run' ? 'run' : name === 'acedia_session_run_status' ? 'run-status' : name === 'acedia_session_message_send' ? 'messages/send' : name === 'acedia_session_message_receive' ? 'messages/receive' : name === 'acedia_sessions_organize' ? 'organize-sessions' : name === 'acedia_session_stop' ? 'stop' : name === 'acedia_sessions_relocate' ? 'relocate-sessions' : name === 'acedia_session_status' ? 'session-status' : name === 'acedia_session_start' ? 'start' : name === 'acedia_session_settings' ? 'session-settings' : name === 'acedia_session_routing' ? 'session-routing' : name === 'acedia_session_create' ? 'sessions' : name === 'acedia_session_send' ? 'send' : name === 'acedia_session_delivery' ? 'delivery' : 'projects';
     const response = await sessionFetch(connection, `workspace/${endpoint}`, {
