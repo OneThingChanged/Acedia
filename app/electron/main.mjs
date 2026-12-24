@@ -1,40 +1,12 @@
+import { createWorkspaceHandlers } from "./handlers/workspace-handlers.mjs";
+import { createSessionResolutionHandlers } from "./handlers/session-resolution-handlers.mjs";
+import { createDashboardHandlers } from "./handlers/dashboard-handlers.mjs";
 import { asString, asPositiveInt } from "./services/value-coercion.mjs";
-import {
-  isInside,
-  resolveExistingPath,
-  listMarkdownFiles,
-  readMarkdownFile,
-  resolveDocPath,
-  listDirectory,
-  searchFiles,
-  readTextFile,
-  createFileEntry,
-  createDirectoryEntry,
-  renamePathEntry,
-  duplicatePathEntry,
-  deletePathEntry,
-} from "./services/workspace-files.mjs";
-import {
-  gitStatusForTree,
-  gitStage,
-  gitUnstage,
-  gitCommit,
-  gitDiscard,
-  gitBranches,
-  gitCheckout,
-  gitDiffTool,
-  gitFileHistory,
-  gitLog,
-  gitCommitFiles,
-  gitCommitDiff,
-} from "./services/workspace-git.mjs";
-import { listPorts, killPortProcess } from "./services/port-monitor.mjs";
-import { killResourceProcess, resourceUsage } from "./services/resource-monitor.mjs";
+import { isInside, resolveExistingPath } from "./services/workspace-files.mjs";
 import { ExternalMailbox } from './services/external-mailbox.mjs';
 import { gifClipboardHtml, readClipboardGif, terminalClipboardText } from './services/clipboard-gif.mjs';
 import { listSubagents } from './services/subagent-monitor.mjs';
 import { assertRemoteConfigured } from "./shared/tunnel-config.mjs";
-import { sessionWebServers, openServerChrome } from './services/session-web-servers.mjs';
 import { idlePreferences, IdleSessionPolicy } from './services/idle-session-policy.mjs';
 import { Collector } from './usage-collector/collector.mjs';
 import { notificationPreferences, allowNotification, WorkPowerPolicy } from './services/notification-policy.mjs';
@@ -156,7 +128,6 @@ import {
   sshConnectionArgs,
   testSshConnection,
 } from "./services/ssh-service.mjs";
-import { resolveTerminalPath } from "./services/terminal-path-service.mjs";
 import { sanitizeTerminalOutput } from "./services/terminal-sanitize.mjs";
 import { parseChatTranscript, deriveTurnLifecycleDetails, derivePendingQuestion } from "./services/chat-transcript.mjs";
 import { normalizeTranscriptPath, isTranscriptInsideRoot } from "./services/transcript-path.mjs";
@@ -178,7 +149,6 @@ import { GithubExeUpdateService } from "./services/github-exe-update.mjs";
 import { StartupUpdateService } from "./services/startup-update.mjs";
 import { BACKGROUND_HOST_ARGUMENT, WindowsLoginStartup, RemoteAppStartup } from './services/app-startup.mjs';
 import { cleanupLegacyElectronShortcuts } from "./services/windows-shortcut-cleanup.mjs";
-import { discoverGitSubmodules } from "./services/git-submodules.mjs";
 import { DocumentPreviewService } from "./services/document-preview-service.mjs";
 import { refreshDocumentPreview } from "./services/document-preview-refresh.mjs";
 import {
@@ -192,7 +162,6 @@ import {
 import { browserFormRuntimeExpression } from "./services/browser-form-automation.mjs";
 import { uploadBrowserFiles } from "./services/browser-file-upload.mjs";
 import { runGit } from "./services/git-command.mjs";
-import { createSessionWorktree } from './services/session-worktree.mjs';
 import { gitChanges } from "./services/git-changes.mjs";
 import {
   buildWindowSessionUsage,
@@ -4696,6 +4665,44 @@ const terminalHandlers = createTerminalHandlers({
     closeCoordinator?.confirm(webContentsId) ?? false,
 });
 
+const serviceHandlers = new Map();
+for (const handlers of [
+  createWorkspaceHandlers({
+    runtimeByWebContents,
+    miraControlCatalog,
+    ptys,
+    monitorService,
+  }),
+  createSessionResolutionHandlers({
+    sessionService,
+    accountBindings,
+    accountSwitches,
+    accountTranscriptRoot,
+    accountsForTool,
+    ptys,
+    agentSessionIds,
+    agentTranscripts,
+    agentTranscriptTool,
+    transcriptMissUntil,
+    resolveClineSession,
+  }),
+  createDashboardHandlers({
+    usageIndex,
+    loginStartup,
+    remoteService,
+    asObject,
+    remoteStartup,
+    tunnelService,
+    monitorService,
+    usageDashboard,
+  }),
+]) {
+  for (const [command, handler] of Object.entries(handlers)) {
+    if (serviceHandlers.has(command)) throw new Error("Duplicate IPC command " + command);
+    serviceHandlers.set(command, handler);
+  }
+}
+
 async function invokeCommand(event, command, rawArgs) {
   const args = assertInvokeRequest(command, rawArgs);
   assertBoardAccess(runtimeByWebContents.get(event.sender.id), command);
@@ -4738,6 +4745,8 @@ async function invokeCommand(event, command, rawArgs) {
     }
     return result;
   }
+  const handler = serviceHandlers.get(command);
+  if (handler) return handler(args, event);
   switch (command) {
     case 'open_project_board': {
       await warmProjectBoard();
@@ -5304,20 +5313,6 @@ async function invokeCommand(event, command, rawArgs) {
       return qwenRegionGet();
     case "qwen_region_set":
       return qwenRegionSet(args.region);
-    case "list_markdown_files":
-      return listMarkdownFiles(args.folder);
-    case "read_markdown_file":
-      return readMarkdownFile(args.folder, args.relativePath);
-    case "resolve_markdown_path":
-      return resolveDocPath(args.folder, args.path);
-    case "list_directory":
-      return listDirectory(args.folder, args.relative);
-    case "list_git_submodules":
-      return discoverGitSubmodules(args.folder);
-    case "search_files":
-      return searchFiles(args.folder, args.query, args.limit);
-    case "read_text_file":
-      return readTextFile(args.folder, args.relativePath);
     case "read_chat_transcript":
       return readChatTranscript(args.tool, args.path);
     case "subagent_list": {
@@ -5420,32 +5415,6 @@ async function invokeCommand(event, command, rawArgs) {
       }
       return { trashedFiles, reclaimedBytes: storage.bytes };
     }
-    case "git_status":
-      return gitStatusForTree(args.folder);
-    case "git_create_session_worktree": {
-      if (!runtimeByWebContents.get(event.sender.id)?.workspace_window) throw new Error('A workspace window is required.');
-      const project = miraControlCatalog().projects.find(candidate => candidate.id === args.projectId);
-      if (!project?.folder || project.sshHostId) throw new Error('Select a local Git project.');
-      return createSessionWorktree(project.folder, args.sessionId);
-    }
-    case "git_changes":
-      return gitChanges(args.folder);
-    case "kill_resource_process":
-      return killResourceProcess(args, ptys, id =>
-        monitorService.state?.agents?.find(agent => agent.id === id)?.name
-      );
-    case "resource_usage":
-      return resourceUsage(ptys);
-    case "list_ports":
-      return listPorts(args.projects, ptys);
-    case "session_web_servers": {
-      const result = await listPorts(args.projects, ptys);
-      return sessionWebServers(result.ports, args.id, args.projectId);
-    }
-    case "open_server_chrome":
-      return openServerChrome(args.url);
-    case "kill_port_process":
-      return killPortProcess(args.pid, args.port, ptys);
     case "set_titlebar_overlay": {
       // Keep the native window-control overlay in sync with the app theme.
       const overlay = {
@@ -5462,45 +5431,6 @@ async function invokeCommand(event, command, rawArgs) {
       }
       return null;
     }
-    case "git_stage":
-      return gitStage(args.folder, args.paths);
-    case "git_unstage":
-      return gitUnstage(args.folder, args.paths);
-    case "git_commit":
-      return gitCommit(args.folder, args.message, args.paths);
-    case "git_discard":
-      return gitDiscard(args.folder, args.paths);
-    case "git_branches":
-      return gitBranches(args.folder);
-    case "git_checkout":
-      return gitCheckout(args.folder, args.branch);
-    case "git_diff_tool":
-      return gitDiffTool(args.folder, args.relativePath, args.staged, args.command, args.ref);
-    case "git_file_history":
-      return gitFileHistory(args.folder, args.relativePath);
-    case "git_log":
-      return gitLog(args.folder, {
-        path: args.path,
-        skip: args.skip,
-        limit: args.limit,
-        search: args.search,
-      });
-    case "git_commit_files":
-      return gitCommitFiles(args.folder, args.hash);
-    case "git_commit_diff":
-      return gitCommitDiff(args.folder, args.hash, args.relativePath);
-    case "create_file":
-      return createFileEntry(args.folder, args.relativePath);
-    case "create_directory":
-      return createDirectoryEntry(args.folder, args.relativePath);
-    case "rename_path":
-      return renamePathEntry(args.folder, args.relativePath, args.newName);
-    case "duplicate_path":
-      return duplicatePathEntry(args.folder, args.relativePath);
-    case "delete_path":
-      return deletePathEntry(args.folder, args.relativePath);
-    case "resolve_terminal_path":
-      return resolveTerminalPath(asString(args.folder), asString(args.path));
     case "read_image_data_url":
       return readImageDataUrl(args.path, args.folder);
     case "play_system_sound":
@@ -5641,49 +5571,6 @@ async function invokeCommand(event, command, rawArgs) {
     case "claude_accounts_create": return claudeAccounts.create(args.label);
     case "claude_accounts_login": return beginClaudeAccountLogin(args.accountId);
     case "claude_accounts_cancel_login": claudeAccounts.cancelLogin({ accountId: args.accountId }); return null;
-    case "resolve_cli_session": {
-      if (args.aiToolId === "agy") return sessionService.resolveAntigravity({
-        agentId: args.agentId, folder: args.folder, preferredSessionId: args.preferredSessionId,
-      });
-      const previousBinding = accountBindings.get(args.agentId);
-      if (accountSwitches.has(args.agentId) || (previousBinding &&
-          (previousBinding.toolId !== args.aiToolId || previousBinding.accountId !== selectedAccountId(args)))) {
-        throw new Error("계정 선택이 변경되었습니다. 세션을 다시 열어 주세요.");
-      }
-      const sessionId = await (args.strictExact ? sessionService.resolveExact.bind(sessionService) : sessionService.resolve.bind(sessionService))({
-        aiToolId: args.aiToolId,
-        folder: args.folder,
-        preferredSessionId: args.preferredSessionId,
-        transcriptRoot: accountTranscriptRoot(args.aiToolId, selectedAccountId(args)),
-        agentId: args.agentId,
-        // Automatic startup must not attach a different agent's newest
-        // conversation merely because both agents share the same folder.
-        allowFolderFallback: false,
-      });
-      accountsForTool(args.aiToolId)?.home(selectedAccountId(args));
-      if (accountBindings.get(args.agentId) !== previousBinding || accountSwitches.has(args.agentId)) {
-        throw new Error("계정 선택이 변경되었습니다. 세션을 다시 열어 주세요.");
-      }
-      if (args.agentId && accountsForTool(args.aiToolId) && !ptys.has(args.agentId)) {
-        accountBindings.set(args.agentId, { toolId: args.aiToolId, accountId: selectedAccountId(args), sessionId });
-        agentSessionIds.delete(args.agentId);
-        agentTranscripts.delete(args.agentId);
-        agentTranscriptTool.delete(args.agentId);
-        transcriptMissUntil.delete(args.agentId);
-      }
-      return sessionId;
-    }
-    case "resolve_cline_session":
-      return resolveClineSession(args.folder);
-    case "relink_cli_session":
-      return sessionService.resolve({
-        aiToolId: args.aiToolId,
-        folder: args.folder,
-        preferredSessionId: null,
-        transcriptRoot: accountTranscriptRoot(args.aiToolId, selectedAccountId(args)),
-        agentId: args.agentId,
-        allowFolderFallback: true,
-      });
     case "sync_remote_agents":
       remoteService.syncAgents(args.agents);
       return null;
@@ -5875,72 +5762,6 @@ async function invokeCommand(event, command, rawArgs) {
       if (selected.canceled || !selected.filePath) return null;
       return diagnosticsService.exportTo(selected.filePath);
     }
-    case "usage_ingest_now":
-      return usageIndex.ingestAll();
-    case "usage_rate_limits_get":
-      return usageIndex.getRateLimits(args.refresh === true);
-    case "usage_profile_visibility_set":
-      return usageIndex.setProfileVisibility(args.profileKey, args.hidden);
-    case 'app_startup_get': return loginStartup.read();
-    case 'app_startup_set': return loginStartup.set(args.enabled, args.background);
-    case "remote_config_get":
-      return remoteService.config;
-    case "remote_config_set":
-      return remoteService.setConfig(asObject(args.config));
-    case "remote_server_status":
-      return { ...remoteService.status(), startup: remoteStartup.status() };
-    case "start_remote_server":
-      remoteStartup.clear();
-      assertRemoteConfigured(remoteService.config);
-      return remoteService.start();
-    case "stop_remote_server": {
-      const wasStarting = remoteStartup.status().phase === 'starting';
-      remoteStartup.cancel();
-      if (wasStarting) await tunnelService.stop();
-      return remoteService.stop();
-    }
-    case "tunnel_status":
-      return tunnelService.status();
-    case "start_tunnel":
-      remoteStartup.clear();
-      tunnelService.validateConfiguration();
-      if (!remoteService.status().running) await remoteService.start();
-      return tunnelService.start();
-    case "stop_tunnel":
-      remoteStartup.cancel();
-      return tunnelService.stop();
-    case "remote_access_list":
-      return remoteService.accessList();
-    case "remote_access_approve":
-      return remoteService.approve(asString(args.login));
-    case "remote_access_revoke":
-      return remoteService.revoke(asString(args.login));
-    case "monitor_config_get":
-      return monitorService.config;
-    case "monitor_config_set":
-      return monitorService.setConfig(asObject(args.config));
-    case "monitor_server_status":
-      return monitorService.status();
-    case "monitor_lan_set":
-      if (args.allowedNetworks !== undefined) return monitorService.setLanNetworks(args.allowedNetworks);
-      if (args.directAccess !== undefined) return monitorService.setLanDirectAccess(args.directAccess);
-      return monitorService.setLanEnabled(args.enabled === true);
-    case "monitor_lan_reset_link":
-      return monitorService.resetLanLink();
-    case "start_monitor_server":
-      return monitorService.start();
-    case "stop_monitor_server":
-      return monitorService.stop();
-    case "usage_config_get":
-      return usageDashboard.config;
-    case "usage_config_set":
-      return usageDashboard.setConfig(asObject(args.config));
-    case "usage_server_status":
-      return usageDashboard.status();
-    case "start_usage_server":
-      return usageDashboard.start();
-    case "stop_usage_server":
-      return usageDashboard.stop();
     case "ssh_password_set":
       sshPasswords.set(asString(args.hostId), asString(args.password));
       await saveSshSecrets();

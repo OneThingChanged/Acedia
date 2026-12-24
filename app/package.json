@@ -4,7 +4,7 @@
   "author": "Acedia",
   "private": true,
   "version": "1.8.2",
-  "multiAgentReleaseVersion": "1.8.2.103",
+  "multiAgentReleaseVersion": "1.8.2.104",
   "multiAgentVariant": "standard",
   "type": "module",
   "engines": {
@@ -192,9 +192,9 @@
       ]
     },
     "nsis": {
-      "artifactName": "Acedia-Setup-1.8.2.103-${arch}.${ext}",
+      "artifactName": "Acedia-Setup-1.8.2.104-${arch}.${ext}",
       "shortcutName": "Acedia",
-      "uninstallDisplayName": "Acedia 1.8.2.103",
+      "uninstallDisplayName": "Acedia 1.8.2.104",
       "include": "electron/installer.nsh"
     },
     "publish": [

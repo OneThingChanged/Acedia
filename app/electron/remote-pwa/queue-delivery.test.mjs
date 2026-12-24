@@ -179,7 +179,7 @@ describe('Remote Claude delivery mode', () => {
     const source = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
     const sourceBetween = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
     vm.runInNewContext(sourceBetween('function supportsRemoteSteering(', 'function appendConversationTurn(')
-      + sourceBetween('ui.messageInput.addEventListener("keydown"', 'ui.copyOutputButton.addEventListener('), context);
+      + sourceBetween('ui.messageInput.addEventListener("keydown"', 'ui.notifyButton.addEventListener('), context);
     return { agent, context, queue, delivery: buttons.get('composerDeliveryButton'), click: clickHandlers.get('click'), keydown: inputHandlers.get('keydown') };
   }
 

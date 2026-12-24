@@ -1,3 +1,5 @@
+import { createSessionEditor } from './session-editor.js';
+import { createLiveTerminals } from './live-terminals.js';
 import { createUsageView } from './usage-view.js';
 import { createDictation } from './dictation.js';
 import { remotePath, remoteLocalPath, REMOTE_BASE_PATH } from './base-path.js';
@@ -9,7 +11,6 @@ import { createImageAnnotation } from './image-annotation.js';
 import { createSessionModelEditor } from './session-model.js';
 import { createSessionNotes } from './session-notes.js';
 import { createAccountPoolView } from './account-pool.js';
-import { requestClaudeAccounts } from './claude-accounts.js';
 import { createSessionUsageView } from './usage-sessions.js';
 import { createTaskFlowView, taskDelegationRequest } from './task-flow.js';
 import { t, getLanguage, setLanguage, bindShellTranslations } from "./i18n.js";
@@ -332,7 +333,6 @@ function bindChildSessionVisibility() {
 }
 
 function storedList(key) { try { const value = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(value) ? value.slice(-500) : []; } catch { return []; } }
-function launchPreferences() { try { const value = JSON.parse(localStorage.getItem(launchPreferenceKey) || '{}'); return value && typeof value === 'object' ? value : {}; } catch { return {}; } }
 const projectFolds = new Set(storedList('multiagent.remote.projectFolds.v1').filter(id => typeof id === 'string'));
 const sessionFamilyFolds = new Set(storedList('multiagent.remote.sessionFamilyFolds.v1').filter(id => typeof id === 'string'));
 let sessionFamilyRevealKey = '';
@@ -341,7 +341,6 @@ const rememberSessionFamilyFolds = () => { try { localStorage.setItem('multiagen
 const completedUnread = new Map(storedList('multiagent.remote.completedUnread.v1').filter(row => Array.isArray(row) && row.length === 2));
 const completionSeen = new Map(storedList('multiagent.remote.completionSeen.v1').filter(row => Array.isArray(row) && row.length === 2));
 const deliveryModes = new Map();
-const launchPreferenceKey = 'multiagent.remote.launchPreferences.v1';
 const rememberCompletion = () => { try { localStorage.setItem('multiagent.remote.completedUnread.v1', JSON.stringify([...completedUnread].slice(-500))); localStorage.setItem('multiagent.remote.completionSeen.v1', JSON.stringify([...completionSeen].slice(-500))); } catch {} };
 function acknowledgeCompletion(id) { if (completedUnread.has(id)) { completionSeen.set(id, completedUnread.get(id)); completedUnread.delete(id); rememberCompletion(); renderNavigation(); } }
 let remoteState = { agents: [], view: { projects: [], agents: [], groups: [] } };
@@ -490,13 +489,6 @@ let filePreviewPreviousFocus = null;
 let filePreviewContext = null;
 let filePreviewImageAgentId = "";
 let htmlPreviewLaunch = null;
-let sessionEditorMode = null;
-let sessionEditorAgentId = null;
-let sessionEditorPoolChoices = [];
-let sessionEditorPoolEnabled = false;
-let sessionEditorClaudeEnabled = false;
-let sessionEditorAccountRequest = 0;
-let sessionEditorPreviousFocus = null;
 const usageView = createUsageView({
   ui,
   isSelected: () => selection.type === "usage",
@@ -975,7 +967,7 @@ const sessionModelEditor = createSessionModelEditor({
   getAgent: id => agentMap().get(id),
   selectedId: () => selection.type === "session" ? selection.id : null,
   projectName, statusOf, showToast,
-  rename: id => { selectSession(id); openRenameSessionEditor(); }, closeSession: closeRemoteSession,
+  rename: id => { selectSession(id); sessionEditor.openRenameSessionEditor(); }, closeSession: closeRemoteSession,
   restartSession: id => requestSessionActivation(id, { restart: true }),
   refresh: async () => { await fetchState(); },
 });
@@ -2779,248 +2771,10 @@ function selectScreen(id) {
   closeSidebar();
 }
 
-function availableSessionTools() {
-  const known = new Map([
-    ["claude", { id: "claude", label: "Claude Code", supportsDangerous: true }],
-    ["codex", { id: "codex", label: "Codex", supportsDangerous: true }],
-    ["qwen", { id: "qwen", label: "Qwen", supportsDangerous: true }],
-    ["agy", { id: "agy", label: "Antigravity CLI", supportsDangerous: true }],
-    ["cline", { id: "cline", label: "Cline", supportsDangerous: false }],
-    ["none", { id: "none", label: "Shell only", supportsDangerous: false }],
-  ]);
-  const configured = remoteState.view?.availableTools;
-  if (!Array.isArray(configured)) return [...known.values()];
-  return configured.flatMap((candidate) => {
-    const tool = known.get(text(candidate?.id));
-    if (!tool) return [];
-    return [{
-      ...tool,
-      label: text(candidate?.label) || tool.label,
-      supportsDangerous: tool.supportsDangerous && Boolean(candidate?.supportsDangerous),
-      dangerousDefault: candidate?.dangerousDefault !== false,
-    }];
-  });
-}
-
-function nextRemoteSessionName(projectId) {
-  const count = allAgents().filter((agent) => agent.projectId === projectId).length;
-  return `Session ${count + 1}`;
-}
-
-function syncSessionEditorDangerous() {
-  const tool = availableSessionTools().find((candidate) => candidate.id === ui.sessionEditorTool.value);
-  const supported = Boolean(tool?.supportsDangerous);
-  ui.sessionEditorDangerousField.hidden = !supported;
-  if (!supported) ui.sessionEditorDangerous.checked = false;
-}
-
-function sessionEditorDangerousDefault(toolId) {
-  const tool = availableSessionTools().find(candidate => candidate.id === toolId);
-  return Boolean(tool?.supportsDangerous && tool.dangerousDefault !== false);
-}
-
-function syncSessionEditorAccounts() {
-  const project = remoteState.view?.projects?.find(item => item.id === ui.sessionEditorProject.value);
-  const localCreation = sessionEditorMode === "create" && project && !project.sshHostId;
-  ui.sessionEditorPoolField.hidden = !localCreation || ui.sessionEditorTool.value !== "codex"
-    || !sessionEditorPoolEnabled || sessionEditorPoolChoices.length === 0;
-  ui.sessionEditorClaudeField.hidden = !localCreation || ui.sessionEditorTool.value !== "claude" || !sessionEditorClaudeEnabled;
-}
-
-function setSessionEditorBusy(busy) {
-  for (const control of ui.sessionEditorForm.elements) control.disabled = busy;
-  ui.sessionEditorSubmit.textContent = busy
-    ? t("처리 중…")
-    : sessionEditorMode === "rename" ? t("저장") : t("생성");
-}
-
-function closeSessionEditor() {
-  if (ui.sessionEditorOverlay.hidden) return;
-  ui.sessionEditorOverlay.hidden = true;
-  sessionEditorMode = null;
-  sessionEditorAgentId = null;
-  ++sessionEditorAccountRequest;
-  ui.sessionEditorMessage.hidden = true;
-  setSessionEditorBusy(false);
-  const previousFocus = sessionEditorPreviousFocus;
-  sessionEditorPreviousFocus = null;
-  previousFocus?.focus?.();
-}
-
-function openCreateSessionEditor() {
-  const projects = Array.isArray(remoteState.view?.projects)
-    ? remoteState.view.projects.filter((project) => text(project?.id))
-    : [];
-  const tools = availableSessionTools();
-  if (projects.length === 0) {
-    showToast(t("세션을 생성할 프로젝트가 없습니다."));
-    return;
-  }
-  if (tools.length === 0) {
-    showToast(t("설정에서 사용할 AI 도구를 먼저 활성화해 주세요."));
-    return;
-  }
-  sessionEditorPreviousFocus = document.activeElement;
-  sessionEditorMode = "create";
-  sessionEditorAgentId = null;
-  ui.sessionEditorTitle.textContent = t("새 세션");
-  ui.sessionEditorProjectField.hidden = false;
-  ui.sessionEditorToolField.hidden = false;
-  ui.sessionEditorSubmit.textContent = t("생성");
-  ui.sessionEditorMessage.hidden = true;
-
-  const selectedProjectId = selectedAgent()?.projectId
-    || text(remoteState.view?.activeProjectId)
-    || projects[0].id;
-  ui.sessionEditorProject.replaceChildren(...projects.map((project) => {
-    const option = make("option", "", text(project.name) || project.id);
-    option.value = project.id;
-    return option;
-  }));
-  ui.sessionEditorProject.value = projects.some((project) => project.id === selectedProjectId)
-    ? selectedProjectId
-    : projects[0].id;
-  ui.sessionEditorTool.replaceChildren(...tools.map((tool) => {
-    const option = make("option", "", tool.label);
-    option.value = tool.id;
-    return option;
-  }));
-  const preferences = launchPreferences();
-  ui.sessionEditorTool.value = tools.some(tool => tool.id === preferences.agent) ? preferences.agent : tools[0].id;
-  sessionEditorPoolChoices = [];
-  sessionEditorPoolEnabled = false;
-  sessionEditorClaudeEnabled = false;
-  ui.sessionEditorPool.value = "";
-  syncSessionEditorAccounts();
-  const accountRequest = ++sessionEditorAccountRequest;
-  void requestJson("/api/account-pool", { cache: "no-store", credentials: "same-origin" }).then(({ response, data }) => {
-    if (!response.ok || accountRequest !== sessionEditorAccountRequest || sessionEditorMode !== "create") return;
-    sessionEditorPoolChoices = Array.isArray(data?.accounts) ? data.accounts : [];
-    sessionEditorPoolEnabled = data?.enabled === true;
-    const automatic = make("option", "", t("자동 배정")); automatic.value = "";
-    ui.sessionEditorPool.replaceChildren(automatic, ...sessionEditorPoolChoices.map(account => {
-      const option = make("option", "", account.label + (account.available ? "" : ` · ${t("사용 불가")}`));
-      option.value = account.id; option.disabled = !account.available;
-      return option;
-    }));
-    syncSessionEditorAccounts();
-  }).catch(() => {});
-  void requestClaudeAccounts().then(data => {
-    if (accountRequest !== sessionEditorAccountRequest || sessionEditorMode !== "create" ||
-        !data?.canManage || !data.enabled || !Array.isArray(data.accounts)) return;
-    const fallback = make("option", "", t("새 세션 기본 계정"));
-    fallback.value = "";
-    ui.sessionEditorClaude.replaceChildren(fallback, ...data.accounts.map(account => {
-      const ready = account.id === "default" || account.state === "saved";
-      const label = account.id === "default" ? t("기존 로그인") : account.label;
-      const option = make("option", "", label + (ready ? "" : ` · ${t("로그인 필요")}`));
-      option.value = account.id;
-      option.disabled = !ready;
-      return option;
-    }));
-    sessionEditorClaudeEnabled = true;
-    syncSessionEditorAccounts();
-  }).catch(() => {});
-  ui.sessionEditorName.value = nextRemoteSessionName(ui.sessionEditorProject.value);
-  ui.sessionEditorDangerous.checked = sessionEditorDangerousDefault(ui.sessionEditorTool.value);
-  syncSessionEditorDangerous();
-  ui.sessionEditorOverlay.hidden = false;
-  ui.sessionEditorName.focus();
-  ui.sessionEditorName.select();
-}
-
-function openRenameSessionEditor() {
-  const agent = selectedAgent();
-  if (!agent) return;
-  sessionEditorPreviousFocus = document.activeElement;
-  sessionEditorMode = "rename";
-  sessionEditorAgentId = agent.id;
-  ui.sessionEditorTitle.textContent = t("세션 이름 변경");
-  ui.sessionEditorProjectField.hidden = true;
-  ui.sessionEditorToolField.hidden = true;
-  ui.sessionEditorPoolField.hidden = true;
-  ui.sessionEditorClaudeField.hidden = true;
-  ui.sessionEditorDangerousField.hidden = true;
-  ui.sessionEditorSubmit.textContent = t("저장");
-  ui.sessionEditorMessage.hidden = true;
-  ui.sessionEditorName.value = text(agent.name || agent.id);
-  ui.sessionEditorOverlay.hidden = false;
-  ui.sessionEditorName.focus();
-  ui.sessionEditorName.select();
-}
-
-async function waitForCreatedSession(id) {
-  for (let attempt = 0; attempt < 16; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 120 : 300));
-    await fetchState({ quiet: true });
-    if (agentMap().has(id)) {
-      selectSession(id);
-      return true;
-    }
-  }
-  return false;
-}
-
-async function submitSessionEditor() {
-  if (!sessionEditorMode) return;
-  const name = ui.sessionEditorName.value.trim();
-  if (!name) {
-    ui.sessionEditorMessage.textContent = t("세션 이름을 입력해 주세요.");
-    ui.sessionEditorMessage.hidden = false;
-    ui.sessionEditorName.focus();
-    return;
-  }
-  setSessionEditorBusy(true);
-  ui.sessionEditorMessage.hidden = true;
-  try {
-    const creating = sessionEditorMode === "create";
-    const body = creating
-      ? {
-          projectId: ui.sessionEditorProject.value,
-          name,
-          aiToolId: ui.sessionEditorTool.value,
-          codexPoolAccountId: ui.sessionEditorPoolField.hidden ? undefined : ui.sessionEditorPool.value || undefined,
-          claudeAccountId: ui.sessionEditorClaudeField.hidden ? undefined : ui.sessionEditorClaude.value || undefined,
-          dangerous: ui.sessionEditorDangerous.checked,
-        }
-      : { id: sessionEditorAgentId, name };
-    const response = await fetch(
-      remotePath(creating ? "/api/session/create" : "/api/session/rename"),
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify(body),
-      },
-    );
-    if (!response.ok) throw new Error(await apiError(response));
-    const result = await response.json();
-    if (creating) { try { localStorage.setItem(launchPreferenceKey, JSON.stringify({ agent: body.aiToolId })); } catch {} }
-    if (!creating) {
-      remoteState.agents = remoteState.agents.map((agent) => (
-        agent.id === body.id ? { ...agent, name } : agent
-      ));
-      remoteState.view.agents = remoteState.view.agents.map((agent) => (
-        agent.id === body.id ? { ...agent, name } : agent
-      ));
-      renderNavigation();
-      renderSelection();
-    }
-    closeSessionEditor();
-    showToast(creating ? t("새 세션을 생성했습니다.") : t("세션 이름을 변경했습니다."));
-    if (creating && result.id) {
-      if (!(await waitForCreatedSession(result.id))) {
-        showToast(t("세션은 생성됐지만 목록 동기화가 지연되고 있습니다. 새로고침해 주세요."));
-      }
-    } else {
-      setTimeout(() => { void fetchState({ quiet: true }); }, 250);
-    }
-  } catch (error) {
-    setSessionEditorBusy(false);
-    ui.sessionEditorMessage.textContent = error.message || String(error);
-    ui.sessionEditorMessage.hidden = false;
-  }
-}
+const sessionEditor = createSessionEditor({
+  ui, getState: () => remoteState, allAgents, selectedAgent, agentMap, selectSession,
+  showToast, fetchState, apiError, renderNavigation, renderSelection,
+});
 
 function selectSession(id, fromScreenId = null) {
   if (!agentMap().has(id)) return;
@@ -3967,12 +3721,6 @@ function appendConversationTurn(container, fragment, range, blocks, agent, data)
   turn.dataset.chatKey = key; turn.dataset.chatSignature = signature; fragment.append(turn);
   if (run[0]?.sequence) turn.dataset.chatSequence = String(run[0].sequence);
 }
-// ---- Live terminals (xterm) ----
-// Each visible pane gets its own xterm mirroring the desktop terminal: raw PTY
-// output streams in over SSE and every keystroke goes straight back to the PTY.
-// The PTY size is authoritative — we never resize it, since the desktop views
-// the same session. The single session view has one terminal; desktop Screen
-// mode runs one per pane, while mobile streams only its selected pane.
 const terminalSupported = typeof window.Terminal === "function";
 const mobileMedia = window.matchMedia("(max-width: 800px)");
 const touchMedia = window.matchMedia("(any-pointer: coarse)");
@@ -3980,434 +3728,12 @@ const isMobile = () => mobileMedia.matches;
 // A tablet, unfolded phone or native APK remains chat-only even when its
 // viewport is wide enough to keep the session sidebar visible.
 const isChatOnly = () => isMobile() || touchMedia.matches || window.__MULTIAGENT_NATIVE_APP__ === true;
-// container element -> { term, stream, agentId, followOutput, unseenOutput,
-// connectionState }. Composer submissions do not pass through xterm's own
-// keyboard path, so follow state is managed explicitly here.
-const terminals = new Map();
-
-// Show the live terminal when xterm is available; otherwise keep the plain text
-// fallback so old browsers still see (sanitized) output.
-if (ui.outputText) ui.outputText.hidden = terminalSupported;
-if (ui.terminalMount) ui.terminalMount.hidden = !terminalSupported;
-
-// ---- Terminal hyperlinks (OSC 8 + visible URLs) ----
-// xterm renders OSC 8 hyperlinks natively; linkHandler opens them. But Codex's
-// TUI turns on mouse tracking, so plain clicks get reported to the app and the
-// link never activates. To match a real terminal we also hit-test the URL under
-// the pointer ourselves (reconstructing wrapped logical lines) and open it in a
-// capture-phase handler that stops the click before mouse reporting eats it.
-const CJK_URL_STOP =
-  "\\u1100-\\u11FF\\u2E80-\\uA4CF\\uAC00-\\uD7A3\\uF900-\\uFAFF\\uFE30-\\uFE4F\\uFF00-\\uFFEF\\u3000-\\u303F\\u3040-\\u30FF";
-const URL_RE = new RegExp(
-  `(https?):\\/\\/[^\\s"'!*(){}|\\\\^<>\`${CJK_URL_STOP}]*[^\\s"':,.!?{}|\\\\^~\\[\\]\`()<>${CJK_URL_STOP}]`,
-  "gi"
-);
-
-function openExternalUrl(uri) {
-  const target = String(uri || "").trim();
-  if (!target) return;
-  const localUrl = localHostingUrl(target);
-  if (localUrl) { void openRemoteHtmlPreview('', localUrl, '', localUrl, selectedAgent()?.name || ''); return; }
-  window.open(target, "_blank", "noopener,noreferrer");
-}
-
-function logicalLineAt(term, rowIndex) {
-  const buffer = term.buffer.active;
-  if (!buffer.getLine(rowIndex)) return null;
-  let start = rowIndex;
-  let guard = 0;
-  while (start > 0 && guard < 512 && buffer.getLine(start)?.isWrapped) { start -= 1; guard += 1; }
-  const cols = term.cols;
-  let text = "";
-  const cellMap = [];
-  guard = 0;
-  for (let r = start; r < buffer.length && guard < 512; r += 1, guard += 1) {
-    const line = buffer.getLine(r);
-    if (!line) break;
-    if (r !== start && !line.isWrapped) break;
-    for (let c = 0; c < cols; c += 1) {
-      const cell = line.getCell(c);
-      if (!cell) continue;
-      const width = cell.getWidth();
-      if (width === 0) continue;
-      const chars = cell.getChars() || " ";
-      for (let i = 0; i < chars.length; i += 1) cellMap.push({ row: r, col: c, width });
-      text += chars;
-    }
-  }
-  return { text: text.replace(/\s+$/, ""), cellMap };
-}
-
-function cellFromEvent(term, event) {
-  const screen = term.element?.querySelector(".xterm-screen");
-  if (!screen || term.cols < 1 || term.rows < 1) return null;
-  const rect = screen.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  const style = window.getComputedStyle(screen);
-  const padL = parseInt(style.paddingLeft, 10) || 0;
-  const padT = parseInt(style.paddingTop, 10) || 0;
-  const cw = rect.width - padL - (parseInt(style.paddingRight, 10) || 0);
-  const ch = rect.height - padT - (parseInt(style.paddingBottom, 10) || 0);
-  if (cw <= 0 || ch <= 0) return null;
-  const x = event.clientX - rect.left - padL;
-  const y = event.clientY - rect.top - padT;
-  if (x < 0 || y < 0 || x > cw || y > ch) return null;
-  const col = Math.min(term.cols - 1, Math.max(0, Math.ceil(x / (cw / term.cols)) - 1));
-  const vrow = Math.min(term.rows - 1, Math.max(0, Math.ceil(y / (ch / term.rows)) - 1));
-  return { row: term.buffer.active.viewportY + vrow, col };
-}
-
-function urlAtEvent(term, event) {
-  const hit = cellFromEvent(term, event);
-  if (!hit) return null;
-  const logical = logicalLineAt(term, hit.row);
-  if (!logical) return null;
-  const { text, cellMap } = logical;
-  URL_RE.lastIndex = 0;
-  let match;
-  while ((match = URL_RE.exec(text))) {
-    for (let i = match.index; i < match.index + match[0].length; i += 1) {
-      const ref = cellMap[i];
-      if (ref && ref.row === hit.row && hit.col >= ref.col && hit.col < ref.col + ref.width) {
-        return match[0];
-      }
-    }
-  }
-  return null;
-}
-
-function terminalAtBottom(instance) {
-  const buffer = instance?.term?.buffer?.active;
-  return Boolean(buffer) && buffer.viewportY >= buffer.baseY;
-}
-
-function updateMainTerminalChrome() {
-  const instance = terminals.get(ui.terminalMount);
-  const visible = Boolean(instance?.agentId);
-  if (ui.terminalLive) {
-    ui.terminalLive.hidden = !visible;
-    if (visible) {
-      const states = {
-        connecting: [t("● 연결 중"), "connecting"],
-        live: ["● LIVE", "live"],
-        reconnecting: [t("● 재연결"), "reconnecting"],
-        ended: [t("● 종료"), "ended"],
-        disconnected: [t("● 연결 끊김"), "disconnected"],
-      };
-      const [label, className] = states[instance.connectionState] || states.connecting;
-      ui.terminalLive.textContent = label;
-      ui.terminalLive.className = `terminal-live ${className}`;
-    }
-  }
-  if (ui.terminalFollowButton) {
-    ui.terminalFollowButton.hidden = !visible || !instance.unseenOutput;
-  }
-}
-
-function followTerminalOutput(instance) {
-  if (!instance?.term) return;
-  instance.followOutput = true;
-  instance.unseenOutput = false;
-  try { instance.term.scrollToBottom(); } catch { /* terminal disposed */ }
-  updateMainTerminalChrome();
-}
-
-function followAgentTerminal(agentId) {
-  for (const instance of terminals.values()) {
-    if (instance.agentId === agentId) followTerminalOutput(instance);
-  }
-}
-
-function writeTerminalOutput(instance, data, { reset = false } = {}) {
-  if (!data) {
-    if (reset) followTerminalOutput(instance);
-    return;
-  }
-  const shouldFollow = reset || instance.followOutput || terminalAtBottom(instance);
-  if (!shouldFollow) {
-    instance.unseenOutput = true;
-    updateMainTerminalChrome();
-  }
-  instance.term.write(data, () => {
-    if (shouldFollow) followTerminalOutput(instance);
+const { syncTerminal, followAgentTerminal, updateMainTerminalChrome, refitAllTerminals, syncVisualViewport } =
+  createLiveTerminals({
+    ui, terminalSupported, isMobile, isChatOnly, isActive: () => nativePageActive,
+    selectionType: () => selection.type, viewMode: () => sessionViewMode,
+    agentMap, selectedAgent, statusOf, sendRaw, openRemoteHtmlPreview, resizeComposerInput, showToast,
   });
-}
-
-function buildTerminal(container, fontSize) {
-  const term = new window.Terminal({
-    cursorBlink: true,
-    fontFamily: '"Cascadia Mono", "Consolas", ui-monospace, monospace',
-    fontSize,
-    scrollback: 6000,
-    convertEol: false,
-    theme: { background: "#050d14", foreground: "#cbd8e2", cursor: "#50dfd0" },
-    // Opens OSC 8 hyperlinks (label-style links whose URL is hidden in the
-    // escape sequence) that xterm detects natively.
-    linkHandler: { activate: (_event, uri) => openExternalUrl(uri), allowNonHttpProtocols: false },
-  });
-  term.open(container);
-  const instance = {
-    term,
-    stream: null,
-    agentId: null,
-    followOutput: true,
-    unseenOutput: false,
-    connectionState: "disconnected",
-    disposeTouchScroll: null,
-    resizeObserver: null,
-    fitFrame: null,
-  };
-  const scheduleFit = () => {
-    if (instance.fitFrame !== null) return;
-    instance.fitFrame = requestAnimationFrame(() => {
-      instance.fitFrame = null;
-      refitTerminal(instance, container);
-    });
-  };
-  if (typeof ResizeObserver === "function") {
-    instance.resizeObserver = new ResizeObserver(scheduleFit);
-    instance.resizeObserver.observe(container);
-  }
-  term.onResize(scheduleFit);
-  term.onScroll(() => {
-    if (terminalAtBottom(instance)) {
-      instance.followOutput = true;
-      instance.unseenOutput = false;
-    } else {
-      instance.followOutput = false;
-    }
-    updateMainTerminalChrome();
-  });
-  term.onData((data) => {
-    if (!instance.agentId) return;
-    const agent = agentMap().get(instance.agentId);
-    if (!agent || ["offline", "recovering", "starting"].includes(statusOf(agent))) return;
-    followTerminalOutput(instance);
-    void sendRaw(instance.agentId, data);
-  });
-  instance.disposeTouchScroll =
-    globalThis.MultiAgentTerminalTouch?.install(container, instance, sendRaw) ||
-    null;
-
-  // Visible-URL links: intercept before xterm's mouse reporting so a tap/click
-  // on a URL opens it even while Codex has mouse tracking on. mousedown/mouseup
-  // stop the report; the actual open happens on mouseup (a real click, not a drag).
-  const stopEvent = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-  };
-  let pendingUrl = null;
-  container.addEventListener("mousedown", (event) => {
-    pendingUrl = null;
-    if (event.button !== 0 || event.detail > 1 || event.shiftKey) return;
-    const url = urlAtEvent(term, event);
-    if (!url) return;
-    pendingUrl = url;
-    stopEvent(event);
-  }, { capture: true });
-  container.addEventListener("mouseup", (event) => {
-    if (!pendingUrl) return;
-    const url = pendingUrl;
-    pendingUrl = null;
-    stopEvent(event);
-    if (urlAtEvent(term, event) === url) openExternalUrl(url);
-  }, { capture: true });
-  container.addEventListener("click", (event) => {
-    if (urlAtEvent(term, event)) stopEvent(event);
-  }, { capture: true });
-
-  terminals.set(container, instance);
-  return instance;
-}
-
-function closeStream(instance) {
-  if (instance.stream) { instance.stream.close(); instance.stream = null; }
-  instance.agentId = null;
-  instance.connectionState = "disconnected";
-  instance.unseenOutput = false;
-  updateMainTerminalChrome();
-}
-
-function attachTerminal(container, agentId, fontSize = 15) {
-  if (!terminalSupported || !container || !agentId) return null;
-  const instance = terminals.get(container) || buildTerminal(container, fontSize);
-  if (instance.agentId === agentId && instance.stream && instance.stream.readyState !== EventSource.CLOSED) {
-    return instance;
-  }
-  closeStream(instance);
-  instance.agentId = agentId;
-  instance.connectionState = "connecting";
-  instance.followOutput = true;
-  instance.unseenOutput = false;
-  const stream = new EventSource(remotePath(`/api/stream?id=${encodeURIComponent(agentId)}`));
-  instance.stream = stream;
-  updateMainTerminalChrome();
-  stream.onopen = () => {
-    if (instance.stream !== stream) return;
-    instance.connectionState = "live";
-    updateMainTerminalChrome();
-  };
-  stream.onerror = () => {
-    if (instance.stream !== stream) return;
-    instance.connectionState = stream.readyState === EventSource.CLOSED
-      ? "disconnected"
-      : "reconnecting";
-    updateMainTerminalChrome();
-  };
-  stream.addEventListener("reset", (event) => {
-    if (instance.stream !== stream) return;
-    const payload = JSON.parse(event.data);
-    instance.term.reset();
-    if (payload.cols && payload.rows) {
-      try { instance.term.resize(payload.cols, payload.rows); } catch { /* keep default size */ }
-    }
-    writeTerminalOutput(instance, payload.data, { reset: true });
-    requestAnimationFrame(() => refitTerminal(instance, container));
-  });
-  stream.onmessage = (event) => {
-    if (instance.stream !== stream) return;
-    const payload = JSON.parse(event.data);
-    writeTerminalOutput(instance, payload.data);
-  };
-  stream.addEventListener("exit", () => {
-    if (instance.stream !== stream) return;
-    instance.connectionState = "ended";
-    writeTerminalOutput(instance, t("\r\n\u001b[2m— 세션이 종료되었습니다 —\u001b[0m\r\n"));
-    updateMainTerminalChrome();
-  });
-  // EventSource auto-reconnects on transient errors; the server replays a fresh
-  // reset on each new connection, so the terminal re-syncs without extra code.
-  return instance;
-}
-
-function releaseTerminal(container) {
-  const instance = terminals.get(container);
-  if (!instance) return;
-  closeStream(instance);
-  instance.disposeTouchScroll?.();
-  instance.resizeObserver?.disconnect();
-  if (instance.fitFrame !== null) cancelAnimationFrame(instance.fitFrame);
-  try { instance.term.dispose(); } catch { /* already disposed */ }
-  terminals.delete(container);
-}
-
-function terminalBufferText(instance) {
-  if (!instance?.term) return "";
-  const buffer = instance.term.buffer.active;
-  const lines = [];
-  for (let i = 0; i < buffer.length; i += 1) {
-    lines.push(buffer.getLine(i)?.translateToString(true) ?? "");
-  }
-  return lines.join("\n").replace(/\s+$/, "");
-}
-
-// The terminal mirrors the desktop PTY's rows and columns, which are wider and
-// taller than a phone viewport. Fit both axes to the content box so the last
-// row stays visible without changing the desktop PTY size. PC panes large
-// enough for the PTY keep the natural 1:1 render.
-function refitTerminal(instance, container) {
-  const element = instance?.term?.element;
-  if (!element || !container) return;
-  element.style.transformOrigin = "top left";
-  element.style.transform = "";
-  const screen = element.querySelector(".xterm-screen");
-  const naturalWidth = screen?.offsetWidth || element.offsetWidth;
-  const naturalHeight = screen?.offsetHeight || element.offsetHeight;
-  // clientWidth/clientHeight include padding. Scaling to those dimensions
-  // overflows the clipped content box and hides the final PTY row.
-  const styles = getComputedStyle(container);
-  const padding = edge => Number.parseFloat(styles[edge]) || 0;
-  const availableWidth = Math.max(0, container.clientWidth - padding("paddingLeft") - padding("paddingRight"));
-  const availableHeight = Math.max(0, container.clientHeight - padding("paddingTop") - padding("paddingBottom"));
-  if (!naturalWidth || !naturalHeight || !availableWidth || !availableHeight) return;
-  const scale = Math.min(
-    1,
-    availableWidth / naturalWidth,
-    availableHeight / naturalHeight
-  );
-  if (scale < 1) {
-    element.style.transform = `scale(${scale})`;
-  }
-}
-
-function refitAllTerminals() {
-  for (const [container, instance] of terminals) {
-    requestAnimationFrame(() => refitTerminal(instance, container));
-  }
-}
-
-// Some Android Chrome/WebView versions leave dvh unchanged while the software
-// keyboard overlays the page. Mirror the visual viewport into CSS so the
-// terminal/chat flex area yields space to the composer. The bottom navigation
-// is hidden only while a text editor is focused and the viewport contracted.
-let largestVisualViewportHeight = 0;
-let lastVisualViewportWidth = 0;
-let viewportLayoutTimer = null;
-
-function syncVisualViewport() {
-  const viewport = window.visualViewport;
-  const width = Math.round(viewport?.width || window.innerWidth || 0);
-  const height = Math.round(viewport?.height || window.innerHeight || 0);
-  if (!height) return;
-
-  if (!lastVisualViewportWidth || Math.abs(width - lastVisualViewportWidth) > 80) {
-    largestVisualViewportHeight = height;
-  } else {
-    largestVisualViewportHeight = Math.max(largestVisualViewportHeight, height);
-  }
-  lastVisualViewportWidth = width;
-
-  const focused = document.activeElement;
-  const acceptsText = Boolean(focused?.matches?.('input, textarea, [contenteditable="true"], .xterm-helper-textarea'));
-  const keyboardThreshold = Math.max(100, largestVisualViewportHeight * 0.18);
-  const keyboardVisible = isChatOnly()
-    && acceptsText
-    && largestVisualViewportHeight - height > keyboardThreshold;
-
-  document.documentElement.style.setProperty("--visual-viewport-height", `${height}px`);
-  document.documentElement.classList.toggle("keyboard-visible", keyboardVisible);
-
-  clearTimeout(viewportLayoutTimer);
-  viewportLayoutTimer = setTimeout(() => {
-    refitAllTerminals();
-    resizeComposerInput();
-    if (keyboardVisible && focused === ui.messageInput) {
-      ui.messageInput.scrollIntoView({ block: "nearest" });
-    }
-  }, 60);
-}
-
-// Attach terminals to exactly the mounts of the active view; release the rest.
-// Called after every render, so switching views or rebuilding a Screen layout
-// tears down the terminals (and their SSE streams) that are no longer visible.
-function syncTerminal() {
-  if (!terminalSupported) return;
-  const keep = new Set();
-  if (!nativePageActive) {
-    for (const container of [...terminals.keys()]) releaseTerminal(container);
-    return;
-  }
-  if (selection.type === "session" && sessionViewMode === "term") {
-    const agent = selectedAgent();
-    if (agent && ui.terminalMount) {
-      attachTerminal(ui.terminalMount, agent.id);
-      keep.add(ui.terminalMount);
-    }
-    updateMainTerminalChrome();
-  } else if (selection.type === "screen") {
-    for (const mount of ui.screenLayout.querySelectorAll("[data-terminal-mount]")) {
-      if (isMobile() && !mount.closest(".screen-leaf")?.classList.contains("mobile-pane-active")) {
-        continue;
-      }
-      const agentId = mount.dataset.terminalMount;
-      if (agentId) { attachTerminal(mount, agentId, 14); keep.add(mount); }
-    }
-  }
-  for (const container of [...terminals.keys()]) {
-    if (!keep.has(container)) releaseTerminal(container);
-  }
-}
 
 // ---- Shared desktop browser relay ----
 // The desktop owns one persistent Electron browser profile. Remote only receives
@@ -5242,11 +4568,7 @@ async function fetchState({ quiet = false } = {}) {
         updateSidebarToggleState();
         syncDocumentSidebar();
         updateMainTerminalChrome();
-        if (!ui.sessionEditorOverlay.hidden) {
-          ui.sessionEditorTitle.textContent = sessionEditorMode === "rename" ? t("세션 이름 변경") : t("새 세션");
-          ui.sessionEditorSubmit.textContent = ui.sessionEditorSubmit.disabled
-            ? t("처리 중…") : sessionEditorMode === "rename" ? t("저장") : t("생성");
-        }
+        sessionEditor.translate();
         if (!window.__MULTIAGENT_NATIVE_APP__) syncWebNotificationButton();
         else if (ui.notifyButton.classList.contains("enabled")) {
           ui.notifyButton.title = t(backgroundPushEnabled ? "휴대폰 백그라운드 모니터링 켜짐" : "알림 켜짐");
@@ -5738,19 +5060,6 @@ ui.filePreviewClose.addEventListener("click", closeFilePreview);
 ui.filePreviewOverlay.addEventListener("click", (event) => {
   if (event.target === ui.filePreviewOverlay) closeFilePreview();
 });
-ui.newSessionButton.addEventListener("click", openCreateSessionEditor);
-ui.renameSessionButton.addEventListener("click", openRenameSessionEditor);
-ui.sessionEditorProject.addEventListener("change", () => {
-  ui.sessionEditorName.value = nextRemoteSessionName(ui.sessionEditorProject.value);
-  syncSessionEditorAccounts();
-});
-ui.sessionEditorTool.addEventListener("change", () => { ui.sessionEditorDangerous.checked = sessionEditorDangerousDefault(ui.sessionEditorTool.value); syncSessionEditorDangerous(); syncSessionEditorAccounts(); });
-ui.sessionEditorForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  void submitSessionEditor();
-});
-ui.sessionEditorClose.addEventListener("click", closeSessionEditor);
-ui.sessionEditorCancel.addEventListener("click", closeSessionEditor);
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (!ui.documentContextMenu.hidden) {
@@ -5763,7 +5072,7 @@ window.addEventListener("keydown", (event) => {
   if (!ui.sessionEditorOverlay.hidden) {
     event.preventDefault();
     event.stopPropagation();
-    closeSessionEditor();
+    sessionEditor.closeSessionEditor();
     return;
   }
   if (selection.type === "documents" && documentSidebarOpen && isMobile()) {
@@ -6024,19 +5333,6 @@ ui.messageInput.addEventListener("keydown", (event) => {
       void cancelSession(agent.id);
     }
   }
-});
-ui.copyOutputButton.addEventListener("click", async () => {
-  const instance = terminals.get(ui.terminalMount);
-  const content = terminalSupported && instance
-    ? (instance.term.getSelection() || terminalBufferText(instance))
-    : (ui.outputText.textContent || "");
-  try {
-    await copyText(content);
-    showToast(t("터미널 내용을 복사했습니다."));
-  } catch { showToast(t("복사하지 못했습니다.")); }
-});
-ui.terminalFollowButton?.addEventListener("click", () => {
-  followTerminalOutput(terminals.get(ui.terminalMount));
 });
 ui.notifyButton.addEventListener("click", enableNotifications);
 addEventListener("storage", ({ key }) => {
