@@ -31,3 +31,27 @@ export const inboxTools = [
 ];
 export const inboxAction = name => inboxTools.some(t => t.name === name)
   ? 'inbox-' + name.slice('acedia_inbox_'.length).replace('_', '-') : null;
+
+const issueId = { id: sequence };
+const versioned = { ...issueId, version: sequence };
+const note = { type: 'string', minLength: 1, maxLength: 4000 };
+function issue(op, description, properties, required = Object.keys(properties)) {
+  return { name: 'acedia_issue_' + op, description,
+    inputSchema: { type: 'object', properties, required, additionalProperties: false } };
+}
+export const issueTools = [
+  issue('list', 'List this project’s issues, 50 at a time. Use mine for assigned or review work.', {
+    mine: { type: 'boolean' }, offset: { type: 'integer', minimum: 0 }, state: { type: 'string' } }, []),
+  issue('get', 'Read criteria, history, evidence and current version.', issueId),
+  issue('create', 'Create an issue. Assignment alone sends no notification. Reviewer defaults to creator.', {
+    title: { type: 'string', maxLength: 180 }, criteria: note, epic: { type: 'string', maxLength: 100 },
+    priority: { enum: ['urgent','high','normal','low'], type: 'string' }, assignee: id, reviewer: id,
+    dependsOn: { type: 'array', items: sequence, maxItems: 32 } }, ['title','criteria']),
+  issue('assign', 'Creator assigns a project session.', { ...versioned, assignee: id }),
+  issue('dispatch', 'When authorized, creator sends the assigned session a deduplicated issue handoff.', versioned),
+  issue('claim', 'Claim a ready issue or resume rework or blocked work.', versioned),
+  issue('block', 'Record a blocker for your running issue.', { ...versioned, note }),
+  issue('submit', 'Submit results and verification evidence for review.', { ...versioned, note }),
+  issue('review', 'Reviewer approves or returns work. Rejection requires a note.', {
+    ...versioned, approve: { type: 'boolean' }, note }, ['id','version','approve']),
+];

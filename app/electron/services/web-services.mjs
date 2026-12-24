@@ -169,6 +169,7 @@ const REMOTE_PWA_ASSETS = new Map([
   ["/pwa/chat-pagination.js", { file: "../shared/chat-pagination.mjs", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/question-form.js", { file: "question-form.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/hosting.js", { file: "hosting.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
+  ["/pwa/project-issues.js", { file: "project-issues.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/task-flow.js", { file: "task-flow.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],
   ["/pwa/task-flow.css", { file: "task-flow.css", type: "text/css; charset=utf-8", cache: "no-cache" }],
   ["/pwa/session-model.js", { file: "session-model.js", type: "text/javascript; charset=utf-8", cache: "no-cache" }],

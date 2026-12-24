@@ -17,6 +17,10 @@ Read only the reference for the requested operation:
   [sessions](references/sessions.md).
 - Send text, reply, or reconcile saved/read/started handoffs:
   [messages](references/messages.md).
+- For enabled project issue boards, use acedia_issue_list and acedia_issue_get.
+  Use the latest id and version. Claim before working, block with a reason or
+  submit evidence for independent review. Dispatch only when authorized.
+  Never treat a completed Codex Goal as review approval.
 - The user asks for Acedia task delegation or a child to perform work:
   [delegation](references/delegation.md).
 - Change a Codex routing account or return it to automatic assignment:

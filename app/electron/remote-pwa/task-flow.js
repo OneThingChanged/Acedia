@@ -1,3 +1,4 @@
+import { issueBoard } from './project-issues.js';
 const labels = { planned: '선행 작업 대기', ready: '배정 준비', dispatching: '생성·전달 확인 중', running: '진행 중', waiting_user: '답변 대기', waiting_approval: '승인 대기', result_submitted: '결과 검토 대기', verifying: '검증 중', completed: '완료', failed: '실패', cancelled: '취소됨', reconcile_required: '상태 확인 필요', paused: '새 배정 정지', cancelling: '종료 확인 중', awaiting_summary: 'A의 최종 보고 대기' };
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const modelLabel = value => value ? `${value.model} · ${value.effort || '기본 effort'}${value.serviceTier === 'fast' ? ' · Fast' : ''}` : '확인 전';
@@ -6,8 +7,30 @@ export const taskDelegationRequest = value => `[Acedia 작업 분담 요청]\nA�
 
 // One view implementation for desktop and Remote. It never navigates a session
 // except after an explicit Open conversation click. Hidden views stop polling.
-export function createTaskFlowView(root, { api, ownerId, openSession = () => {} }) {
+export function createTaskFlowView(root, options) {
   root.classList.add('task-flow');
+  root.innerHTML = '<div class="issue-tools"><button type="button">작업 흐름</button><button type="button">프로젝트 일감</button></div><div></div><div></div>';
+  const [tabs, flow, issues] = root.children;
+  const views = [createRunView(flow, options), issueBoard(issues, options)];
+  let current = 0, visible = false;
+  function select(index) {
+    if (visible) views[current].leave();
+    current = index;
+    flow.hidden = index !== 0;
+    issues.hidden = index !== 1;
+    [...tabs.children].forEach((b,i) => b.setAttribute('aria-pressed', String(i === index)));
+    if (visible) views[index].enter();
+  }
+  [...tabs.children].forEach((b,i) => { b.onclick = () => { if (i !== current) select(i); }; });
+  select(options.projectId === undefined ? 0 : 1);
+  return {
+    enter() { if (!visible) { visible = true; views[current].enter(); } },
+    leave() { visible = false; views[current].leave(); },
+    destroy() { views[1].leave(); views[0].destroy(); root.replaceChildren(); },
+  };
+}
+
+function createRunView(root, { api, ownerId, openSession = () => {} }) {
   let generation = 0;
   let visible = false, stopped = false, loading = false, timer, runId, selected, run, detail, detailVersion, taskVersions = {}, summaries = [], offset = 0, nextOffset = null, revision = -1, policy, catalog, editingPolicy = false, collapsed = false, error = '', busy = false;
   const call = async (action, body = {}) => api(action, { ...(ownerId ? { ownerId } : {}), ...body });

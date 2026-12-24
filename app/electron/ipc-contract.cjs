@@ -403,7 +403,7 @@ function assertInvokeRequest(command, rawArgs) {
       assertId(args);
       break;
     case "task_orchestration":
-      if (typeof args.action !== 'string' || !['list', 'get', 'navigation', 'catalog', 'policy', 'policy-save', 'plan', 'pause', 'resume', 'cancel', 'retry', 'override', 'review', 'answer', 'reconcile', 'finish'].includes(args.action)
+      if (typeof args.action !== 'string' || !['issues', 'list', 'get', 'navigation', 'catalog', 'policy', 'policy-save', 'plan', 'pause', 'resume', 'cancel', 'retry', 'override', 'review', 'answer', 'reconcile', 'finish'].includes(args.action)
         || !args.body || typeof args.body !== 'object' || Array.isArray(args.body) || JSON.stringify(args.body).length > 65536) throw new TypeError('Invalid task orchestration request');
       break;
     case "set_session_model":

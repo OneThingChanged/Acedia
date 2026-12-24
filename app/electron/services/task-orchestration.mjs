@@ -57,9 +57,9 @@ export function selectTaskModel(task, policy, attempt = 0) {
  * Scope locks coordinate workers; they are not a CLI filesystem sandbox.
  */
 export class TaskOrchestration {
-  constructor({ file, catalog, createSession, delivery, runtime, read, models, launchedModel, actualModel, answer, stop,
+  constructor({ issues, file, catalog, createSession, delivery, runtime, read, models, launchedModel, actualModel, answer, stop,
     defaults, audit = async () => ({ available: false, reason: '파일 관찰 어댑터 없음' }), publish = () => {}, now = Date.now }) {
-    Object.assign(this, { file, catalog, createSession, delivery, runtime, read, models, launchedModel, actualModel, answer, stop, defaults, audit, publish, now });
+    Object.assign(this, { issues, file, catalog, createSession, delivery, runtime, read, models, launchedModel, actualModel, answer, stop, defaults, audit, publish, now });
     this.data = { version: 1, revision: 0, policyRevision: 0, policy: null, startupTrust: {}, runs: [] };
     this.queue = Promise.resolve(); this.inflight = new Set(); this.ownerWaits = new Map(); this.closed = false;
     try {
@@ -178,6 +178,11 @@ export class TaskOrchestration {
     return Math.max(0, ...[...this.ownerWaits.values()].filter(w => w.ownerId === ownerId && this.runtime(ownerId) === w.entry).map(w => w.since));
   }
   async handle({ agentId, action, body = {}, operator = false }) {
+    if (action === 'issues') {
+      if (this.closed || !this.issues || !body || typeof body !== 'object' || (!operator && !this.runtime(agentId)))
+        throw fail('일감 관리 연결을 확인하세요.', 403);
+      return this.issues.handle({ agentId, operator, body });
+    }
     if (action === 'wait') {
       if (this.unavailable || this.closed) throw fail('작업 저장소를 사용할 수 없습니다.', 503);
       if (!Number.isSafeInteger(body.revision) || !Number.isInteger(body.waitMs ?? 10000) || (body.waitMs ?? 10000) < 0 || (body.waitMs ?? 10000) > 10000) throw fail('잘못된 대기 요청', 400);

@@ -1,4 +1,4 @@
-import { queueAction, queueTools, inboxAction, inboxTools } from './queue-tools.mjs';
+import { queueAction, queueTools, inboxAction, inboxTools, issueTools } from './queue-tools.mjs';
 // Minimal stdio MCP bridge for the browser owned by Acedia. It deliberately
 // has no Electron dependency and talks only to the authenticated loopback API
 // for the agent and runtime that launched it.
@@ -26,7 +26,7 @@ const qwenLocalModelSchema = {
 };
 
 const tools = [
-  ...queueTools, ...inboxTools,
+  ...queueTools, ...inboxTools, ...issueTools,
   {
     name: 'acedia_connection',
     description: 'Diagnose this Acedia-launched session without UI, CLI input or mutations. Reports the actual host version, registered/active caller, supported versus currently available API groups, installed skill status and bridge/host tool-list differences. Use before an unfamiliar Acedia workflow or when tools appear missing. Support is not target readiness or permission. A missing tool in your current client may still require an MCP/CLI reload even when this bridge is compatible. Never print or replace runtime credentials.',
@@ -448,13 +448,14 @@ async function callTool(name, args) {
       reloadClientRecommended: host.some(tool => !client.includes(tool)),
       note: 'The model client may cache tool metadata separately. If a supported tool is not visible, reload its MCP connection or restart this CLI.' } };
   }
-  if (name.startsWith('acedia_task_')) {
+  const issue = issueTools.some(t => t.name === name);
+  if (issue || name.startsWith('acedia_task_')) {
     const endpoint = await requireEndpoint();
     const action = name === 'acedia_task_control' ? body.action : name.slice('acedia_task_'.length);
     if (name === 'acedia_task_control') delete body.action;
     const response = await sessionFetch(endpoint, 'workspace/tasks', {
       method: 'POST', headers: { 'x-acedia-agent-id': endpoint.agentId, 'content-type': 'application/json' },
-      body: JSON.stringify({ action, body }), signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify(issue ? { action: 'issues', body: { ...body, op: name.slice('acedia_issue_'.length) } } : { action, body }), signal: AbortSignal.timeout(60_000),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || `Acedia task request failed (${response.status})`);

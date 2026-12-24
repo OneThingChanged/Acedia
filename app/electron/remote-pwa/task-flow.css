@@ -3,3 +3,16 @@
 .task-flow-host{display:flex!important;flex-direction:column;min-width:0;overflow:hidden}.task-flow-return{align-self:flex-start;margin:10px 20px;padding:6px 10px;border-radius:7px;border:1px solid #3b5065;background:#202f3e;color:#d8e4ef}.task-flow-host>div{flex:1;min-width:0;width:100%}
 .task-startup-trust{display:flex;align-items:center;gap:8px;line-height:1.5}.task-startup-trust input{width:auto!important;flex:none}
 .task-policy small{overflow-wrap:anywhere}
+
+.task-flow .issue-tools,.task-flow .issue-detail footer,.task-flow .issue-editor footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.task-flow .issue-tools [aria-pressed=true]{background:#214870;border-color:#70b4ff;color:#fff}
+.task-flow .issue-columns{display:grid;grid-template-columns:repeat(7,minmax(205px,1fr));gap:12px;overflow:auto;padding-bottom:16px}
+.task-flow .issue-columns section{padding:12px;background:#101b28;border-radius:10px;min-height:270px;color:#d3e6f7}
+.task-flow .issue-columns button{display:grid;width:100%;gap:8px;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-bottom:10px;padding:12px;height:auto}
+.task-flow .issue-columns small,.task-flow .issue-detail small{color:#84baf2}
+.task-flow .issue-editor,.task-flow .issue-detail{display:grid;max-width:850px;gap:12px;padding:16px;border:1px solid var(--task-line);border-radius:12px}
+.task-flow .issue-editor label{display:grid;gap:6px}
+.task-flow .issue-editor :is(input,select,textarea),.task-flow .issue-detail textarea{width:100%;min-width:0}
+.task-flow .issue-detail :is(pre,p){white-space:pre-wrap;overflow-wrap:anywhere}
+.task-flow .issue-detail summary{cursor:pointer;color:#84baf2}
+.task-flow .issue-tools select{max-width:100%}

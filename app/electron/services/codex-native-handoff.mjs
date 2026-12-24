@@ -33,7 +33,33 @@ export class CodexNativeHandoff {
     // Keep permission and question requests out of the native dispatch path.
     if (!message.method && message.id != null) this.requests.delete(message.id);
   }
+  // Goal mutations are only issued from explicit operator actions on the board.
+  goal(threadId, patch) {
+    if (!threadId || threadId !== this.threadId || this.goalPending) throw Error('Codex Goal 연결을 확인하세요.');
+    const id = 'acedia-goal-' + randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.goalPending = null;
+        reject(Error('Goal 응답 지연. 재시도 전에 상태를 확인하세요.'));
+      }, 10000);
+      this.goalPending = { id, timer, resolve, reject };
+      try {
+        this.send({ id, method: patch ? 'thread/goal/set' : 'thread/goal/get',
+          params: patch ? { threadId, ...patch, origin: 'user' } : { threadId } });
+      } catch (error) { clearTimeout(timer); this.goalPending = null; reject(error); }
+    });
+  }
   inbound(message) {
+    if (!message.method && typeof message.id === 'string' && message.id.startsWith('acedia-goal-')) {
+      const pending = this.goalPending;
+      if (pending?.id === message.id) {
+        clearTimeout(pending.timer);
+        this.goalPending = null;
+        if (message.error || !Object.hasOwn(message.result ?? {}, 'goal')) pending.reject(Error('Codex에서 Goal 요청을 거절했습니다.'));
+        else pending.resolve(message.result.goal);
+      }
+      return true;
+    }
     if (!message.method && message.id != null) {
       if (this.pending?.id === message.id) {
         const { kind, previousTurnId, resolve, reject, timer } = this.pending;
@@ -105,6 +131,11 @@ export class CodexNativeHandoff {
     });
   }
   close() {
+    if (this.goalPending) {
+      clearTimeout(this.goalPending.timer);
+      this.goalPending.reject(Error('Codex Goal 연결이 종료되었습니다.'));
+      this.goalPending = null;
+    }
     if (this.pending) {
       clearTimeout(this.pending.timer);
       this.pending.reject(new Error('Native turn transport closed.'));

@@ -1,3 +1,4 @@
+import { TaskFlowDialog } from './TaskFlow';
 import { messageFilters, type MessageFilter } from '../lib/sessionTable';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
@@ -117,6 +118,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
   const [selected, setSelected] = useState<{ sessionId: string; itemId?: string } | null>(null);
   const [selectedResult, setSelectedResult] = useState<BoardItem | null>(null);
   const [menu, setMenu] = useState<BoardMenu | null>(null);
+  const [issuesOpen, setIssuesOpen] = useState(false);
   const [projectId, setProject] = useState(''), [query, setQuery] = useState('');
   const [kind, setKind] = useState<'all' | 'question' | 'error' | 'result'>('all');
   const [workingOnly, setWorkingOnly] = useState(false), [backgroundOnly, setBackgroundOnly] = useState(false);
@@ -461,6 +463,8 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
         <nav className="wb-view-tabs" aria-label={text('현황 표시 방식', 'Overview view')}>
           {([['board', '보드', 'Board'], ['sessions', '세션', 'Sessions'], ['transfers', '메시지', 'Messages']] as const).map(([mode, ko, en]) => <button key={mode} aria-pressed={viewMode === mode} onClick={() => { requestedView.current = mode; setMenu(null); cancelProjectDrag(); setShowRelations(false); setViewMode(mode); }}>{text(ko, en)}</button>)}
         </nav>
+        {renderHierarchy && <button onClick={() => setIssuesOpen(true)}>{text("일감", "Issues")}</button>}
+        {issuesOpen && <TaskFlowDialog projectId={projectId} onClose={() => setIssuesOpen(false)} onOpenSession={id => { setIssuesOpen(false); void open(id); }}/> }
         {showRelations && <button onClick={() => setShowRelations(false)}>{text('보드로 돌아가기', 'Back to board')}</button>}
         {onOpenWindow && <button type="button" className="wb-open-window" onClick={onOpenWindow}>{text('새 창에서 열기', 'Open in new window')}</button>}
       </div>

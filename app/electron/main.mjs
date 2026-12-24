@@ -1,3 +1,4 @@
+import { ProjectIssues } from './services/project-issues.mjs';
 import { createWorkspaceHandlers } from "./handlers/workspace-handlers.mjs";
 import { createSessionResolutionHandlers } from "./handlers/session-resolution-handlers.mjs";
 import { createDashboardHandlers } from "./handlers/dashboard-handlers.mjs";
@@ -1748,7 +1749,20 @@ const sessionModels = new SessionModelService({
     }
   },
 });
+const projectIssues = new ProjectIssues({
+  file: path.join(app.getPath('userData'), 'project-issues.sqlite'),
+  catalog: () => monitorService?.state || {},
+  send: (agentId, body) => sessionMessages.handle({ agentId, action: 'message-send', body }),
+  channel: id => {
+    const target = deliveryContext(id);
+    const threadId = target?.conversationId;
+    if (!threadId || target.entry?.aiToolId !== 'codex' || target.entry.ssh || accountPool.deliveryBlock(id)) return null;
+    const channel = accountPool.nativeChannelFor(id, threadId);
+    return channel ? { channel, threadId } : null;
+  },
+});
 const taskOrchestration = new TaskOrchestration({
+  issues: projectIssues,
   audit: taskFileSnapshot,
   file: path.join(app.getPath('userData'), 'task-orchestration.json'),
   catalog: () => monitorService?.state || {},
@@ -5871,6 +5885,7 @@ app.on("before-quit", (event) => {
   sessionDeliveries.dispose();
   sessionRuns.close();
   taskOrchestration.close();
+  projectIssues.close();
   if (hookMaintenanceTimer) {
     clearInterval(hookMaintenanceTimer);
     hookMaintenanceTimer = null;

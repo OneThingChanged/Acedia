@@ -30,9 +30,11 @@ describe.each(['remote', 'dashboard'])('%s workspace API', kind => {
     expect((await post({ action: 'pause', body: { runId: 'r' } }, url, 'text/plain')).status).toBe(415);
     expect((await post({ action: 'plan', body: { ownerId: 'a', request: 'x'.repeat(17000) } })).status).toBe(413);
     expect((await post({ action: 'pause', body: { runId: 'r' } })).status).toBe(200);
+    expect((await post({ action: 'issues', body: { op: 'projects' } }).then(r => r.json())).request).toEqual({ action: 'issues', body: { op: 'projects' } });
+    expect((await fetch(url + '/pwa/project-issues.js')).status).toBe(200);
     expect((await fetch(url + '/pwa/task-flow.js')).status).toBe(200);
     expect((await fetch(url + '/pwa/task-flow.css')).status).toBe(200);
-    expect(calls).toHaveLength(3);
+    expect(calls.map(c => c.action)).toEqual(['list', 'get', 'pause', 'issues']);
     if (kind === 'remote') expect((await fetch(url + '/api/tasks', { headers: { 'cf-connecting-ip': '203.0.113.4' } })).status).toBe(401);
   });
   it('forwards paging cursors and fetches work details only for validated authenticated requests', async () => {

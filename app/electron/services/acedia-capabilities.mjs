@@ -1,4 +1,4 @@
-import { queueTools, inboxTools } from './queue-tools.mjs';
+import { queueTools, inboxTools, issueTools } from './queue-tools.mjs';
 export const ACEDIA_CAPABILITIES_VERSION = 1;
 
 // These are supported API operations, not a claim that a target is ready or
@@ -20,7 +20,7 @@ const groups = {
   messages: { tools: ['acedia_session_message_send', 'acedia_session_message_receive', ...queueTools.map(t => t.name), ...inboxTools.map(t => t.name)], services: ['messages'] },
   delivery: { tools: ['acedia_session_send', 'acedia_session_delivery'], services: ['deliveries'] },
   childRuns: { tools: ['acedia_session_run', 'acedia_session_run_status'], services: ['runs'] },
-  tasks: { tools: ['acedia_task_plan', 'acedia_task_list', 'acedia_task_get', 'acedia_task_wait', 'acedia_task_result', 'acedia_task_control'], services: ['tasks'] },
+  tasks: { tools: [...issueTools.map(t => t.name), 'acedia_task_plan', 'acedia_task_list', 'acedia_task_get', 'acedia_task_wait', 'acedia_task_result', 'acedia_task_control'], services: ['tasks'] },
   browser: { tools: ['browser_tabs', 'browser_open', 'browser_show', 'browser_navigate', 'browser_snapshot', 'browser_screenshot',
     'browser_click', 'browser_type', 'browser_upload_files', 'browser_get_control', 'browser_form_state', 'browser_set_checked',
     'browser_select_option', 'browser_clear', 'browser_scroll_into_view', 'browser_wait_for', 'browser_back', 'browser_forward',
