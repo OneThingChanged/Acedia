@@ -1,8 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { createTaskFlowView } from '../../electron/remote-pwa/task-flow.js';
+import { issueBoard } from '../../electron/remote-pwa/project-issues.js';
 import '../../electron/remote-pwa/task-flow.css';
 import { invoke } from '../platform/runtime';
 import { useNativeViewOcclusion } from '../hooks/useNativeViewOcclusion';
+
+export function ProjectIssues({ projectId, onOpenSession }: { projectId: string; onOpenSession: (id: string) => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  const openRef = useRef(onOpenSession);
+  openRef.current = onOpenSession;
+  useEffect(() => {
+    if (!root.current) return;
+    // Isolate async renders from previous mounts, including StrictMode remounts.
+    const host = document.createElement('div');
+    root.current.append(host);
+    const view = issueBoard(host, {
+      projectId,
+      api: (action, body) => invoke('task_orchestration', { action, body }),
+      openSession: id => openRef.current(id),
+    });
+    view.enter();
+    return () => { view.leave(); host.remove(); };
+  }, [projectId]);
+  return <div className="task-flow wb-issues" ref={root} />;
+}
 
 export function TaskFlow({ ownerId, projectId, onOpenSession }: { projectId?: string; ownerId?: string; onOpenSession?: (id: string) => void }) {
   const root = useRef<HTMLDivElement>(null);

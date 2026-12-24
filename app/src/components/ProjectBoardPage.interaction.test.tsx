@@ -1,3 +1,4 @@
+import { ProjectIssues } from './TaskFlow';
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectBoardPage } from './ProjectBoardPage';
@@ -612,4 +613,18 @@ it('keeps a detoured reference selectable by keyboard without starting either se
   expect(content(tree)).toContain('Session c → Session a');
   expect(content(tree)).toContain('실제 수신함 읽기 진행 중');
   expect(hooks.invoke).not.toHaveBeenCalled();
+});
+
+it('switches to inline issues and restores the board without a dialog', () => {
+  const data = fixture();
+  const page = () => elements(render(data, { renderHierarchy: () => null }));
+  const tab = (name: string) => page().find(e => e.type === 'button' && content(e) === name)!;
+  tab('일감').props.onClick();
+  expect(tab('일감').props['aria-pressed']).toBe(true);
+  expect(tab('보드').props['aria-pressed']).toBe(false);
+  expect(page().some(e => e.props.className === 'wb-body')).toBe(false);
+  expect(page().some(e => e.type === ProjectIssues)).toBe(true);
+  tab('보드').props.onClick();
+  expect(page().some(e => e.props.className === 'wb-body')).toBe(true);
+  expect(page().some(e => e.type === ProjectIssues)).toBe(false);
 });

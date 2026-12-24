@@ -1,4 +1,4 @@
-import { TaskFlowDialog } from './TaskFlow';
+import { ProjectIssues } from './TaskFlow';
 import { messageFilters, type MessageFilter } from '../lib/sessionTable';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
@@ -155,7 +155,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
     return () => media.removeEventListener('change', update);
   }, []);
   useEffect(() => {
-    if (showRelations) return;
+    if (showRelations || issuesOpen) return;
     let stopped = false, loading = false;
     const refresh = async () => {
       if (loading || stopped || document.hidden) return;
@@ -186,7 +186,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
     refreshRef.current = refresh;
     const stopPolling = pollWhileVisible(refresh);
     return () => { stopped = true; stopPolling(); };
-  }, [showRelations]);
+  }, [showRelations, issuesOpen]);
   useEffect(() => {
     if (!initialized.current) return;
     const preferences = { viewMode, edgeStyle, layoutVersion: resetView.current ? 2 : BOARD_LAYOUT_VERSION, ...view, collapsed: [...collapsed], projectId,
@@ -197,6 +197,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
   useEffect(() => {
     if (!hierarchyTarget) return;
     requestedView.current = 'board';
+    setIssuesOpen(false);
     setShowRelations(false);
     setViewMode('board');
     setEditingHierarchy(hierarchyTarget);
@@ -461,14 +462,15 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
       <div className="wb-header-nav">
         <div className="wb-brand"><BoardIcon name="board"/><h1>{text('프로젝트 보드', 'Project board')}</h1></div>
         <nav className="wb-view-tabs" aria-label={text('현황 표시 방식', 'Overview view')}>
-          {([['board', '보드', 'Board'], ['sessions', '세션', 'Sessions'], ['transfers', '메시지', 'Messages']] as const).map(([mode, ko, en]) => <button key={mode} aria-pressed={viewMode === mode} onClick={() => { requestedView.current = mode; setMenu(null); cancelProjectDrag(); setShowRelations(false); setViewMode(mode); }}>{text(ko, en)}</button>)}
+          {([['board', '보드', 'Board'], ['sessions', '세션', 'Sessions'], ['transfers', '메시지', 'Messages']] as const).map(([mode, ko, en]) => <button key={mode} aria-pressed={!issuesOpen && viewMode === mode} onClick={() => { setIssuesOpen(false); requestedView.current = mode; setMenu(null); cancelProjectDrag(); setShowRelations(false); setViewMode(mode); }}>{text(ko, en)}</button>)}
+          {renderHierarchy && <button aria-pressed={issuesOpen} onClick={() => {
+            setMenu(null); cancelProjectDrag(); setEditingHierarchy(null); setShowRelations(false); setIssuesOpen(true);
+          }}>{text('일감', 'Issues')}</button>}
         </nav>
-        {renderHierarchy && <button onClick={() => setIssuesOpen(true)}>{text("일감", "Issues")}</button>}
-        {issuesOpen && <TaskFlowDialog projectId={projectId} onClose={() => setIssuesOpen(false)} onOpenSession={id => { setIssuesOpen(false); void open(id); }}/> }
         {showRelations && <button onClick={() => setShowRelations(false)}>{text('보드로 돌아가기', 'Back to board')}</button>}
-        {onOpenWindow && <button type="button" className="wb-open-window" onClick={onOpenWindow}>{text('새 창에서 열기', 'Open in new window')}</button>}
+        {!issuesOpen && onOpenWindow && <button type="button" className="wb-open-window" onClick={onOpenWindow}>{text('새 창에서 열기', 'Open in new window')}</button>}
       </div>
-      {!showRelations && <div className="wb-header-tools">
+      {!issuesOpen && !showRelations && <div className="wb-header-tools">
           {viewMode === 'board' && (renderRelations ? <button aria-pressed={showRelations} onClick={() => { setMenu(null); cancelProjectDrag(); setEditingHierarchy(null); setShowRelations(true); }}>{text('계층', 'Hierarchy')}</button>
             : <button onClick={() => manageProject({ action: 'hierarchy', ...(projectId ? { id: projectId } : {}) })}>{text('계층 편집', 'Edit hierarchy')}</button>)}
         <label className="wb-project-picker"><span className="wb-sr-only">{text('프로젝트 선택', 'Select project')}</span><select value={projectId} onChange={e => { setProject(e.target.value); setSelected(null); }}><option value="">{text('전체 프로젝트', 'All projects')}</option>{data?.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
@@ -486,6 +488,7 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
       </div>}
     </header>
 
+    {issuesOpen ? <ProjectIssues projectId={projectId} onOpenSession={id => { void open(id); }} /> : <>
     {(placementError || error || data?.storageError) && <div role="alert" className="wb-error">{placementError || error || data?.storageError}</div>}
     {showRelations && renderRelations && <div className="wb-relations">{renderRelations()}</div>}
     {!showRelations && revealedSession && <div className="wb-revealed">{sessionsById.get(revealedSession)?.name} · {text('보드에서 찾기로 임시 표시 중', 'Temporarily shown by Locate on board')}<button onClick={() => setRevealedSession(null)}>{text('다시 숨기기', 'Hide again')}</button></div>}
@@ -681,5 +684,6 @@ export function ProjectBoardPage({ initialSnapshot, hierarchyTarget, projectRefe
       <button role="menuitem" className="wb-delete-session" onClick={() => manageSession({ id: menu.id, action: 'delete' })}>{text('세션 삭제…', 'Delete session…')}</button>
       <button role="menuitem" onClick={closeMenu}>{text('닫기', 'Close')}</button></div>}
     <footer className="wb-footer" hidden={showRelations}><span><StateIcon state="working" active={false}/>{text('작업 중에만 회전', 'Spin only during execution')}</span><span className="wb-ref-legend">{text('보라색: 읽기 참조 · 밝기 강조: 하달 진행 중', 'Purple: observed reads · glow: outstanding delegation')}</span><span>{text('이전 미확인 결과는 새 작업과 함께 유지', 'Earlier results remain during new work')}</span><small>{text('참조 관측: Acedia 메시지 수신함 · 일반 파일/외부 도구의 내부 참조는 알 수 없음', 'Read evidence: Acedia inbox; external/internal file references are not inferred')}</small></footer>
+    </>}
   </main>;
 }

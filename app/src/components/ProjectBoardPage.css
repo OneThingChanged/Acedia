@@ -276,3 +276,6 @@
   .wb-body[data-compact=true] .wb-divider { grid-area: 2/2; }
   .wb-body[data-compact=true] > .wb-inspector:not(.wb-hierarchy-inspector) { grid-area: 2/3; width: auto; min-width: 0; min-height: 0; }
 }
+
+.work-board-page .wb-issues { flex: 1; min-height: 0; height: auto; background: inherit; }
+.wb-issues .issue-tools select[data-project] { width: min(100%, 340px); }
