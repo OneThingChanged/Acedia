@@ -20,6 +20,10 @@ Read only the reference for the requested operation:
 - For enabled project issue boards, use acedia_issue_list and acedia_issue_get.
   Use the latest id and version. Claim before working, block with a reason or
   submit evidence for independent review. Dispatch only when authorized.
+  Use a stable requestKey per creation, declare project-relative write paths
+  and build=true for Unity builds. Only opt into autoDispatch when authorized.
+  A reservation is not a claim. Wait for a successful claim before editing.
+  Stop all writers and builds before submitting or marking blocked.
   Never treat a completed Codex Goal as review approval.
 - The user asks for Acedia task delegation or a child to perform work:
   [delegation](references/delegation.md).

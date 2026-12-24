@@ -6,7 +6,7 @@
 
 .task-flow .issue-tools,.task-flow .issue-detail footer,.task-flow .issue-editor footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 .task-flow .issue-tools [aria-pressed=true]{background:#214870;border-color:#70b4ff;color:#fff}
-.task-flow .issue-columns{display:grid;grid-template-columns:repeat(7,minmax(205px,1fr));gap:12px;overflow:auto;padding-bottom:16px}
+.task-flow .issue-columns{display:grid;grid-template-columns:repeat(8,minmax(205px,1fr));gap:12px;overflow:auto;padding-bottom:16px}
 .task-flow .issue-columns section{padding:12px;background:#101b28;border-radius:10px;min-height:270px;color:#d3e6f7}
 .task-flow .issue-columns button{display:grid;width:100%;gap:8px;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-bottom:10px;padding:12px;height:auto}
 .task-flow .issue-columns small,.task-flow .issue-detail small{color:#84baf2}
@@ -16,3 +16,5 @@
 .task-flow .issue-detail :is(pre,p){white-space:pre-wrap;overflow-wrap:anywhere}
 .task-flow .issue-detail summary{cursor:pointer;color:#84baf2}
 .task-flow .issue-tools select{max-width:100%}
+
+.task-flow .issue-limits{margin:12px 0 18px}.task-flow .issue-limits summary{cursor:pointer;color:#84baf2;margin-bottom:10px}.task-flow .issue-limits select{display:block;min-width:220px}

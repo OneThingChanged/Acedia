@@ -655,7 +655,8 @@ async function pollActiveQuestions() {
       if (forceClosing) return;
       startupAutomation.check(id);
     }
-    if (!sessionRecovery.waitingDecision()) { await taskOrchestration.tick(); await sessionRuns.tick(); }
+    if (!sessionRecovery.waitingDecision()) { await taskOrchestration.tick(); await sessionRuns.tick();
+      void projectIssues.tick().catch(error => console.warn('[issues] scheduler paused',error.message)); }
     void sessionRecovery.tick().catch(error => console.warn('[electron] session recovery unavailable', error.message));
     asyncQuestionNotifier.prune(ptys.keys());
     for (const id of announcedAsyncQuestions.keys()) if (!ptys.has(id)) announcedAsyncQuestions.delete(id);
@@ -1751,6 +1752,9 @@ const sessionModels = new SessionModelService({
 });
 const projectIssues = new ProjectIssues({
   file: path.join(app.getPath('userData'), 'project-issues.sqlite'),
+  live: id => ptys.get(id),
+  inspect: id => sessionReadiness.inspect(id),
+  allowed: () => !forceClosing && !sessionRecovery.waitingDecision(),
   catalog: () => monitorService?.state || {},
   send: (agentId, body) => sessionMessages.handle({ agentId, action: 'message-send', body }),
   channel: id => {

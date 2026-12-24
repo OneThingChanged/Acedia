@@ -1,3 +1,6 @@
+import { mkdtempSync, unlinkSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { it, expect, vi, afterEach } from 'vitest';
 import { ProjectIssues } from './project-issues.mjs';
 import { CodexNativeHandoff } from './codex-native-handoff.mjs';
@@ -92,4 +95,107 @@ it('routes goal RPC replies only to the owning native request', async () => {
   expect(send.mock.calls[1][0].params).toEqual({threadId:'thread',origin:'user',status:'paused'});
   bridge.close();
   await expect(pending).rejects.toThrow();
+});
+
+it('deduplicates a retry by creator and key and rejects changed payloads', async () => {
+  const {call,enable} = setup();
+  await enable();
+  const body = {...ticket,requestKey:'stable'};
+  const repeats = await Promise.all(Array.from({length:100},()=>call('create',body)));
+  expect(new Set(repeats.map(i=>i.id)).size).toBe(1);
+  await expect(call('create',{...body,title:'changed'})).rejects.toMatchObject({statusCode:409});
+  expect((await call('list')).total).toBe(1);
+});
+it('limits independent work, session concurrency, Windows path conflicts and builds', async () => {
+  const {call,enable} = setup();
+  await enable();
+  const job = opts=>call('create',{...ticket,assignee:null,...opts});
+  const first = await job({paths:['Assets\\Scripts'],build:true});
+  const same = await job({paths:['assets/scripts/Unit.cs']});
+  const build = await job({build:true});
+  const other = await job({paths:['Assets/Scripts2']});
+  await expect(job({paths:['../escape']})).rejects.toThrow();
+  await call('claim',first,'dev');
+  await expect(call('claim',same,'lead')).rejects.toThrow(/경로/);
+  await expect(call('claim',build,'lead')).rejects.toThrow(/Unity/);
+  await expect(call('claim',other,'dev')).rejects.toThrow(/세션/);
+  await call('limits',{maxParallel:1,auto:false,workers:[]},null);
+  await expect(call('claim',other,'lead')).rejects.toThrow(/한도/);
+  await call('limits',{maxParallel:2,auto:false,workers:[]},null);
+  await call('claim',other,'lead');
+  await call('submit',{id:first.id,version:2,note:'done'},'dev');
+  await call('claim',build,'dev');
+});
+it('reserves only idle workers, retains uncertain reservations and requires operator recovery',async()=>{
+  const {call,enable,send} = setup();
+  await enable();
+  const entry = {};
+  issues.live = ()=>entry;
+  issues.inspect = vi.fn(async()=>({ready:true}));
+  issues.load = ()=> 'high CPU';
+  await call('limits',{maxParallel:1,auto:true,workers:['dev']},null);
+  const job = await call('create',{...ticket,assignee:null,autoDispatch:true,requestKey:'auto1'});
+  await issues.tick(1000);
+  expect(issues.inspect).not.toHaveBeenCalled();
+  issues.load = ()=>'';
+  issues.inspect.mockResolvedValueOnce({ready:false});
+  await issues.tick(16000);
+  expect(send).not.toHaveBeenCalled();
+  send.mockRejectedValueOnce(Error('unknown delivery'));
+  await expect(issues.tick(31000)).rejects.toThrow('unknown delivery');
+  await issues.tick(46000);
+  const current = await call('get',job);
+  expect(current).toMatchObject({state:'reserved',assignee:'dev'});
+  expect(send).toHaveBeenCalledTimes(1);
+  await expect(call('release',{...current,confirmStopped:true},'dev')).rejects.toThrow();
+  await expect(call('release',current,null)).rejects.toThrow();
+  await call('release',{...current,confirmStopped:true},null);
+  const released = await call('get',job);
+  expect(released.state).toBe('blocked');
+  await expect(call('claim',released,'dev')).rejects.toThrow(/재배정/);
+  await expect(call('assign',{...released,assignee:'dev'},'lead')).rejects.toThrow(/재배정/);
+  const resumed = await call('assign',{...released,assignee:'dev'},null);
+  expect((await call('claim',resumed,'dev')).state).toBe('working');
+});
+it('picks priority first and advances after submission without double dispatch',async()=>{
+  const {call,enable,send} = setup();
+  await enable();
+  const entry = {};
+  issues.live = ()=>entry;
+  issues.inspect = async()=>({ready:true});
+  issues.load = ()=>'';
+  await call('limits',{maxParallel:1,auto:true,workers:['dev']},null);
+  const create = priority=>call('create',{...ticket,autoDispatch:true,requestKey:priority,priority});
+  const low = await create('low'), urgent = await create('urgent');
+  await Promise.all([issues.tick(1),issues.tick(2)]);
+  expect(send).toHaveBeenCalledTimes(1);
+  const reserved = await call('get',urgent);
+  expect(reserved.state).toBe('reserved');
+  const working = await call('claim',reserved,'dev');
+  await issues.tick(16000);
+  expect(send).toHaveBeenCalledTimes(1);
+  await call('submit',{...working,note:'verified'},'dev');
+  await issues.tick(32000);
+  expect((await call('get',low)).state).toBe('reserved');
+  expect(send).toHaveBeenCalledTimes(2);
+});
+it('rejects stale writes even after a second SQLite connection commits', async()=>{
+  const dir = mkdtempSync(join(tmpdir(),'acedia-issue-test-'));
+  const file = join(dir,'test.sqlite');
+  const {call,enable} = setup();
+  issues.file = file;
+  const second = new ProjectIssues({file,catalog:issues.catalog});
+  try {
+    await enable();
+    const job = await call('create',ticket);
+    await second.handle({agentId:'dev',body:{op:'claim',id:job.id,version:1}});
+    expect(()=>issues.save(projectId,{...job,state:'working'},'lead','claim','stale')).toThrow(/버전/);
+    expect((await call('get',job)).history).toHaveLength(2);
+    issues.close(); second.close();
+    issues = new ProjectIssues({file,catalog:issues.catalog});
+    const other = await call('create',ticket);
+    await expect(call('claim',other,'dev')).rejects.toThrow(/세션/);
+  } finally {
+    issues.close(); second.close(); unlinkSync(file); rmdirSync(dir);
+  }
 });
