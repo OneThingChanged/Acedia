@@ -31,6 +31,7 @@ type SidebarProps = SidebarProjectTreeProps & {
   width?: number;
   onWidthChange?: (width: number) => void;
   onNewSession?: () => void;
+  onRecovery?: () => void;
   onRestoreSession?: (id: string) => void;
   onShowSessions?: () => void;
   onOpenAttention?: () => void;
@@ -472,6 +473,10 @@ function WorkspaceSidebar(props: SidebarProps) {
         <header className="sidebar-section-head">
           <span className="sidebar-recent-heading">{scope ? projectById.get(scope)?.name : text("최근 대화", "Recent conversations")}</span>
           {scope && <button className="sidebar-scope-reset" onClick={() => setScope(null)}>{text("전체로", "All")}</button>}
+          {props.onRecovery && <button type="button" className="sidebar-icon-button" onClick={props.onRecovery}
+            aria-label={text("이전 세션 불러오기", "Restore previous sessions")} title={text("이전 세션 불러오기", "Restore previous sessions")}>
+            <SidebarIcon name="history" />
+          </button>}
           <button type="button" className="sidebar-icon-button sidebar-visibility-toggle" aria-pressed={showSleeping}
             aria-label={text("휴면 세션 표시", "Show sleeping sessions")}
             title={showSleeping ? text("휴면 세션 숨기기", "Hide sleeping sessions") : text("휴면 세션 표시", "Show sleeping sessions")}

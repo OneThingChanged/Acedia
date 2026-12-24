@@ -1,5 +1,8 @@
-export type RecoveryRow = { id: string; name: string; mode: 'working' | 'waiting' | 'idle'; state: string; reason: string | null };
-export type RecoveryStatus = { checkpointId: string | null; decision: string | null; error: string | null; sessions: RecoveryRow[]; activeCount?: number; workingCount?: number };
+export type RecoveryRow = { id: string; name: string; mode: 'working' | 'waiting' | 'idle'; state: string; reason: string | null;
+  projectId?: string; projectName?: string; parentId?: string | null; provider?: string; model?: string; effort?: string;
+  blocked?: string | null; fresh?: boolean;
+};
+export type RecoveryStatus = { checkpointId: string | null; decision: string | null; error: string | null; sessions: RecoveryRow[]; savedAt?: number; source?: 'auto' | 'exit'; activeCount?: number; workingCount?: number };
 type Request = (args: Record<string, unknown>) => Promise<any>;
 
 /** Bounded restoration, exact resume identities, no replay after an uncertain claim. */

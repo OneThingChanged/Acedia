@@ -49,7 +49,10 @@ describe("Electron IPC contract", () => {
     expect(contract.assertInvokeRequest('session_recovery', { action: 'offer' })).toEqual({ action: 'offer' });
     const checkpointId = '11111111-1111-4111-8111-111111111111';
     expect(contract.assertInvokeRequest('session_recovery', { action: 'decide', checkpointId, restore: false }).restore).toBe(false);
-    for (const args of [{ action: 'decide', checkpointId }, { action: 'claim', checkpointId, id: 'a', command: 'run' },
+    const restore = { action: 'decide', checkpointId, restore: true, ids: ['a'], continueIds: [] };
+    expect(contract.assertInvokeRequest('session_recovery', restore)).toEqual(restore);
+    for (const args of [{ action: 'decide', checkpointId }, { ...restore, ids: [] }, { ...restore, continueIds: [5] },
+      { ...restore, ids: ['x\ny'] }, { ...restore, restore: false }, { action: 'decide', checkpointId, restore: true }, { action: 'claim', checkpointId, id: 'a', command: 'run' },
       { action: 'launched', checkpointId: 'wrong', id: 'a' }, { action: 'offer', restore: true }, { action: 'kill' }])
       expect(() => contract.assertInvokeRequest('session_recovery', args)).toThrow();
     expect(contract.assertInvokeRequest('project_board_session_action', { id: 'a', action: 'stop', expectedActive: true }).action).toBe('stop');

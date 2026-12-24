@@ -7,7 +7,7 @@ tags:
   - hooks
   - resume
 status: stable
-last_updated: 2026-11-28
+last_updated: 2026-12-25
 stale_after: 2027-02-28
 sources:
   - id: app-shell
@@ -124,7 +124,7 @@ remaining permanently busy.[^activity][^hook-service]
 
 ## Window close and full exit
 
-### Previous-run recovery confirmation (Standard EXE 1.8.2.25)
+### Selective recovery and one-minute autosave (1.8.2.113)
 
 Installed Windows EXE builds can start the host without opening the workspace
 at sign-in. Enable **Launch Acedia when I sign in to Windows**, then **Start the
@@ -134,29 +134,41 @@ running host. Closing a workspace window leaves its CLI sessions running.
 Full application exit and installation updates use the previous-run recovery
 journal described below.
 
-Published in [Standard EXE 1.8.2.25](release-1-8-2-25.md); update the installed host to use this behavior.
+The desktop host checks live local Codex and Claude sessions once per minute,
+including while the workspace is in the tray. It also saves immediately before
+full exit. Both paths replace the same `session-recovery.json` in the active
+profile. Only the latest successful checkpoint is retained. An interrupted
+minute may be missing from the saved session list. Closing the workspace to
+the tray leaves processes running and does not trigger restoration.
 
-A full exit now checkpoints the live local Codex/Claude session set before the
-renderer receives its save/quit request. The existing workspace snapshot retains
-the catalog, tabs, layout, parent relationships and launch settings; the host's
-`session-recovery.json` retains exact conversation IDs, account selection scope,
-working/idle/question state and routed-account ownership. No credentials or
-conversation bodies are copied. Failure to save cancels full exit with an error.
-Closing workspace windows to the tray keeps the existing processes running and
-does not request a previous-run restore.
+The host records session IDs, project and parent links, model and effort when
+known, working/idle/question state, configuration and routed-account ownership.
+The workspace snapshot still owns the catalog, tabs and layout. The checkpoint
+contains no credentials, conversation bodies, terminal scrollback or unsent
+drafts. Replacing it leaves provider transcripts intact.
 
-On the next cold launch, the coordinator asks **Restore sessions from the
-previous run?** No keeps the catalog/layout and dormant sessions without launching
-them. Pending mailbox activation/task ticks wait for the decision; task dispatch
-also requires a live owner, including after No. Yes restores the captured local
-sessions through the existing exact-resume launcher, two at a time, with child
-workers before leaders. Completed/idle sessions reopen without another task;
-question/approval sessions receive no automatic answer. SSH and arbitrary shell
-commands stay dormant instead of being re-executed.
+On a cold launch, the coordinator presents **Restore previous sessions**.
+Nothing is checked by default. A session checkbox only controls that session.
+Use the separate child action for a whole branch, or select all matches in a
+project. A search keeps ancestors visible for context. In **Review selection**,
+choose **Continue work** only for tasks that should receive a new instruction.
+The host verifies the original conversation and configuration again before
+each launch. It starts up to two sessions at a time, children before leaders.
+Questions and approvals receive no automatic answer. SSH and arbitrary shells
+are excluded.
 
-Only previously working sessions receive one continuation request, after their
-exact conversation, process, unchanged configuration and empty native composer
-are confirmed. Acedia saves the continuation instructions in a local UTF-8 TXT
+**Later** releases the startup gate without launching any sessions. The history
+button next to **Recent conversations** reopens the latest checkpoint. An empty
+workspace after deferral preserves that record, even on exit. The next save of
+live sessions replaces it. Periodic writes pause while the original decision
+or restoration is pending and never gate mailbox delivery themselves. A
+validated temporary write must complete before replacing the profile file.
+A pending periodic write yields to a concurrent exit or restore decision.
+A failed final save cancels full exit with an error.
+
+Only previously working sessions explicitly marked **Continue work** receive one
+continuation request, after their exact conversation, process, unchanged
+configuration and empty native composer are confirmed. Acedia saves the continuation instructions in a local UTF-8 TXT
 file and submits a one-line ASCII file reference. If the save fails, the session
 is flagged for manual attention before any terminal input. The request tells the
 agent to consult current artifacts, workers and results before continuing. Original tasks are not
@@ -173,7 +185,9 @@ native work hooks remain the evidence that execution actually started.
 
 Workspace IPC `session_recovery` exposes `offer`, `decide`, `claim`, `launched`
 and `status` for the current coordinator. Decisions bind an exact checkpoint ID,
-and launches bind exact Acedia/session/account identities. Status contains only
+and a positive decision requires a nonempty list of unique `ids` plus an
+explicit `continueIds` subset. Claims are restricted to the selected IDs.
+Launches bind exact Acedia/session/account identities. Status contains only
 concise metadata. Board renderers and other workspaces cannot launch a restore.
 
 ### Claude startup activation (Standard EXE 1.8.2.25)

@@ -1,4 +1,5 @@
 const paths = {
+  history: <path d="M3 12a9 9 0 1 0 2-5.7L3 9 M3 3v6h6 M12 7v5l3 2" />,
   plus: <path d="M12 5v14M5 12h14" />,
   compose: <><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7" /><path d="m17 3 4 4-10 10-5 1 1-5Z" /></>,
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></>,

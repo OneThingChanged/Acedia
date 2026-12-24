@@ -37,3 +37,22 @@ it('captures the real main-process active sessions before the renderer receives 
     fs.rmSync(root, { recursive: true });
   }
 });
+
+it('schedules one host autosave per minute and stops on quit', () => {
+  const source = fs.readFileSync(new URL('../main.mjs', import.meta.url), 'utf8');
+  const start = source.indexOf('const recoveryTimer = setInterval');
+  const end = source.indexOf('if (externalMail.rows.length)', start);
+  expect(start).toBeGreaterThan(0);
+  let callback, dispose, cleared = false, calls = 0;
+  const timer = { unref() {} }, recoveryRecords = () => [];
+  vm.runInNewContext(source.slice(start, end), {
+    app: { once: (name, fn) => { expect(name).toBe('will-quit'); dispose = fn; } },
+    sessionRecovery: { autosave: read => { expect(read).toBe(recoveryRecords); calls++; return Promise.resolve(); } },
+    recoveryRecords,
+    setInterval: (fn, delay) => { expect(delay).toBe(60_000); callback = fn; return timer; },
+    clearInterval: t => { expect(t).toBe(timer); cleared = true; },
+  });
+  expect(calls).toBe(0);
+  callback(); expect(calls).toBe(1);
+  dispose(); expect(cleared).toBe(true);
+});

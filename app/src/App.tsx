@@ -3473,6 +3473,7 @@ function App() {
     text,
   });
 
+  const [recoveryRequest, setRecoveryRequest] = useState(0);
   const restorePreviousRun = useCallback((checkpointId: string, ids: string[]) => restorePreviousSessions(checkpointId, ids,
     args => invoke('session_recovery', args), spawnAgentInBackground), [spawnAgentInBackground]);
 
@@ -4341,6 +4342,7 @@ function App() {
         width={sidebarNavWidth}
         onWidthChange={setSidebarNavWidth}
         onNewSession={() => { if (activeProjectIdRef.current) openNewSessionModal(); else setShowProjectModal(true); }}
+        onRecovery={runtimeFlags?.workspace_window && isCoordinatorWindow ? () => setRecoveryRequest(value => value + 1) : undefined}
         onRestoreSession={id => setSidebarPreference(id, "sidebarArchived", false)}
         onShowSessions={() => setWorkspaceMode("sessions")}
         onOpenAttention={() => setAttentionOpen(true)}
@@ -4468,7 +4470,7 @@ function App() {
         />
       )}
       <StartupUpdatePrompt enabled={runtimeFlags?.startup_update_enabled ?? false} />
-      <SessionRecoveryPrompt enabled={!!runtimeFlags?.workspace_window && isCoordinatorWindow}
+      <SessionRecoveryPrompt openRequest={recoveryRequest} enabled={!!runtimeFlags?.workspace_window && isCoordinatorWindow}
         onRestore={restorePreviousRun} onOpenSession={id => { void requestSelectAgent(id); }}/>
       {standaloneNoteId && agents.some(agent => agent.id === standaloneNoteId) && <SessionNoteOverlay agent={agents.find(agent => agent.id === standaloneNoteId)!} onClose={() => setStandaloneNoteId(null)} />}
       {settingsOpen && (

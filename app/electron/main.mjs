@@ -1385,25 +1385,32 @@ const sessionStart = new SessionStart({
 });
 const sessionRecovery = new SessionRecovery({ file: path.join(app.getPath('userData'), 'session-recovery.json'),
   catalog: () => Array.isArray(monitorService.state?.agents) ? monitorService.state : savedBoardCatalog,
-  context: deliveryContext, readiness: id => sessionReadiness.inspect(id),
+  context: deliveryContext, isActive: id => ptys.has(id), readiness: id => sessionReadiness.inspect(id),
   closing: () => forceClosing || closeCoordinator?.isPending() === true,
   submit: (_id, entry, message, isCurrent) => submitPtyMessage({ ptyProcess: entry.process, message, isCurrent,
     draftReady: entry.aiToolId === 'codex' ? () => codexDeliveryDraftReady(entry, message) : null }),
 });
 function captureSessionRecovery() {
+  return sessionRecovery.capture(recoveryRecords());
+}
+function recoveryRecords() {
   const catalog = Array.isArray(monitorService.state?.agents) ? monitorService.state : savedBoardCatalog;
-  return sessionRecovery.capture([...ptys].map(([id, entry]) => {
-    const agent = catalog.agents?.find(a => a.id === id) || usageIndex.catalog.agents.find(a => a.id === id) || {};
-    const project = catalog.projects?.find(p => p.id === agent.projectId);
+  if (!ptys.size) return [];
+  const agents = new Map((catalog.agents || []).map(a => [a.id, a]));
+  const projects = new Map((catalog.projects || []).map(p => [p.id, p]));
+  const delegated = new Set(pendingDelegations().map(t => t.from));
+  return [...ptys].map(([id, entry]) => {
+    const agent = agents.get(id) || usageIndex.catalog.agents.find(a => a.id === id) || {};
+    const project = projects.get(agent.projectId);
     const sessionId = agentSessionIds.get(id) || entry.resumeContext?.sessionId || accountBindings.get(id)?.sessionId || null;
-    const mode = recoveryWorkMode(agent, monitorHooks.get(id), pendingDelegations().some(t => t.from === id));
+    const mode = recoveryWorkMode(agent, monitorHooks.get(id), delegated.has(id));
     return { id, name: agent.name || id, provider: entry.aiToolId, cwd: entry.cwd, ssh: entry.ssh || agent.sshHostId || project?.sshHostId,
       sessionId, fresh: !sessionId && mode !== 'working' && !entry.resumeContext && !agent.lastSessionId
         && !entry.firstMessageInput && !entry.firstMessageSubmitted && !entry.initialPromptSubmitted && !sessionService.notes.get(id)?.sessionId,
       configuration: recoveryConfiguration(agent, project), parentId: agent.sessionHierarchy?.parentId,
-      mode,
+      mode, projectId: agent.projectId, projectName: project?.name, model: agent.modelSettings?.model, effort: agent.modelSettings?.effort,
       poolResumeOwnerId: entry.poolRouted ? accountPool.state.sessions[id]?.accountId : null };
-  }));
+  });
 }
 const sessionRegistry = new SessionRegistry({
   catalog: () => monitorService?.state || {},
@@ -5952,6 +5959,11 @@ if (singleInstanceLockAcquired) void app.whenReady().then(async () => {
   console.log("[electron] ready");
   const smokeMode = bridgeSmoke || closeSmoke || workspaceSmoke || securitySmoke || singleInstanceSmoke;
   if (!smokeMode) {
+    const recoveryTimer = setInterval(() => {
+      void sessionRecovery.autosave(recoveryRecords).catch(error => console.warn('[electron] session autosave failed', error.message));
+    }, 60_000);
+    recoveryTimer.unref();
+    app.once('will-quit', () => clearInterval(recoveryTimer));
     if (externalMail.rows.length) void externalMail.start().catch(() => console.warn('[electron] External mailbox unavailable'));
     try { getCentralCollector().start(); } catch (error) { console.warn('[electron] usage collector unavailable:', error.message); }
   }

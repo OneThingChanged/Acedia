@@ -304,10 +304,13 @@ function assertInvokeRequest(command, rawArgs) {
       }
       break;
     case 'session_recovery': {
-      const keys = { offer: [], status: [], decide: ['checkpointId', 'restore'], claim: ['checkpointId', 'id'], launched: ['checkpointId', 'id', 'failed'] };
+      const keys = { offer: [], status: [], decide: ['checkpointId', 'restore', 'ids', 'continueIds'], claim: ['checkpointId', 'id'], launched: ['checkpointId', 'id', 'failed'] };
+      const validIds = list => Array.isArray(list) && list.length <= 10000 && list.every(id => typeof id === 'string' && id && id.length <= 256 && !/[\x00-\x1f]/.test(id));
       if (!Object.hasOwn(keys, args.action) || Object.keys(args).some(k => k !== 'action' && !keys[args.action].includes(k))
         || !['offer', 'status'].includes(args.action) && (typeof args.checkpointId !== 'string' || !/^[a-f0-9-]{36}$/.test(args.checkpointId))
-        || args.action === 'decide' && typeof args.restore !== 'boolean'
+        || args.action === 'decide' && (typeof args.restore !== 'boolean' || (args.restore
+          ? !validIds(args.ids) || !args.ids.length || !validIds(args.continueIds)
+          : args.ids !== undefined || args.continueIds !== undefined))
         || ['claim', 'launched'].includes(args.action) && (typeof args.id !== 'string' || !args.id || args.id.length > 256 || /[\x00-\x1f]/.test(args.id))
         || args.failed !== undefined && typeof args.failed !== 'boolean') throw new TypeError('Invalid session recovery request');
       break;

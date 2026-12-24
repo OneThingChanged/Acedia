@@ -25,7 +25,7 @@ function fixture(modes = ['working', 'idle', 'waiting']) {
     mode, configuration: recoveryConfiguration(catalog.agents[i], catalog.projects[0]), parentId: i ? 'a0' : null }));
   const offer = service.capture(records);
   const args = id => ({ checkpointId: offer.checkpointId, id });
-  const yes = () => service.decide({ checkpointId: offer.checkpointId, restore: true });
+  const yes = () => service.decide({ checkpointId: offer.checkpointId, restore: true, ids: offer.sessions.map(r => r.id), continueIds: offer.sessions.filter(r => r.mode === "working").map(r => r.id) });
   const launch = id => {
     const plan = service.claim(args(id));
     const entry = { cwd: root, resumeContext: { sessionId: plan.resumeSessionId }, startedAt: 1500, lastInputAt: 1500,
@@ -54,7 +54,7 @@ it('restores a proven unused Claude startup without a conversation ID, but never
   const f = fixture(['idle', 'waiting']);
   f.records[1].sessionId = null; f.records[1].fresh = true;
   const offer = f.service.capture(f.records);
-  f.service.decide({ checkpointId: offer.checkpointId, restore: true });
+  f.service.decide({ checkpointId: offer.checkpointId, restore: true, ids: offer.sessions.map(r => r.id), continueIds: offer.sessions.filter(r => r.mode === "working").map(r => r.id) });
   expect(f.service.claim({ checkpointId: offer.checkpointId, id: 'a1' })).toMatchObject({ fresh: true });
   const entry = { cwd: f.root, startedAt: 1500, lastInputAt: 1500 };
   f.contexts.set('a1', { entry, conversationId: 'new-native-claude' });
@@ -104,7 +104,7 @@ it('pins routed-account ownership in the launch plan and rejects stale checkpoin
   const f = fixture(['working']); f.records[0].poolResumeOwnerId = 'pool-owner';
   const offer = f.service.capture(f.records);
   expect(() => f.service.decide({ checkpointId: f.offer.checkpointId, restore: true })).toThrow('변경');
-  f.service.decide({ checkpointId: offer.checkpointId, restore: true });
+  f.service.decide({ checkpointId: offer.checkpointId, restore: true, ids: offer.sessions.map(r => r.id), continueIds: offer.sessions.filter(r => r.mode === "working").map(r => r.id) });
   expect(f.service.claim({ checkpointId: offer.checkpointId, id: 'a0' })).toMatchObject({ resumeSessionId: 'conversation-0', poolResumeOwnerId: 'pool-owner' });
   expect(() => f.service.decide({ checkpointId: offer.checkpointId, restore: false })).toThrow('이미');
 });
@@ -147,4 +147,85 @@ it('classifies foreground tool calls, delegated waits, done and unanswered quest
   expect(recoveryWorkMode({}, { event: 'done' }, true)).toBe('working');
   expect(recoveryWorkMode({}, { event: 'done' })).toBe('idle');
   expect(recoveryWorkMode({}, { event: 'waiting' }, true)).toBe('waiting');
+});
+
+it('replaces one snapshot each minute without gating the running host and only offers it on a cold start', async () => {
+  const f = fixture();
+  const restarted = new SessionRecovery(f.options);
+  const read = vi.fn(() => f.records);
+  expect(await restarted.autosave(read)).toBe(false);
+  expect(read).not.toHaveBeenCalled();
+  restarted.decide({ checkpointId: f.offer.checkpointId, restore: false });
+  for (let minute = 1; minute <= 15; minute++) {
+    f.time(minute * 60000);
+    f.records[0].name = 'Auto ' + minute;
+    expect(await restarted.autosave(read)).toBe(true);
+    expect(restarted.waitingDecision()).toBe(false);
+    expect(restarted.offer().activeCount).toBe(0);
+  }
+  expect(fs.readdirSync(f.root)).toEqual(['recovery.json']);
+  const cold = new SessionRecovery(f.options);
+  expect(cold.offer()).toMatchObject({ savedAt: 900000, source: 'auto', activeCount: 3 });
+  expect(cold.offer().sessions[0].name).toBe('Auto 15');
+  expect(fs.readFileSync(f.options.file, 'utf8')).not.toContain('Auto 14');
+  expect(() => cold.decide({ checkpointId: f.offer.checkpointId, restore: false })).toThrow('변경');
+});
+
+it('keeps the last valid save on failure and lets final exit win a race with a periodic write', async () => {
+  const f = fixture(['idle']);
+  f.service.decide({ checkpointId: f.offer.checkpointId, restore: false });
+  const before = fs.readFileSync(f.options.file, 'utf8');
+  const failure = vi.spyOn(fs.promises, 'writeFile').mockRejectedValueOnce(Error('disk full'));
+  try { await expect(f.service.autosave(() => f.records)).rejects.toThrow('disk full'); }
+  finally { failure.mockRestore(); }
+  expect(fs.readFileSync(f.options.file, 'utf8')).toBe(before);
+  const automatic = f.service.autosave(() => f.records);
+  const final = f.service.capture([{ ...f.records[0], name: 'Final' }]);
+  expect(await automatic).toBe(false);
+  expect(new SessionRecovery(f.options).offer()).toMatchObject({ source: 'exit', checkpointId: final.checkpointId, sessions: [{ name: 'Final' }] });
+  expect(fs.readdirSync(f.root)).toEqual(['recovery.json']);
+});
+
+it('keeps Later available when empty and restores only checked rows, with separate per-row continuation consent', async () => {
+  const f = fixture(['working', 'working', 'working', 'waiting']);
+  const checkpointId = f.offer.checkpointId;
+  f.service.decide({ checkpointId, restore: false });
+  expect(await f.service.autosave(() => [])).toBe(false);
+  f.service.capture([]);
+  expect(f.service.offer()).toMatchObject({ checkpointId, decision: 'declined', activeCount: 0 });
+  const request = { checkpointId, restore: true, ids: ['a0', 'a1', 'a3'], continueIds: ['a1'] };
+  const decision = f.service.decide(request);
+  expect(decision.sessionIds).toEqual(['a1', 'a3', 'a0']);
+  expect(decision.sessions.map(r => r.id)).toEqual(request.ids);
+  expect(() => f.service.claim(f.args('a2'))).toThrow();
+  expect(() => f.service.decide(request)).toThrow();
+  for (const id of request.ids) f.launch(id);
+  expect(await f.service.autosave(() => f.records)).toBe(false);
+  await f.service.tick();
+  expect(f.submit).toHaveBeenCalledOnce();
+  expect(f.submit.mock.calls[0][0]).toBe('a1');
+  expect(f.service.status().sessions.map(r => r.state)).toEqual(['restored', 'continued', 'restored']);
+  expect(() => f.service.decide(request)).toThrow();
+  expect(await f.service.autosave(() => f.records)).toBe(true);
+});
+
+it('rejects unspecified, empty, unknown and duplicate selections and approvals for an unchecked or idle session', () => {
+  const f = fixture();
+  for (const [ids, continueIds] of [[undefined, undefined], [[], []], [['bad'], []], [['a0','a0'], []], [['a1'], ['a0']], [['a1'], ['a1']], [['a2'], ['a2']]]) {
+    expect(() => f.service.decide({ checkpointId: f.offer.checkpointId, restore: true, ids, continueIds })).toThrow();
+  }
+  expect(f.service.waitingDecision()).toBe(true);
+  expect(f.service.offer().sessions[1]).toMatchObject({ provider: 'claude', parentId: 'a0', projectId: 'p', blocked: null });
+  f.catalog.agents[0].codexAccountId = 'different';
+  f.contexts.set('a1', { entry: {} });
+  expect(f.service.offer().sessions.map(r => r.blocked)).toEqual(['session-configuration-changed', 'already-active', null]);
+});
+
+it('validates a replacement before touching the one usable checkpoint', async () => {
+  const f = fixture(['idle']);
+  f.service.decide({ checkpointId: f.offer.checkpointId, restore: false });
+  const invalid = [{ ...f.records[0], cwd: '' }];
+  await expect(f.service.autosave(() => invalid)).rejects.toThrow('Invalid checkpoint');
+  expect(() => f.service.capture(invalid)).toThrow('Invalid checkpoint');
+  expect(new SessionRecovery(f.options).offer().checkpointId).toBe(f.offer.checkpointId);
 });
