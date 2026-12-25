@@ -27,7 +27,7 @@ export class RemoteSessionActivationBroker {
     this.pending = new Map();
   }
 
-  activate(id, { restart = false, expectedConversationId, directGuard } = {}) {
+  activate(id, { restart = false, expectedConversationId, directGuard, claudeGuard, limitAt } = {}) {
     const agentId = String(id || "").trim();
     if (!agentId) {
       return Promise.reject(createStatusError("세션 ID가 비어 있습니다.", 400));
@@ -53,7 +53,7 @@ export class RemoteSessionActivationBroker {
         ));
       }, typeof this.timeoutMs === 'function' ? this.timeoutMs(agentId) : this.timeoutMs);
 
-      this.pending.set(requestId, { id: agentId, resolve, reject, timeout, restart, expectedConversationId, directGuard,
+      this.pending.set(requestId, { id: agentId, resolve, reject, timeout, restart, expectedConversationId, directGuard, claudeGuard, limitAt,
         previousRuntime: restart ? this.runtimeIdentity(agentId) : null });
       try {
         if (this.dispatch({ requestId, id: agentId, ...(restart ? { restart: true } : {}),

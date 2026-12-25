@@ -96,11 +96,16 @@ export function AccountSelect({ value, onChange, disabled = false, label, hint, 
   return <label className="field">
     <span className="field-label">{label ?? (provider === "codex" ? text("Codex 계정", "Codex account") : text("Claude 계정", "Claude account"))}</span>
     <select value={value || "default"} disabled={disabled || loadError || loading} onChange={e => onChange(e.target.value)}>
+      {provider === "claude" && <option value="automatic">{text("자동 분산", "Automatic routing")}</option>}
       <option value="default">{text("기존 로그인", "Existing login")}</option>
-      {value && value !== "default" && !accounts.some(a => a.id === value) && <option value={value} disabled>{text("선택된 계정 (확인 필요)", "Selected account (check required)")}</option>}
+      {value && value !== "default" && value !== "automatic" && !accounts.some(a => a.id === value) && <option value={value} disabled>{text("선택된 계정 (확인 필요)", "Selected account (check required)")}</option>}
       {accounts.filter(a => a.id !== "default").map(a =>
         <option key={a.id} value={a.id} disabled={a.state !== "saved"}>{a.label} · {stateLabels[a.state] ? text(...stateLabels[a.state]) : text("상태 확인 필요", "Check status")}</option>)}
     </select>
+    {provider === "claude" && value === "automatic" && <span className="check-hint">{text(
+      "로그인된 로컬 계정에 분산합니다. 한도로 중단되면 최근 대화 일부를 다른 계정에 인계합니다.",
+      "Uses signed-in local accounts. A limit interruption can hand recent messages to another account."
+    )}</span>}
     <span className="check-hint">{hint ?? (provider === "codex" ? text("계정 추가·로그인: 설정 → 에이전트 → Codex", "Add accounts and sign in: Settings → Agents → Codex") : text("계정 추가·로그인: 설정 → 에이전트 → Claude", "Add accounts and sign in: Settings → Agents → Claude"))}</span>
     {loadError && <span role="alert">{text("계정 목록을 불러오지 못했습니다. 잠시 후 다시 확인합니다.", "Could not load accounts. Retrying shortly.")}</span>}
   </label>;

@@ -20,6 +20,7 @@ const INVOKE_COMMANDS = Object.freeze([
   "app_startup_get", "app_startup_set",
   "codex_accounts_switch",
   "claude_accounts_switch",
+  "claude_route_plan",
   "codex_accounts_list",
   "claude_accounts_list",
   "account_session_status",
@@ -526,6 +527,14 @@ function assertInvokeRequest(command, rawArgs) {
     case "claude_accounts_create":
       if (typeof args.label !== "string" || !args.label.trim() || args.label.length > 80) throw new TypeError("Invalid Codex account label");
       break;
+    case "claude_route_plan":
+      assertId(args);
+      if (typeof args.continuing !== "boolean" || (args.model != null &&
+          (typeof args.model !== "string" || args.model.length > 160)) ||
+          typeof args.accountId !== "string" || (args.accountId !== "default" && !SESSION_STORAGE_ID_RE.test(args.accountId))) {
+        throw new TypeError("Invalid Claude routing request");
+      }
+      break;
     case "codex_accounts_switch":
     case "claude_accounts_switch":
       assertId(args);
@@ -547,6 +556,7 @@ function assertInvokeRequest(command, rawArgs) {
       break;
     case "spawn_pty":
       assertId(args);
+      if (args.claudeAutoRoute != null && (typeof args.claudeAutoRoute !== "boolean" || args.aiToolId !== "claude" || args.ssh)) throw new TypeError("Invalid Claude automatic routing");
       if (args.resumeContext !== undefined) {
         const resume = args.resumeContext;
         if (!resume || typeof resume !== 'object' || Array.isArray(resume)

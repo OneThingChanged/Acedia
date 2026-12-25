@@ -8,7 +8,7 @@ import { AI_TOOLS, toolForId } from "../types";
 import type { Agent, NewAgentPayload, Project } from "../types";
 import { folderTail } from "../lib/path";
 import { openDialog } from "../platform/plugins";
-import { loadAgentDefaults } from "../lib/agentDefaults";
+import { claudeAccountChoice, loadAgentDefaults } from "../lib/agentDefaults";
 import { newSessionDangerous, newSessionToolId, rememberNewSession } from "../lib/newSessionPreferences";
 import { AdvancedLaunchOptions } from "./AdvancedLaunchOptions";
 import "./NewAgentModal.css";
@@ -58,7 +58,9 @@ export function NewAgentModal({
   const modelSupported = !project?.sshHostId && (aiToolId === "codex" || aiToolId === "claude") && parentAgent?.aiToolId === aiToolId;
   const [inheritInstructions, setInheritInstructions] = useState(true);
   const [inheritModel, setInheritModel] = useState(true);
-  const [claudeAccountId, setClaudeAccountId] = useState(() => loadAgentDefaults("claude").claudeAccountId);
+  const initialClaudeChoice = () => parentAgent?.aiToolId === "claude" && parentAgent.claudeAutoRoute
+    ? "automatic" : claudeAccountChoice(loadAgentDefaults("claude"));
+  const [claudeAccountId, setClaudeAccountId] = useState(initialClaudeChoice);
   const [codexAccountId, setCodexAccountId] = useState(() => loadAgentDefaults("codex").codexAccountId);
   const [codexPoolAccountId, setCodexPoolAccountId] = useState("");
   const [dangerous, setDangerous] = useState(() => newSessionDangerous(aiToolId));
@@ -190,7 +192,7 @@ export function NewAgentModal({
                       setCodexAccountId(defaults.codexAccountId);
                       setUseAltScreen(defaults.useAltScreen);
                     }
-                    if (toolId === "claude") setClaudeAccountId(defaults.claudeAccountId);
+                    if (toolId === "claude") setClaudeAccountId(initialClaudeChoice());
                   }}>
                     {visibleTools.map(tool => <option key={tool.id} value={tool.id}>{tool.label}</option>)}
                   </select>

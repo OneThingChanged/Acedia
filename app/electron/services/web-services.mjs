@@ -668,7 +668,7 @@ function remoteCreateSessionPayload(snapshot, body, { accountAdmin, claudeAccoun
   if (Object.hasOwn(body, "claudeAccountId")) {
     if (!accountAdmin) throw Object.assign(new Error("Claude account selection requires owner access."), { statusCode: 403 });
     if (aiToolId !== "claude" || project.sshHostId || typeof claudeAccountId !== "string" ||
-        !/^(?:default|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(claudeAccountId)) {
+        !/^(?:default|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|automatic)$/.test(claudeAccountId)) {
       throw Object.assign(new Error("Invalid Claude account selection."), { statusCode: 400 });
     }
     if (!claudeAccounts) throw Object.assign(new Error("Claude account selection is unavailable."), { statusCode: 501 });

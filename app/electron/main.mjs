@@ -81,6 +81,8 @@ import { AccountPool } from "./services/account-pool.mjs";
 import { prepareLaunchCommand } from "./services/agent-launch.mjs";
 import { findExecutableOnPath, refreshWindowsPath } from './services/executable-path.mjs';
 import { CodexUsageAccounts } from "./services/codex-usage-accounts.mjs";
+import { claudeHandoffText } from "./shared/claude-handoff.mjs";
+import { ClaudeRouting } from "./services/claude-routing.mjs";
 import { ClaudeAccounts } from "./services/claude-accounts.mjs";
 import { RemoteClaudeAccounts } from "./services/remote-claude-accounts.mjs";
 import { savePastedText } from "./services/pasted-text.mjs";
@@ -668,6 +670,10 @@ async function pollActiveQuestions() {
       if (ptys.get(id) !== entry) continue;
       const result = await currentQuestion(id);
       if (ptys.get(id) !== entry || !result) continue;
+      if (entry.claudeAutoRoute && result.claudeLimitError) {
+        void claudeRouting.observe(id, entry, result, claudeTransition)
+          .catch(error => console.warn('[electron] Claude account handoff', error.message));
+      }
       capacityRetry.observe(id, entry, result);
       sessionDeliveries.observe(id, entry, result);
       const hook = monitorHooks.get(id);
@@ -1128,6 +1134,37 @@ usageIndex.claudeAccounts = () => [
   ...claudeAccounts.accounts.map(account => ({ ...account, credentialsPath: path.join(claudeAccounts.home(account.id), ".credentials.json") })),
 ];
 
+const claudeRouting = new ClaudeRouting({
+  entries: ptys,
+  profiles: () => claudeAccounts.routingProfiles(usageIndex.accountRefresh),
+  refresh: async (limitError = false) => {
+    // Share the normal throttled usage refresh. An offline profile must not
+    // hold up the whole workspace while the OAuth endpoint times out.
+    if (limitError) {
+      // A newly rejected turn can be more recent than the normal quota cache.
+      // UsageService shares one in-flight request across all affected sessions.
+      await usageIndex.refreshClaudeRateLimits(true);
+      return;
+    }
+    let timer;
+    try {
+      await Promise.race([usageIndex.refreshClaudeRateLimits(false),
+        new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
+    } finally { clearTimeout(timer); }
+  },
+  rows: () => usageIndex.db().prepare("SELECT * FROM usage_rate_limits WHERE limit_id='claude' OR limit_id LIKE 'claude:%'").all(),
+});
+const claudeTransition = {
+  ready: (id, entry, sessionId) => !forceClosing && !sessionRecovery.waitingDecision()
+    && sessionRegistry.writable(id) && runtimeByWebContents.get(coordinatorWebContentsId)?.ready
+    && !accountSwitches.has(id) && !sessionModels.liveChanging.has(id) && !questionResponder.isBusy(id)
+    && !startupPrompt(entry) && !commandApprovals.read(id, sessionId)
+    && agentSessionIds.get(id) === sessionId && sessionModels.canRestart(id)
+    && Date.now() - (entry.lastInputAt || entry.startedAt) >= 1000 && deliveryComposerReady(entry),
+  restart: (id, expectedConversationId, claudeGuard, limitAt) =>
+    remoteSessionActivationBroker.activate(id, { restart: true, expectedConversationId, claudeGuard, limitAt }),
+};
+
 async function browserUsageSummary(refresh = false, historySelection = null, access = {}) {
   return usageIndex.browserSummary(refresh, historySelection, access);
 }
@@ -1313,7 +1350,11 @@ const sessionLaunchSettings = new SessionLaunchSettings({
   },
 });
 const sessionRouting = new SessionRouting({
-  agentFor: id => sessionLaunchSettings.agentFor(id),
+  agentFor: id => {
+    const agent = sessionLaunchSettings.agentFor(id), live = ptys.get(id);
+    return agent?.aiToolId === 'claude' && live ? { ...agent, claudeAccountId: live.claudeAccountId,
+      claudeAutoRoute: live.claudeAutoRoute } : agent;
+  },
   active: id => ptys.has(id),
   pool: id => ({ ...accountPool.routingStatus(id), routed: ptys.get(id)?.poolRouted === true }),
   writable: id => !forceClosing && (!accountSwitches.has(id) || sessionRouting.pending.has(id)),
@@ -1517,7 +1558,7 @@ const workspaceManagement = new WorkspaceManagement({
 const childLaunchPolicy = new ChildLaunchPolicy({
   parent: id => {
     const agent = sessionModelAgent(id), entry = ptys.get(id);
-    return agent ? { ...agent, ...(entry ? { generation: entry.startedAt, codexAccountId: entry.codexAccountId, claudeAccountId: entry.claudeAccountId,
+    return agent ? { ...agent, ...(entry ? { generation: entry.startedAt, codexAccountId: entry.codexAccountId, claudeAccountId: entry.claudeAccountId, claudeAutoRoute: entry.claudeAutoRoute,
       codexPoolAccountId: entry.poolRouted ? accountPool.state.sessions[id]?.accountId || agent.codexPoolAccountId : agent.codexPoolAccountId,
       modelSettings: sessionModelMemory.remember(entry) || entry.runtimeModelSettings || entry.modelSettings || agent.modelSettings }
       : { modelSettings: sessionModelMemory.lastSettings(agent) || agent.modelSettings }) } : null;
@@ -4691,7 +4732,10 @@ const submitChatMessage = createChatMessageSubmitter({
 
 const terminalHandlers = createTerminalHandlers({
   terminalSessions,
-  spawnPty,
+  spawnPty: async (...params) => {
+    try { return await spawnPty(...params); }
+    finally { claudeRouting.release(params[0].id); }
+  },
   submitChatMessage: submitChatMessage.desktop,
   confirmClose: (webContentsId) =>
     closeCoordinator?.confirm(webContentsId) ?? false,
@@ -5528,6 +5572,12 @@ async function invokeCommand(event, command, rawArgs) {
       return null;
     case "read_audio_file":
       return [...(await fsPromises.readFile(resolveExistingPath("", args.path)))];
+    case "claude_route_plan": {
+      if (runtimeByWebContents.get(event.sender.id)?.workspace_window && !claimAgentForWindow(args.id, event.sender.id)) {
+        throw new Error("이 세션은 다른 작업창에서 사용 중입니다.");
+      }
+      return claudeRouting.plan({ ...args, model: args.model || sessionModelDefaults.get('claude').settings?.model });
+    }
     case "claude_accounts_switch":
     case "codex_accounts_switch": {
       const toolId = command.startsWith("claude_") ? "claude" : "codex";
@@ -5742,6 +5792,9 @@ async function invokeCommand(event, command, rawArgs) {
         if (pending && remoteSessionActivationBroker.pending.get(args.activationRequestId) !== pending) return false;
         if (pending?.expectedConversationId) {
           assertWorkspaceRestart(id, pending.expectedConversationId, pending.previousRuntime, pending.directGuard);
+          if (pending.claudeGuard && (args.expectedSessionId || !pending.claudeGuard())) {
+            throw new Error("Claude 자동 전환을 취소했습니다. 고정된 대화 또는 변경된 입력을 확인하세요.");
+          }
           return true;
         }
         return manualRestart || sessionModels.canRestart(id);
@@ -5768,6 +5821,14 @@ async function invokeCommand(event, command, rawArgs) {
       const checkLaunchAccount = () => {
         if (agent.aiToolId === "codex" && !agent.sshHostId) accountPool.launchAccount(id, args.codexPoolAccountId ?? null);
       };
+      let handoffBlocks;
+      if (pending?.claudeGuard) {
+        const history = await chatBlocksForAgent(id, sessionId, { limit: 40, turnLimit: 3 });
+        handoffBlocks = claudeHandoffText(history.blocks);
+        if (history.sessionId !== sessionId || history.pendingQuestion || !handoffBlocks.length) {
+          throw new Error("Claude 인계에 필요한 대화를 확인하지 못했습니다.");
+        }
+      }
       if (manualRestart) checkLaunchAccount();
       const toDirect = !!pending?.directGuard;
       const poolResumeOwnerId = !manualRestart && !toDirect && agent.aiToolId === "codex" && (live ? live.poolRouted : accountPool.state.enabled) ? accountPool.state.sessions[id]?.accountId : undefined;
@@ -5782,7 +5843,20 @@ async function invokeCommand(event, command, rawArgs) {
       if (manualRestart) checkLaunchAccount();
       if (poolResumeOwnerId && (!accountPool.state.enabled || !accountPool.eligible(accountPool.account(poolResumeOwnerId))
         || accountPool.state.sessions[id]?.accountId !== poolResumeOwnerId)) throw new Error("분산 계정 상태가 바뀌었습니다. 다시 확인하세요.");
+      if (pending?.claudeGuard) {
+        const state = await currentQuestion(id);
+        if (!state?.claudeLimitError || state.lifecycleAt !== pending.limitAt || state.question ||
+            state.lifecycle !== 'idle' || state.sessionId !== sessionId || !restartAllowed()) {
+          throw new Error("한도 오류 이후 대화가 변경되어 Claude 자동 전환을 취소했습니다.");
+        }
+      }
+      const accountId = pending?.claudeGuard?.();
+      if (pending?.claudeGuard && !accountId) throw new Error("Claude 자동 전환 상태가 바뀌었습니다.");
       terminalSessions.action(id, "restart");
+      if (accountId) {
+        claudeRouting.reserve(id, accountId);
+        return { sessionId, claudeHandoff: { accountId, blocks: handoffBlocks } };
+      }
       return { sessionId, poolResumeOwnerId };
     }
     case "repair_active_hooks":

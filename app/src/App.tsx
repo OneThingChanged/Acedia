@@ -19,7 +19,7 @@ import { openSessionNotes, sessionNotes } from './lib/sessionNotes';
 import { viewedImagePaths } from './lib/viewedImagePath';
 import { retainSessionIds, LS_SIDEBAR_WIDTH, loadSidebarWidth, recordSidebarSessionOpen, sidebarInactiveChildrenVisible } from "./lib/sidebarNavigation";
 import { findSshHost } from "./lib/sshHosts";
-import { loadAgentDefaults, subscribeAgentDefaults } from "./lib/agentDefaults";
+import { newClaudeAccount, loadAgentDefaults, subscribeAgentDefaults } from "./lib/agentDefaults";
 import { newSessionDangerous } from "./lib/newSessionPreferences";
 import { canParentSession, normalizeSessionHierarchy, removeSessionFromHierarchy, resolveSessionSettings, withSessionModelOverride } from "./lib/sessionHierarchy";
 import { isAbsoluteFsPath, joinFsPath, relativeIfInside } from "./lib/path";
@@ -980,6 +980,7 @@ function App() {
         codexAccountId: a.codexAccountId,
         codexPoolAccountId: a.codexPoolAccountId,
         claudeAccountId: a.claudeAccountId,
+        claudeAutoRoute: a.claudeAutoRoute,
         sshHostId: a.sshHostId,
         lastSessionId: a.lastSessionId ?? null,
         runtimeStatus: runtimeStatusOf(a),
@@ -1036,6 +1037,7 @@ function App() {
         codexAccountId: a.codexAccountId,
         codexPoolAccountId: a.codexPoolAccountId,
         claudeAccountId: a.claudeAccountId,
+        claudeAutoRoute: a.claudeAutoRoute,
       })),
       availableTools: AI_TOOLS.filter(
         (tool) => tool.id === "none" || !disabledTools.includes(tool.id)
@@ -2741,7 +2743,7 @@ function App() {
             shellCommand: tool.id === "none" ? payload.shellCommand : undefined,
             codexAccountId: !project.sshHostId && tool.id === "codex" ? payload.codexAccountId ?? defaults.codexAccountId : undefined,
             codexPoolAccountId: !project.sshHostId && tool.id === "codex" ? payload.codexPoolAccountId || undefined : undefined,
-            claudeAccountId: !project.sshHostId && tool.id === "claude" ? payload.claudeAccountId ?? defaults.claudeAccountId : undefined,
+            ...(!project.sshHostId && tool.id === "claude" ? newClaudeAccount(payload.claudeAccountId, defaults) : {}),
             dangerous: payload.dangerous && !!tool.dangerousFlag,
             launchOptions: !project.sshHostId && tool.command ? normalizeLaunchOptions(
               Object.prototype.hasOwnProperty.call(payload, "launchOptions")
@@ -3581,6 +3583,7 @@ function App() {
       dangerous?: boolean;
       codexAccountId?: string;
       claudeAccountId?: string;
+      claudeAutoRoute?: boolean;
       codexPoolAccountId?: string;
       sessionHierarchy?: SessionHierarchy;
       project?: { name: string; folder: string };
@@ -3631,14 +3634,14 @@ function App() {
       }
       const creation = payload.project ? createProject({
         ...payload.project, aiToolId: payload.aiToolId, dangerous: newSessionDangerous(payload.aiToolId, payload.dangerous),
-        codexAccountId: payload.codexAccountId, codexPoolAccountId: payload.codexPoolAccountId, claudeAccountId: payload.claudeAccountId,
+        codexAccountId: payload.codexAccountId, codexPoolAccountId: payload.codexPoolAccountId, claudeAccountId: payload.claudeAutoRoute ? "automatic" : payload.claudeAccountId,
       }, { projectId: payload.projectId, agentId: payload.id, background: payload.workspaceManaged }) : createAgent(
         {
           name,
           aiToolId: payload.aiToolId,
           dangerous: newSessionDangerous(payload.aiToolId, payload.dangerous),
           codexAccountId: payload.codexAccountId,
-          claudeAccountId: payload.claudeAccountId,
+          claudeAccountId: payload.claudeAutoRoute ? "automatic" : payload.claudeAccountId,
           codexPoolAccountId: payload.codexPoolAccountId,
           sessionHierarchy: payload.sessionHierarchy,
         },

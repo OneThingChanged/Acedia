@@ -126,7 +126,7 @@ export function TerminalArea({
   dropTarget: DropTargetState | null;
   termsRef: React.MutableRefObject<Map<string, TerminalEntry>>;
   setAgentStatus: (id: string, status: AgentStatus) => void;
-  setAgentSessionId: (id: string, sessionId: string | null) => void;
+  setAgentSessionId: import("../lib/claudeRouting").SetSessionIdentity;
   onSessionLaunch?: RenderCtx["onSessionLaunch"];
   setActivePath: (path: Path | null) => void;
   onCloseTab: (path: Path, agentId: string) => void;

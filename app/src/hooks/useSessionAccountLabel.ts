@@ -46,6 +46,10 @@ export function useSessionAccountLabel(agent: Agent | undefined): string | null 
   const { status } = result;
   if (!status) return text('계정 확인 실패', 'Account unavailable');
   const account = status.label || text('계정 확인 필요', 'Account unavailable');
+  if (aiToolId === 'claude' && agent?.claudeAutoRoute && !agent.sshHostId) {
+    return status.mode === 'inactive' && !agent.lastSessionId ? text('자동 분산 · 배정 대기', 'Automatic routing · awaiting assignment')
+      : text('자동 분산', 'Automatic routing') + ' · ' + account;
+  }
   if (status.mode === 'pool' && status.directTransition) {
     const reasons: Record<string, string> = {
       working: text('작업 완료 대기', 'Waiting for work to finish'),

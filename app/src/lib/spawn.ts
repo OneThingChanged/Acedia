@@ -1,3 +1,4 @@
+import { assignClaudeLogin, type ClaudeHandoff, type SetSessionIdentity } from "./claudeRouting";
 import { invoke } from "../platform/runtime";
 import { toolForId } from "../types";
 import type { Agent, Project, SessionResumeContext, SshHost } from "../types";
@@ -9,6 +10,7 @@ import { handoffPromptForAccount } from "./accountHandoff";
 import { loadAgentDefaults } from "./agentDefaults";
 
 export type SpawnArgs = {
+  claudeAccountId?: string;
   sessionReferenceFolders?: { path: string; access: "read" | "write" }[];
   resumeContext?: SessionResumeContext;
   codexPoolDefaultAccountId?: string;
@@ -86,14 +88,14 @@ export function resolveLocalToolCommand(
 export async function buildSpawnArgs(
   inputAgent: Agent,
   sessionPins: Record<string, string> | null,
-  setAgentSessionId: (id: string, sessionId: string | null) => void,
-  options: { resumeSessionId?: string; freshSession?: boolean; agents?: readonly Agent[]; projects?: readonly Project[] } = {}
+  setAgentSessionId: SetSessionIdentity,
+  options: { resumeSessionId?: string; claudeHandoff?: ClaudeHandoff; freshSession?: boolean; agents?: readonly Agent[]; projects?: readonly Project[] } = {}
 ): Promise<SpawnArgs> {
   const settings = resolveSessionSettings(inputAgent, options.agents ?? [inputAgent], options.projects);
   const project = options.projects?.find(item => item.id === inputAgent.projectId);
   const references = project ? resolveProjectSettings(project, options.projects!).references : [];
   if (settings.instructions.length > 20000 || settings.instructions.includes("\0")) throw new Error("상속을 포함한 추가 지침은 20,000자 이내여야 합니다. Inherited instructions must be within 20,000 characters.");
-  const agent = { ...inputAgent, folder: settings.folder, remoteFolder: settings.remoteFolder, modelSettings: settings.modelSettings };
+  let agent: Agent = { ...inputAgent, folder: settings.folder, remoteFolder: settings.remoteFolder, modelSettings: settings.modelSettings };
   const exactResumeId = options.resumeSessionId || agent.idleResumeSessionId;
   if (options.freshSession && (exactResumeId || sessionPins?.[agent.id] || agent.lastSessionId || inputAgent.sessionHierarchy?.resumeContext?.sessionId)) {
     throw new Error('새 세션의 대화 상태가 변경되었습니다. 기존 대화를 확인하세요.');
@@ -134,6 +136,15 @@ export async function buildSpawnArgs(
       }
     } else {
       const pinnedSessionId = sessionPins?.[agent.id] ?? null;
+      const automatic = agent.aiToolId === "claude" && agent.claudeAutoRoute === true;
+      if (options.claudeHandoff && (!automatic || pinnedSessionId || exactResumeId || !agent.lastSessionId)) {
+        throw new Error("Claude 자동 전환 대상이 바뀌었습니다.");
+      }
+      const beforeRouting = agent;
+      if (automatic && !exactResumeId && !pinnedSessionId) {
+        agent = await assignClaudeLogin(agent, setAgentSessionId, options.claudeHandoff);
+      }
+      const switched = beforeRouting !== agent;
       const candidateSessionId = pinnedSessionId ?? agent.lastSessionId ?? null;
       const remembered = inputAgent.sessionHierarchy?.resumeContext;
       const resumeFolder = remembered?.sessionId === (exactResumeId || candidateSessionId)
@@ -146,7 +157,7 @@ export async function buildSpawnArgs(
         (agent.aiToolId === "codex" || agent.aiToolId === "claude")
       ) {
         try {
-          const resolved = options.freshSession ? null : await invoke<string | null>("resolve_cli_session", {
+          const resolved = options.freshSession || switched ? null : await invoke<string | null>("resolve_cli_session", {
             aiToolId: agent.aiToolId,
             // Verify the child's own transcript before applying a different inherited cwd.
             folder: resumeFolder,
@@ -163,11 +174,11 @@ export async function buildSpawnArgs(
             throw new Error("선택한 계정에서 고정된 대화를 찾을 수 없습니다. 세션 고정을 해제하거나 계정을 확인하세요.");
           }
           sessionId = resolved ?? pinnedSessionId ?? null;
-          if (!pinnedSessionId && agent.lastSessionId !== sessionId) {
+          if (!switched && !pinnedSessionId && agent.lastSessionId !== sessionId) {
             setAgentSessionId(agent.id, sessionId);
           }
         } catch (error) {
-          if (managedAccount || exactResumeId) throw error;
+          if (automatic || managedAccount || exactResumeId) throw error;
           // Transcript lookup is a safety check, not permission to discard a
           // known-good resume target on a temporary filesystem/IPC failure.
           sessionId = candidateSessionId;
@@ -265,7 +276,7 @@ export async function buildSpawnArgs(
   const codexDefaults = !sshHost && agent.aiToolId === "codex" ? loadAgentDefaults("codex") : undefined;
   const codexPoolDefaultAccountId = codexDefaults?.codexSessionAccountMode === "automatic"
     ? codexDefaults.codexPoolAccountId || undefined : undefined;
-  return { initCommand, ssh, cwd: sshHost ? null : agent.folder || null, codexPoolDefaultAccountId,
+  return { initCommand, ssh, ...(agent.aiToolId === "claude" && !ssh ? { claudeAccountId: agent.claudeAccountId } : {}), cwd: sshHost ? null : agent.folder || null, codexPoolDefaultAccountId,
     ...(!sshHost && references.length && ["codex", "claude"].includes(agent.aiToolId) ? { sessionReferenceFolders: references.filter(ref => ref.scopes.some(scope => scope !== "instructions")).map(ref => ({ path: ref.path, access: ref.access })) } : {}),
     launchOptions, initialPrompt, modelSettings: settings.modelSettings, resumeContext,
     ...(agent.aiToolId === "claude" && settings.instructions ? { sessionInstructions: settings.instructions } : {}) };

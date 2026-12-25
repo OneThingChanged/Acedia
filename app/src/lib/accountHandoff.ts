@@ -44,11 +44,13 @@ export function buildAccountHandoffPrompt({
   activity,
   folder,
   language,
+  contextOnly,
 }: {
   blocks: ChatBlock[];
   activity?: AgentActivity;
   folder?: string;
   language?: string;
+  contextOnly?: boolean;
 }): string {
   const korean = String(language || "").toLowerCase().startsWith("ko");
   const conversation = recentConversation(blocks, activity);
@@ -61,6 +63,9 @@ export function buildAccountHandoffPrompt({
         "[Account switch handoff]",
         "This is a fresh conversation under another login account. Inspect the current files and Git state in the same working folder first, then continue without repeating completed work.",
       ];
+  if (contextOnly) lines[1] = korean
+    ? "로그인 계정이 변경되었습니다. 아래 내용은 이전 대화의 일부입니다. 이전 작업을 다시 실행하지 말고 새 지시를 기다리세요."
+    : "The login changed. The following is an excerpt of earlier work. Wait for new instructions and do not repeat the previous task.";
   const path = cleanText(folder, 500);
   if (path) lines.push(korean ? `작업 폴더: ${path}` : `Working folder: ${path}`);
   if (conversation.length) {
@@ -94,6 +99,7 @@ export function makeAccountHandoff({
   activity?: AgentActivity;
   folder?: string;
   language?: string;
+  contextOnly?: boolean;
 }): AccountHandoff {
   return {
     id,

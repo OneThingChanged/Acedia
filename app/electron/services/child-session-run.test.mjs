@@ -264,3 +264,13 @@ it('defaults child creation to Dangerous even after an old unchecked launch', ()
     }, provider).dangerous).toBe(true);
   }
 });
+
+it('inherits Claude automatic mode without pinning the parent login, and honors explicit child accounts', async () => {
+  const { policy, change } = policyFixture('claude');
+  change({ claudeAutoRoute: true });
+  const request = { ownerId: 'owner', aiToolId: 'claude' };
+  expect(await policy.resolve(request)).toMatchObject({ claudeAutoRoute: true });
+  change({ claudeAutoRoute: false });
+  expect(await policy.resolve({ ...request, accountId: 'automatic' })).toMatchObject({ claudeAutoRoute: true });
+  expect(await policy.resolve({ ...request, accountId: 'claude-default' })).toMatchObject({ claudeAccountId: 'claude-default' });
+});

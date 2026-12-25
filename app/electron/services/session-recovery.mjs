@@ -13,7 +13,7 @@ export const RECOVERY_CONTINUATION = 'Acedia를 완전히 종료했다가 이전
 export function recoveryConfiguration(agent, project) {
   return JSON.stringify([agent.aiToolId, agent.folder || null, project?.folder || null, agent.sshHostId || project?.sshHostId || null,
     agent.codexAccountId || 'default', agent.claudeAccountId || 'default', agent.codexPoolAccountId || null, agent.modelSettings || null,
-    agent.sessionHierarchy?.parentId || null]);
+    agent.sessionHierarchy?.parentId || null, ...(agent.claudeAutoRoute === true ? ['claude-auto'] : [])]);
 }
 export function recoveryWorkMode(agent, hook, delegated = false) {
   const state = hook?.event || agent.activity?.workStatus || agent.workStatus || agent.status;

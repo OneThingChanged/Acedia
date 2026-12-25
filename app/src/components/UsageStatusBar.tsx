@@ -341,7 +341,7 @@ export function UsageStatusBar({
     const providerLabel = provider === "codex" ? "Codex" : "Claude";
     const caption = group?.label ?? (routing && defaults.codex.codexSessionAccountMode === "manual"
       ? `${providerLabel} · ${text("시작할 때 묻기", "Ask at launch")}`
-      : routing && !id ? `${providerLabel} · ${text("자동 배정", "Automatic")}` : providerLabel);
+      : (routing && !id) || id === "automatic" ? `${providerLabel} · ${text("자동 배정", "Automatic")}` : providerLabel);
     return { id: `launch:${provider}`, group, caption, provider };
   });
   const segments = [...launchAccounts, ...selectedProviders.filter(group => settings.selectedAccounts !== null || !accountProvider(group))

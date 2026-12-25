@@ -99,3 +99,14 @@ it('handles unavailable coordinator, renderer rejection, expired acknowledgement
   const closing = f.save(), closingCheck = expect(closing).rejects.toMatchObject({ statusCode: 503 });
   f.service.close(); await closingCheck; expect(f.locked.size).toBe(0); expect(f.verifySaved).not.toHaveBeenCalled();
 });
+
+it('reports Claude routing mode read-only and never lists unrelated login profiles', async () => {
+  const f = fixture({ aiToolId: 'claude', claudeAutoRoute: true, claudeAccountId: 'b' });
+  f.active.add('target');
+  expect(await f.service.handle({ sessionId: 'target' })).toMatchObject({
+    enabled: true, supportsRouting: true, canEdit: false, accounts: [], preferredAccountId: null,
+    runningMode: 'routed', runningAccountId: 'b',
+  });
+  await expect(f.save()).rejects.toMatchObject({ statusCode: 409 });
+  expect(f.dispatch).not.toHaveBeenCalled();
+});

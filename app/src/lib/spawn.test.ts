@@ -372,3 +372,48 @@ describe("buildSpawnArgs resume recovery", () => {
     expect(resumed.initCommand).toContain("resume existing-work-session");
   });
 });
+
+describe('Claude automatic routing', () => {
+  const session = { id: 'worker', aiToolId: 'claude', folder: 'C:/project', claudeAutoRoute: true, claudeAccountId: 'default' } as Agent;
+  it('binds a new session to the planned profile without a foreign resume', async () => {
+    const commit = vi.fn();
+    invokeMock.mockResolvedValueOnce({ accountId: 'work' }).mockResolvedValueOnce(null);
+    const result = await buildSpawnArgs(session, null, commit, { freshSession: true });
+    expect(result.claudeAccountId).toBe('work');
+    expect(result.initCommand).toBe('claude');
+    expect(result.initialPrompt).toBeUndefined();
+    expect(commit).toHaveBeenCalledWith('worker', null, expect.objectContaining({ claudeAccountId: 'work' }));
+    expect(invokeMock.mock.calls.map(c => c[0])).toEqual(['claude_route_plan', 'claude_accounts_switch']);
+  });
+  it('hands off text on a verified interruption without resuming the previous profile', async () => {
+    const commit = vi.fn();
+    invokeMock.mockResolvedValueOnce(null);
+    const result = await buildSpawnArgs({ ...session, lastSessionId: 'old', claudeAccountSessions: { work: 'stale' } }, null, commit,
+      { claudeHandoff: { accountId: 'work', blocks: [
+        { role: 'user', kind: 'text', text: '작업 계속' }, { role: 'tool', kind: 'tool-result', text: 'private-data' },
+        { role: 'assistant', kind: 'reasoning', text: 'private-data' },
+      ] } });
+    expect(result.initialPrompt).toContain('작업 계속');
+    expect(result.initialPrompt).not.toContain('private-data');
+    expect(result.initCommand).toBe('claude');
+    expect(commit.mock.calls[0][2].claudeAccountSessions.default).toBe('old');
+    expect(invokeMock.mock.calls.map(c => c[0])).toEqual(['claude_accounts_switch']);
+  });
+  it('rejects mismatched history and never commits a failed switch', async () => {
+    const commit = vi.fn();
+    invokeMock.mockResolvedValueOnce({ accountId: 'b' }).mockResolvedValueOnce({ sessionId: 'other', blocks: [] });
+    await expect(buildSpawnArgs({ ...session, lastSessionId: 'old' }, null, commit)).rejects.toThrow('현재 대화');
+    invokeMock.mockResolvedValueOnce({ accountId: 'b' }).mockRejectedValueOnce(new Error('changed'));
+    await expect(buildSpawnArgs(session, null, commit)).rejects.toThrow('changed');
+    expect(commit).not.toHaveBeenCalled();
+  });
+  it('leaves pinned and exact resumes and manual sessions alone', async () => {
+    invokeMock.mockResolvedValue('old');
+    for (const args of [
+      buildSpawnArgs(session, { worker: 'old' }, vi.fn()),
+      buildSpawnArgs(session, null, vi.fn(), { resumeSessionId: 'old' }),
+      buildSpawnArgs({ ...session, claudeAutoRoute: false }, null, vi.fn()),
+    ]) expect((await args).initCommand).toContain('--resume old');
+    expect(invokeMock.mock.calls.every(c => c[0] === 'resolve_cli_session')).toBe(true);
+  });
+});

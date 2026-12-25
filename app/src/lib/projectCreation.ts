@@ -5,7 +5,7 @@ import {
   type NewProjectPayload,
   type Project,
 } from "../types";
-import { loadAgentDefaults } from "./agentDefaults";
+import { newClaudeAccount, loadAgentDefaults } from "./agentDefaults";
 import { normalizeLaunchOptions } from "./launchOptions";
 
 export function defaultAiToolId(disabledTools: readonly string[]): string {
@@ -54,7 +54,7 @@ export function buildNewProjectWithFirstAgent(
     ) : undefined,
     codexAccountId: !sshHostId && tool.id === "codex" ? payload.codexAccountId ?? defaults.codexAccountId : undefined,
     codexPoolAccountId: !sshHostId && tool.id === "codex" ? payload.codexPoolAccountId || undefined : undefined,
-    claudeAccountId: !sshHostId && tool.id === "claude" ? payload.claudeAccountId ?? defaults.claudeAccountId : undefined,
+    ...(!sshHostId && tool.id === "claude" ? newClaudeAccount(payload.claudeAccountId, defaults) : {}),
     dangerous: payload.dangerous && !!tool.dangerousFlag,
     useAltScreen: tool.id === "codex" ? payload.useAltScreen ?? defaults.useAltScreen : undefined,
     status: "starting",

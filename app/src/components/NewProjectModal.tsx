@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { loadAgentDefaults } from "../lib/agentDefaults";
+import { claudeAccountChoice, loadAgentDefaults } from "../lib/agentDefaults";
 import { AdvancedLaunchOptions } from "./AdvancedLaunchOptions";
 import type { LaunchOptions } from "../lib/launchOptions";
 import { AccountSelect } from "./ProviderAccounts";
@@ -42,7 +42,7 @@ export function NewProjectModal({
   const [name, setName] = useState(defaultName);
   const [folder, setFolder] = useState("");
   const [aiToolId, setAiToolId] = useState("");
-  const [claudeAccountId, setClaudeAccountId] = useState(() => loadAgentDefaults("claude").claudeAccountId);
+  const [claudeAccountId, setClaudeAccountId] = useState(() => claudeAccountChoice(loadAgentDefaults("claude")));
   const [codexAccountId, setCodexAccountId] = useState(() => loadAgentDefaults("codex").codexAccountId);
   const [codexPoolAccountId, setCodexPoolAccountId] = useState("");
   const [useAltScreen, setUseAltScreen] = useState(() => loadAgentDefaults("codex").useAltScreen);
@@ -173,7 +173,7 @@ export function NewProjectModal({
                   setDangerous(newSessionDangerous(nextToolId));
                   setLaunchOptions(defaults.launchOptions); setLaunchValid(true);
                   if (nextToolId === "codex") { setCodexAccountId(defaults.codexAccountId); setUseAltScreen(defaults.useAltScreen); }
-                  if (nextToolId === "claude") setClaudeAccountId(defaults.claudeAccountId);
+                  if (nextToolId === "claude") setClaudeAccountId(claudeAccountChoice(defaults));
                 }}>
                   <option value="" disabled>{text("도구 선택…", "Select a tool…")}</option>
                   {visibleTools.map(tool => <option key={tool.id} value={tool.id}>{tool.label}</option>)}

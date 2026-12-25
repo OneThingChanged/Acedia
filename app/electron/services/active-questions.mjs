@@ -92,6 +92,7 @@ export class ActiveQuestions {
       const delivery = ['codex', 'claude'].includes(tool) ? (tool === 'claude' ? claudeDeliveryEvidence : deliveryEvidence)(text, same && stat.size >= previous.size ? previous.delivery : undefined) : undefined;
       const turn = tool === 'codex' ? codexRetryTurn(text, same && stat.size >= previous.size ? previous.result.turn : null) : delivery?.turn || null;
       const result = { question, lifecycle, sessionId, turn,
+        ...(claudeTurn?.claudeLimitError ? { claudeLimitError: true } : {}),
         ...(Number.isFinite(claudeTurn?.lifecycleAt) ? { lifecycleAt: claudeTurn.lifecycleAt } : {}),
         ...(resumedHistory ? { resumedHistory: true } : {}),
         ...(delivery ? { deliveries: delivery.receipts } : {}) };

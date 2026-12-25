@@ -67,6 +67,7 @@ it.each(["dashboard", "remote"])("registers and binds separate Claude accounts t
   expect(await (await accountRequest()).json()).toMatchObject({ canManage: true, enabled: false });
   expect((await accountRequest({ action: "create", label: "Work" })).status).toBe(409);
   expect((await launchSession({ claudeAccountId: "default" })).status).toBe(409);
+  expect((await launchSession({ claudeAccountId: "automatic" })).status).toBe(409);
   expect((await accountRequest({ action: "configure", enabled: true })).status).toBe(200);
   expect(new RemoteClaudeAccounts({ directory, accounts }).enabled).toBe(true);
   const ids = [];
@@ -90,6 +91,9 @@ it.each(["dashboard", "remote"])("registers and binds separate Claude accounts t
     expect((await launchSession({ claudeAccountId: account.id })).status).toBe(201);
   }
   expect(created.map(session => session.claudeAccountId)).toEqual(ids);
+  expect((await launchSession({ claudeAccountId: "automatic" })).status).toBe(201);
+  expect(created.at(-1).claudeAccountId).toBe("automatic");
+  expect((await launchSession({ claudeAccountId: "automatic", projectId: "ssh" })).status).toBe(400);
   expect(launches[0].env.CLAUDE_CONFIG_DIR).not.toBe(launches[1].env.CLAUDE_CONFIG_DIR);
   expect((await launchSession({ projectId: "ssh", claudeAccountId: ids[0] })).status).toBe(400);
   expect((await launchSession({ aiToolId: "codex", claudeAccountId: ids[0] })).status).toBe(400);
@@ -105,6 +109,7 @@ it("requires owner and same-origin access to Claude account data and actions", a
   const { accountRequest, launchSession } = await fixture("remote");
   expect((await accountRequest(undefined, { login: "" })).status).toBe(401);
   expect(await (await accountRequest(undefined, { login: "guest" })).json()).toEqual({ canManage: false });
+  expect((await launchSession({ claudeAccountId: "automatic" }, { login: "guest" })).status).toBe(403);
   expect((await accountRequest({ action: "configure", enabled: true }, { login: "guest" })).status).toBe(403);
   expect((await launchSession({ claudeAccountId: "default" }, { login: "guest" })).status).toBe(403);
   expect((await accountRequest({ action: "configure", enabled: true }, { headers: { origin: "https://other.example" } })).status).toBe(403);

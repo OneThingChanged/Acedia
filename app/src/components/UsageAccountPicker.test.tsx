@@ -75,3 +75,17 @@ it("links merged Codex quota by the registered profile alias and rejects a names
   expect(quotaForLaunchAccount(groups, "codex", true, routed)?.profile?.id).toBe(routed);
   expect(quotaForLaunchAccount(groups, "codex", false, work)).toBeUndefined();
 });
+
+it('keeps Claude automatic mode opt-in and gives a manual login priority', async () => {
+  stubStorage();
+  const payload = { name: 'P', folder: 'C:/project', aiToolId: 'claude', dangerous: false };
+  vi.mocked(invoke).mockResolvedValue([{ id: work, state: 'saved', label: 'Work' }]);
+  expect(buildNewProjectWithFirstAgent(payload).agent.claudeAutoRoute).toBeUndefined();
+  await setLaunchAccountFromPicker('claude', false, 'automatic');
+  expect(launchDefaultId('claude', false, loadAgentDefaults('claude'))).toBe('automatic');
+  expect(buildNewProjectWithFirstAgent(payload).agent).toMatchObject({ claudeAutoRoute: true, claudeAccountId: 'default' });
+  expect(buildNewProjectWithFirstAgent({ ...payload, claudeAccountId: work }).agent.claudeAutoRoute).toBeUndefined();
+  expect(buildNewProjectWithFirstAgent({ ...payload, sshHostId: 'ssh' }).agent.claudeAutoRoute).toBeUndefined();
+  await setLaunchAccountFromPicker('claude', false, work);
+  expect(launchDefaultId('claude', false, loadAgentDefaults('claude'))).toBe(work);
+});

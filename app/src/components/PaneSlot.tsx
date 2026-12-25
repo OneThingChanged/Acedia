@@ -109,7 +109,7 @@ export type RenderCtx = {
   dropTarget: DropTargetState | null;
   termsRef: React.MutableRefObject<Map<string, TerminalEntry>>;
   setAgentStatus: (id: string, status: AgentStatus) => void;
-  setAgentSessionId: (id: string, sessionId: string | null) => void;
+  setAgentSessionId: import("../lib/claudeRouting").SetSessionIdentity;
   onSessionLaunch?: (id: string, folder: string | null, remoteFolder?: string | null, resumeContext?: SessionResumeContext) => void;
   setActivePath: (path: Path | null) => void;
   onCloseTab: (path: Path, agentId: string) => void;
@@ -317,7 +317,7 @@ export function PaneSlot({
         const cur = activeAgentRef.current;
         if (!cur || cur.id !== agentId) return;
         target.spawnPromise = (async () => {
-          const { initCommand, ssh, cwd, launchOptions, initialPrompt, modelSettings, sessionInstructions, sessionReferenceFolders, resumeContext, codexPoolDefaultAccountId } = await buildSpawnArgs(
+          const { initCommand, ssh, cwd, launchOptions, initialPrompt, modelSettings, sessionInstructions, sessionReferenceFolders, resumeContext, codexPoolDefaultAccountId, claudeAccountId } = await buildSpawnArgs(
             cur,
             ctx.sessionPins,
             setAgentSessionId,
@@ -338,7 +338,8 @@ export function PaneSlot({
             codexAccountId: cur.codexAccountId,
             codexPoolAccountId: cur.codexPoolAccountId,
             codexPoolDefaultAccountId,
-            claudeAccountId: cur.claudeAccountId,
+            claudeAccountId,
+            claudeAutoRoute: !ssh && cur.aiToolId === "claude" ? cur.claudeAutoRoute : undefined,
             ssh,
             cols,
             rows,
@@ -428,7 +429,7 @@ export function PaneSlot({
           setAgentStatus(agentId, "starting");
         }
         const spawn = async () => {
-          const { initCommand, ssh, cwd, launchOptions, initialPrompt, modelSettings, sessionInstructions, sessionReferenceFolders, resumeContext, codexPoolDefaultAccountId } = await buildSpawnArgs(
+          const { initCommand, ssh, cwd, launchOptions, initialPrompt, modelSettings, sessionInstructions, sessionReferenceFolders, resumeContext, codexPoolDefaultAccountId, claudeAccountId } = await buildSpawnArgs(
             cur,
             ctx.sessionPins,
             setAgentSessionId,
@@ -449,7 +450,8 @@ export function PaneSlot({
             codexAccountId: cur.codexAccountId,
             codexPoolAccountId: cur.codexPoolAccountId,
             codexPoolDefaultAccountId,
-            claudeAccountId: cur.claudeAccountId,
+            claudeAccountId,
+            claudeAutoRoute: !ssh && cur.aiToolId === "claude" ? cur.claudeAutoRoute : undefined,
             ssh,
             cols,
             rows,

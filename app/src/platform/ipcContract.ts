@@ -17,6 +17,7 @@ export type RuntimeCommand =
   | "browser_extensions_list" | "browser_extensions_change"
   | "codex_accounts_switch"
   | "claude_accounts_switch"
+  | "claude_route_plan"
   | "codex_accounts_list"
   | "claude_accounts_list"
   | "account_session_status"
@@ -146,6 +147,7 @@ export type SpawnTerminalArgs = {
   codexPoolAccountId?: string;
   codexPoolDefaultAccountId?: string;
   claudeAccountId?: string;
+  claudeAutoRoute?: boolean;
   id: string;
   shell: string | null;
   cwd: string;
@@ -407,6 +409,10 @@ export type GitChangesResult = {
 export type RuntimeCommandContract = {
   save_pasted_text: { args: { text: string }; result: string };
   open_store_product: { args: Record<string, never>; result: null };
+  claude_route_plan: {
+    args: { id: string; accountId: string; continuing: boolean; model?: string };
+    result: { accountId: string; reattached?: boolean };
+  };
   spawn_pty: { args: SpawnTerminalArgs; result: SpawnTerminalResult };
   complete_remote_session_create: {
     args: {
@@ -468,7 +474,7 @@ export type RuntimeCommandContract = {
   };
   restart_session_model: {
     args: { id: string; expectedSessionId?: string; interrupt?: boolean; codexPoolAccountId?: string | null; activationRequestId?: string };
-    result: { sessionId: string | null; poolResumeOwnerId?: string };
+    result: { sessionId: string | null; poolResumeOwnerId?: string; claudeHandoff?: { accountId: string; blocks: ChatBlock[] } };
   };
   get_session_model: {
     args: { id: string };

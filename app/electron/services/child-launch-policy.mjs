@@ -25,12 +25,14 @@ export class ChildLaunchPolicy {
       if (refreshed?.aiToolId !== aiToolId || refreshed.generation !== parent.generation) throw fail('모델 확인 중 부모 세션이 변경되었습니다. 다시 조회하세요.');
       parent = refreshed;
     }
-    const identity = value => JSON.stringify([value?.id, value?.aiToolId, value?.generation, value && selectedAccountId(value), value?.codexPoolAccountId, value?.modelSettings]);
+    const identity = value => JSON.stringify([value?.id, value?.aiToolId, value?.generation, value && selectedAccountId(value), value?.codexPoolAccountId, value?.claudeAutoRoute, value?.modelSettings]);
     const expected = identity(parent);
     const prefs = await this.preferences(aiToolId);
     const selected = accountId ?? (same ? selectedAccountId(parent) : prefs[aiToolId === 'claude' ? 'claudeAccountId' : 'codexAccountId']) ?? 'default';
+    const automatic = aiToolId === 'claude' && (accountId === 'automatic' ||
+      (accountId == null && (same ? parent.claudeAutoRoute : prefs.claudeAutoRoute) === true));
     const account = this.accounts(aiToolId).find(item => item.id === selected);
-    if (!account || !['default', 'saved'].includes(account.state)) throw fail('하위 세션 계정의 로그인을 설정에서 완료하세요.');
+    if (!automatic && (!account || !['default', 'saved'].includes(account.state))) throw fail('하위 세션 계정의 로그인을 설정에서 완료하세요.');
     const settings = normalizeSessionModel(modelSettings ?? (same ? parent.modelSettings : null) ?? this.defaults(aiToolId));
     if (modelSettings && Object.keys(modelSettings).some(key => !['model', 'effort', 'serviceTier'].includes(key))) throw fail('지원하지 않는 하위 모델 옵션입니다.');
     // Native Codex snapshots report Fast as priority and Fast Off as null.
@@ -39,7 +41,7 @@ export class ChildLaunchPolicy {
     if (launchOptionsProblem(prefs.launchOptions)) throw fail('제공자의 고급 실행 옵션을 확인하세요.');
     try { sessionModelArgs(settings, prefs.launchOptions, aiToolId); } catch (error) { throw fail(error.message); }
     const pool = aiToolId === 'codex' ? same ? parent.codexPoolAccountId || undefined : prefs.codexPoolAccountId || undefined : undefined;
-    const catalog = await this.models({ provider: aiToolId, accountId: selected, codexPoolAccountId: pool, ownerId });
+    const catalog = await this.models({ provider: aiToolId, accountId: automatic ? 'default' : selected, codexPoolAccountId: pool, ownerId });
     // Claude CLI help lists family aliases. Validate versioned IDs against
     // those families and pass the original model unchanged to the CLI.
     const family = aiToolId === 'claude' ? /^claude-([a-z][a-z0-9-]*?)-\d+(?:-\d+)*$/.exec(settings.model)?.[1] : undefined;
@@ -48,6 +50,6 @@ export class ChildLaunchPolicy {
     if (!model || settings.effort && !model.efforts.some(item => item.effort === settings.effort)) throw fail('선택한 계정에서 하위 세션 모델·effort를 확인하지 못했습니다. 다른 모델로 자동 변경하지 않습니다.');
     if (identity(this.parent(ownerId)) !== expected) throw fail('계정·모델 확인 중 부모 세션이 변경되었습니다. 다시 조회하세요.');
     return { modelSettings: settings, dangerous: dangerous ?? (prefs.dangerousDefaultMode === 'remember' ? prefs.dangerous === true : prefs.dangerousDefaultMode !== 'off'),
-      ...(aiToolId === 'codex' ? { codexAccountId: selected, codexPoolAccountId: pool } : { claudeAccountId: selected }) };
+      ...(aiToolId === 'codex' ? { codexAccountId: selected, codexPoolAccountId: pool } : automatic ? { claudeAutoRoute: true } : { claudeAccountId: selected }) };
   }
 }

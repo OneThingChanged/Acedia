@@ -66,6 +66,12 @@ afterEach(() => {
 });
 
 describe("terminal launch lifecycle", () => {
+  it('launches automatic Claude on the assigned home and registers the policy on the live terminal', async () => {
+    const f = fixture(), launch = createTerminalLauncher(f.dependencies);
+    await launch({ ...f.args, aiToolId: 'claude', claudeAccountId: 'account-b', claudeAutoRoute: true });
+    expect(f.sessions.get(f.args.id)).toMatchObject({ claudeAccountId: 'account-b', claudeAutoRoute: true });
+    expect(f.dependencies.spawnProcess.mock.calls[0][2].env.CLAUDE_CONFIG_DIR).toContain('account-b');
+  });
   it.each(['codex', 'claude'])('retains only the exact %s resume identity and copies it before registering a PTY', async provider => {
     const f = fixture(), registered = vi.fn();
     const context = { sessionId: 'existing-thread', folder: os.tmpdir() };

@@ -7,7 +7,7 @@ tags:
   - accounts
   - sessions
 status: stable
-last_updated: 2026-10-15
+last_updated: 2026-12-25
 sources:
   - resource: ../app/electron/services/executable-path.mjs
   - resource: ../app/electron/services/executable-path.test.mjs
@@ -15,6 +15,10 @@ sources:
   - resource: ../app/electron/services/terminal-launcher.mjs
   - resource: ../app/electron/services/provider-accounts.mjs
   - resource: ../app/electron/services/claude-accounts.mjs
+  - resource: ../app/electron/services/claude-routing.mjs
+  - resource: ../app/electron/services/claude-routing.test.mjs
+  - resource: ../app/electron/shared/claude-handoff.mjs
+  - resource: ../app/src/lib/claudeRouting.ts
   - resource: ../app/electron/services/provider-accounts.test.mjs
   - resource: ../app/electron/main.mjs
   - resource: ../app/src/components/ProviderAccounts.tsx
@@ -28,6 +32,25 @@ sources:
 ---
 
 # Claude account profiles
+
+## Automatic routing in 1.8.2.115
+
+1. In **Settings → Agents → Claude → Login accounts**, sign in to the local accounts you want to use. Automatic mode can use any eligible login on this PC. Use a fixed account for projects that must stay under one login.
+2. Turn on **Automatic routing for new sessions**, or select **Automatic routing** in a new session or project. The default is off. Existing sessions keep their policy. To change one, deactivate it, open **Session properties → Launch options → Claude account**, select the desired policy and save.
+3. The session header identifies the assigned login. A Claude child created through the workspace API inherits its Claude parent's policy. To override it for that child, supply a login ID or `accountId: "automatic"`. Remote owners can choose automatic assignment for new local sessions when Remote Claude account management is enabled. SSH sessions and external Claude Desktop conversations are outside this feature.
+4. Call `acedia_session_routing` with a local Claude session ID to check its policy and running account. The response is read-only and omits the inventory of other logins.
+
+### Selection and continuity
+
+A single scheduler counts live local Claude terminals and startup reservations from all windows. It minimizes the highest applicable session, weekly or model usage percentage plus 20 points per active or starting terminal. Missing quota data counts as 100 points. A confirmed ceiling excludes the account until reset. A reservation lasts up to 30 seconds and is released after launch. The normal usage refresh is shared, with up to two seconds of waiting on the launch path.
+
+A healthy conversation keeps its login. Exact restores and pinned conversations keep their identity. When an ordinary reopen needs a different account, Acedia starts a new thread with a short context-only message that asks Claude to wait. It records the old thread ID under its login. Manual account switching retains the existing behavior described below.
+
+### Limit interruptions
+
+A live handoff requires an explicit Claude API error in the current turn, a matching exhausted quota and another available login with known capacity. Acedia refreshes quota after the error and checks the conversation, process, input revision, empty composer, pending questions, workspace ownership and restart eligibility before stopping the original terminal. A full quota after a successful response does not trigger a live restart. A five-minute cooldown prevents repeated switches.
+
+For an interrupted task Acedia sends the latest user request and most recent assistant text, up to 900 characters each, as the first prompt under the new login. The prompt asks Claude to verify progress and continue. Tool outputs, reasoning and attachments are omitted. Acedia stops the handoff if it cannot identify a text request, the current request includes an image or the last request is itself a handoff. The previous conversation remains on disk. This is a new Claude thread and does not reproduce the entire conversation or guarantee that an interrupted external operation can be safely repeated.
 
 ## User workflow
 

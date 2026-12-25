@@ -163,6 +163,7 @@ export function loadStoredAgents(rawAgents: StoredAgent[], projects: Project[]):
         codexAccountId: c.codexAccountId,
         codexPoolAccountId: c.codexPoolAccountId,
         claudeAccountId: c.claudeAccountId,
+        claudeAutoRoute: c.claudeAutoRoute,
         codexAccountSessions: c.codexAccountSessions,
         claudeAccountSessions: c.claudeAccountSessions,
         pendingAccountHandoff: c.pendingAccountHandoff,

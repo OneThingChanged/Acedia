@@ -16,6 +16,16 @@ export class SessionRouting {
   read(id) {
     const agent = this.agentFor(id);
     if (!agent) throw fail('세션을 찾을 수 없습니다.', 404);
+    if (agent.aiToolId === 'claude' && !agent.sshHostId) {
+      // Read-only. Do not give workspace callers access to other Claude logins.
+      const active = this.active(id), enabled = agent.claudeAutoRoute === true;
+      const accountId = agent.claudeAccountId || 'default';
+      return { sessionId: id, aiToolId: 'claude', supportsRouting: true, canEdit: false,
+        active, enabled, preferredAccountId: enabled ? null : accountId,
+        runningMode: !active ? 'inactive' : enabled ? 'routed' : 'direct',
+        runningAccountId: active ? accountId : null, accounts: [],
+        appliesOn: 'next_start', restartRequired: active, background: true };
+    }
     const supportsRouting = agent.aiToolId === 'codex' && !agent.sshHostId;
     const info = supportsRouting ? this.pool(id) : { enabled: false, writable: false, accounts: [] };
     const active = this.active(id);

@@ -188,6 +188,7 @@ export type Agent = {
   codexPoolAccountId?: string;
   claudeAccountId?: string;
   codexAccountSessions?: Record<string, string>;
+  claudeAutoRoute?: boolean;
   claudeAccountSessions?: Record<string, string>;
   pendingAccountHandoff?: AccountHandoff;
   id: string;
@@ -233,6 +234,7 @@ export type StoredAgent = {
   codexPoolAccountId?: string;
   claudeAccountId?: string;
   codexAccountSessions?: Record<string, string>;
+  claudeAutoRoute?: boolean;
   claudeAccountSessions?: Record<string, string>;
   pendingAccountHandoff?: AccountHandoff;
   resumeEligible?: boolean;

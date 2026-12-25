@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { invoke } from "../platform/runtime";
 import { toolForId } from "../types";
 import { useAppLanguage } from "../lib/appLanguage";
-import { loadAgentDefaults, saveAgentDefaults, subscribeAgentDefaults, type AgentDefaults } from "../lib/agentDefaults";
+import { claudeAccountChoice, loadAgentDefaults, saveAgentDefaults, subscribeAgentDefaults, type AgentDefaults } from "../lib/agentDefaults";
 import { AdvancedLaunchOptions } from "./AdvancedLaunchOptions";
 import { AccountsPanel, AccountSelect } from "./ProviderAccounts";
 import { PoolAccountSelect } from "./PoolAccountSelect";
@@ -111,8 +111,20 @@ export function AgentsSettings({
       <div className="agent-settings-toolhead"><span className="agent-settings-toolicon" style={{ color: tool.iconColor }}>{tool.icon}</span><div><h3>{tool.label}</h3><p>{text("로그인 환경과 새 세션의 실행 설정", "Login environment and defaults for new sessions")}</p></div>{availability(tab)}</div>
       <div className="agent-settings-card"><label className="agent-settings-row" {...settingTarget(prefix + ".enabled")}><div><div className="agent-row-title">{tool.label} {text("사용", "enabled")}<SettingScope id={prefix + ".enabled"} /></div><div className="agent-row-sub">{text("새 세션을 만들 때 도구 목록에 표시합니다.", "Show this tool in the new session picker.")}</div></div><input type="checkbox" role="switch" checked={!disabledTools.includes(tab)} onChange={e => onToggleTool(tab, e.target.checked)} /></label></div>
       {(tab === "codex" || tab === "claude") && <AccountsPanel key={tab} provider={tab} settingId={prefix + ".accounts"}
-        defaultAccountId={tab === "codex" ? defaults.codexAccountId : defaults.claudeAccountId}
-        onMakeDefault={accountId => updateDefaults(tab === "codex" ? { codexAccountId: accountId } : { claudeAccountId: accountId })} />}
+        defaultAccountId={tab === "codex" ? defaults.codexAccountId : claudeAccountChoice(defaults)}
+        onMakeDefault={accountId => updateDefaults(tab === "codex" ? { codexAccountId: accountId } : { claudeAccountId: accountId, claudeAutoRoute: false })} />}
+      {tab === "claude" && <div className="agent-settings-card">
+        <label className="agent-settings-row">
+          <span>
+            <span className="agent-row-title">{text("새 세션 자동 분산", "Automatic routing for new sessions")}</span>
+            <span className="agent-row-sub">{text(
+              "로그인된 로컬 계정의 사용량과 실행 중인 세션 수를 비교합니다. 한도 오류로 작업이 멈추면 최근 요청과 응답 일부를 다른 계정에 인계합니다. 기존 세션은 속성에서 개별 설정하세요.",
+              "Balance local logins by usage and running sessions. After a quota error, recent requests and replies can be handed to another account. Change existing sessions in Session properties."
+            )}</span>
+          </span>
+          <input type="checkbox" role="switch" checked={!!defaults.claudeAutoRoute} onChange={e => updateDefaults({ claudeAutoRoute: e.target.checked })} />
+        </label>
+      </div>}
       {tab === "codex" && <>
         <div className="agent-settings-sectionhead"><h4>{text("세션 시작 계정 선택", "Session start account selection")}</h4></div>
         <div className="agent-settings-card agent-defaults">
@@ -176,7 +188,7 @@ export function AgentsSettings({
         <div className="agent-settings-sectionhead"><h4>{text("새 세션 기본값", "New session defaults")}</h4></div>
         <div className="agent-settings-card agent-defaults">
           {tab === "codex" && <div className="agent-settings-row" {...settingTarget(prefix + ".defaultAccount")}><SettingScope id={prefix + ".defaultAccount"} /><AccountSelect value={defaults.codexAccountId} onChange={codexAccountId => updateDefaults({ codexAccountId })} label={text("기본 계정", "Default account")} hint={text("새 로컬 Codex 세션에 처음 선택되는 계정입니다.", "Initially selected for new local Codex sessions.")} /></div>}
-          {tab === "claude" && <div className="agent-settings-row" {...settingTarget(prefix + ".defaultAccount")}><SettingScope id={prefix + ".defaultAccount"} /><AccountSelect provider="claude" value={defaults.claudeAccountId} onChange={claudeAccountId => updateDefaults({ claudeAccountId })} label={text("기본 계정", "Default account")} hint={text("새 로컬 Claude 세션에 처음 선택되는 계정입니다.", "Initially selected for new local Claude sessions.")} /></div>}
+          {tab === "claude" && <div className="agent-settings-row" {...settingTarget(prefix + ".defaultAccount")}><SettingScope id={prefix + ".defaultAccount"} /><AccountSelect provider="claude" value={claudeAccountChoice(defaults)} onChange={claudeAccountId => updateDefaults(claudeAccountId === "automatic" ? { claudeAutoRoute: true } : { claudeAccountId, claudeAutoRoute: false })} label={text("기본 계정", "Default account")} hint={text("새 로컬 Claude 세션에 처음 선택되는 계정입니다.", "Initially selected for new local Claude sessions.")} /></div>}
           <div className="agent-settings-row" {...settingTarget(prefix + ".dangerous")}>
             <label className="field"><span className="field-label">{text("Dangerous 모드 기본값", "Default Dangerous mode")}<SettingScope id={prefix + ".dangerous"} /></span>
               <select value={defaults.dangerousDefaultMode} onChange={event => updateDefaults({ dangerousDefaultMode: event.target.value as AgentDefaults["dangerousDefaultMode"] })}>

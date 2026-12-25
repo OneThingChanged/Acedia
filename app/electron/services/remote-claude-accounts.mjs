@@ -38,7 +38,7 @@ export class RemoteClaudeAccounts {
 
   validateSelection(id) {
     if (!this.enabled) throw reject(409, "Claude multi-account selection is off.");
-    if (id === "default") return;
+    if (id === "default" || id === "automatic") return;
     if (this.accounts.list().find(account => account.id === id)?.state !== "saved") {
       throw reject(409, "The selected Claude account needs sign-in or is unavailable.");
     }

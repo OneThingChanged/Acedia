@@ -151,7 +151,9 @@ export function createSessionEditor({
           !data?.canManage || !data.enabled || !Array.isArray(data.accounts)) return;
       const fallback = make("option", "", t("새 세션 기본 계정"));
       fallback.value = "";
-      ui.sessionEditorClaude.replaceChildren(fallback, ...data.accounts.map(account => {
+      const automatic = make("option", "", t("자동 배정"));
+      automatic.value = "automatic";
+      ui.sessionEditorClaude.replaceChildren(fallback, automatic, ...data.accounts.map(account => {
         const ready = account.id === "default" || account.state === "saved";
         const label = account.id === "default" ? t("기존 로그인") : account.label;
         const option = make("option", "", label + (ready ? "" : ` · ${t("로그인 필요")}`));

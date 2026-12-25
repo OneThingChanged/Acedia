@@ -1,3 +1,4 @@
+import type { ClaudeAssignment, ClaudeHandoff } from "../lib/claudeRouting";
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type {
   Agent,
@@ -63,7 +64,7 @@ export function useSessionLifecycleActions({
   const restartingRef = useRef(new Set<string>());
   const [restartingAgentIds, setRestartingAgentIds] = useState<Set<string>>(new Set());
   const restartAgent = useCallback(async (agentId: string, spawn: (id: string, options: {
-    recovering: boolean; resumeSessionId?: string; poolResumeOwnerId?: string;
+    recovering: boolean; claudeHandoff?: ClaudeHandoff; resumeSessionId?: string; poolResumeOwnerId?: string;
   }) => Promise<{ ok: boolean; error?: string }>, remoteRequest?: { requestId: string; expectedConversationId?: string; verify: () => Promise<void> }) => {
     const agent = agentsRef.current.find(candidate => candidate.id === agentId);
     if (!agent || detachedAgentIdsRef.current.has(agentId)) throw new Error("Session is unavailable or belongs to another window.");
@@ -79,7 +80,7 @@ export function useSessionLifecycleActions({
       if (!launchAgent || detachedAgentIdsRef.current.has(agentId)) {
         throw new Error("Session changed while preparing to restart.");
       }
-      let result: { sessionId: string | null; poolResumeOwnerId?: string } = { sessionId: null };
+      let result: { sessionId: string | null; poolResumeOwnerId?: string; claudeHandoff?: ClaudeHandoff } = { sessionId: null };
       if (isElectronRuntime() && (remoteRequest?.expectedConversationId || (!agent.sshHostId && ["codex", "claude"].includes(agent.aiToolId)))) {
         result = await invoke("restart_session_model", { id: agentId,
           expectedSessionId: pinnedSessionId?.(agentId), interrupt: true,
@@ -107,7 +108,8 @@ export function useSessionLifecycleActions({
       } : candidate);
       agentsRef.current = next; setAgents(next);
       const started = await spawn(agentId, { recovering: true,
-        resumeSessionId: result.sessionId || undefined, poolResumeOwnerId: result.poolResumeOwnerId });
+        resumeSessionId: result.claudeHandoff ? undefined : result.sessionId || undefined,
+        ...(result.claudeHandoff ? { claudeHandoff: result.claudeHandoff } : {}), poolResumeOwnerId: result.poolResumeOwnerId });
       if (!started.ok) throw new Error(started.error || "Session restart failed.");
       return true;
     } finally {
@@ -198,12 +200,14 @@ export function useSessionLifecycleActions({
   );
 
   const setAgentSessionId = useCallback(
-    (agentId: string, sessionId: string | null) => {
+    (agentId: string, sessionId: string | null, assignment?: ClaudeAssignment) => {
       setAgents((current) =>
         current.map((agent) =>
           agent.id === agentId
             ? { ...agent, lastSessionId: sessionId || undefined,
-                pendingAccountHandoff: sessionId ? undefined : agent.pendingAccountHandoff }
+                pendingAccountHandoff: sessionId ? undefined : agent.pendingAccountHandoff,
+                ...(assignment ? { ...assignment, activity: undefined, idleResumeSessionId: undefined,
+                  sessionHierarchy: agent.sessionHierarchy && { ...agent.sessionHierarchy, resumeContext: undefined } } : {}) }
             : agent
         )
       );

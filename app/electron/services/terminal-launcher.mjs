@@ -306,6 +306,7 @@ export function createTerminalLauncher({
       process: processHandle,
       codexAccountId: !ssh && aiToolId === "codex" ? accountId : null,
       claudeAccountId: !ssh && aiToolId === "claude" ? accountId : null,
+      claudeAutoRoute: !ssh && aiToolId === "claude" && args.claudeAutoRoute === true,
       poolRouted,
       modelSettings: normalizeSessionModel(args.modelSettings),
       configuredModelSettings: remembered.requested,

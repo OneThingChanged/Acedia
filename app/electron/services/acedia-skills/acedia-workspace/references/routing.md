@@ -3,7 +3,10 @@
 Check `acedia_connection` for routing support, then call
 `acedia_session_routing` with the exact Acedia sessionId to read accounts,
 preferredAccountId, runningMode/runningAccountId and global enabled state.
-This operation covers local Codex pool accounts, not Claude or direct login.
+Local Claude sessions support read-only inspection with sessionId alone.
+For Claude, enabled indicates automatic routing for that session. The account
+list is private. Use desktop Session properties to change its selection.
+The change procedure below applies only to Codex pool accounts.
 
 For a user-authorized change, choose an available account by returned ID and
 send accountId plus the observed preferredAccountId as expectedAccountId.

@@ -193,7 +193,7 @@ export function deriveTurnLifecycle(text, tool) {
 // An old completion or a tail without task markers must not conceal new work.
 // Keep its timestamp and accept live user/tool records while hooks catch up.
 export function deriveTurnLifecycleDetails(text, tool) {
-  let lifecycle, lifecycleAt, activeTool;
+  let lifecycle, lifecycleAt, activeTool, claudeLimitError;
   for (const line of String(text ?? "").split(/\r?\n/)) {
     let record;
     try { record = JSON.parse(line); } catch { continue; }
@@ -222,12 +222,16 @@ export function deriveTurnLifecycleDetails(text, tool) {
         && !(Array.isArray(content) && content.some(part => ["image", "tool_result"].includes(part?.type)))) continue;
       const stop = record.message?.stop_reason;
       next = record.type === "assistant" && stop && stop !== "tool_use" ? "idle" : "working";
-      if (interrupted) next = "idle";
+      // Never infer a failed turn from user text or a quoted CLI warning.
+      claudeLimitError = record.type === "assistant" && record.isApiErrorMessage === true
+        && (["rate_limit", "rate_limit_error"].includes(record.error)
+          || /^(?:you(?:'|’)ve hit your (?:session |weekly )?limit|claude usage limit reached)/i.test(messageText.trim()));
+      if (interrupted || claudeLimitError) next = "idle";
       activeTool = (Array.isArray(content) ? content : []).findLast(part => part?.type === "tool_use")?.name;
     }
     if (next !== undefined) { lifecycle = next; lifecycleAt = Number.isFinite(timestamp) ? timestamp : undefined; }
   }
-  return { lifecycle, lifecycleAt, activeTool };
+  return { lifecycle, lifecycleAt, activeTool, ...(claudeLimitError ? { claudeLimitError: true } : {}) };
 }
 
 // A native Codex question can be logged without a PermissionRequest hook.

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { useNativeViewOcclusion } from "../hooks/useNativeViewOcclusion";
-import { loadAgentDefaults, saveAgentDefaults, type AgentDefaults } from "../lib/agentDefaults";
+import { claudeAccountChoice, loadAgentDefaults, saveAgentDefaults, type AgentDefaults } from "../lib/agentDefaults";
 import { useAppLanguage } from "../lib/appLanguage";
 import { accountBlockMessage, type LaunchPoolChoices } from "../lib/sessionLaunchAccount";
 import { displayUsagePercent, type StatusBarSettings } from "../lib/statusBarSettings";
@@ -13,7 +13,7 @@ type Choices = { routing: boolean; accounts: Choice[] };
 const ASK_AT_START = "ask-at-start";
 
 export function launchDefaultId(provider: AccountProvider, routing: boolean, defaults: AgentDefaults) {
-  if (provider === "claude") return defaults.claudeAccountId;
+  if (provider === "claude") return claudeAccountChoice(defaults);
   if (!routing) return defaults.codexAccountId;
   return defaults.codexSessionAccountMode === "manual" ? ASK_AT_START : defaults.codexPoolAccountId;
 }
@@ -44,12 +44,13 @@ export async function setLaunchAccountFromPicker(provider: AccountProvider, rout
   const defaults = loadAgentDefaults(provider);
   const current = launchDefaultId(provider, routing, defaults);
   if (current !== expected && current !== id) throw new Error("Account selection changed");
+  if (provider === "claude" && id === "automatic") return saveAgentDefaults(provider, { ...defaults, claudeAutoRoute: true });
   if (routing && id === ASK_AT_START) return saveAgentDefaults(provider, { ...defaults, codexSessionAccountMode: "manual" });
   const available = routing && id === "" ? latest.accounts.some(account => account.available)
     : latest.accounts.some(account => account.id === id && account.available);
   if (!available) throw new Error("Account is unavailable");
   if (routing) return saveAgentDefaults(provider, { ...defaults, codexSessionAccountMode: "automatic", codexPoolAccountId: id });
-  return saveAgentDefaults(provider, { ...defaults, ...(provider === "claude" ? { claudeAccountId: id } : { codexAccountId: id }) });
+  return saveAgentDefaults(provider, { ...defaults, ...(provider === "claude" ? { claudeAccountId: id, claudeAutoRoute: false } : { codexAccountId: id }) });
 }
 
 export function UsageAccountPicker({ provider, trigger, left, groups, defaults, display, refreshing,
@@ -105,11 +106,14 @@ export function UsageAccountPicker({ provider, trigger, left, groups, defaults, 
   const routing = choices?.routing === true;
   const activeId = launchDefaultId(provider, routing, defaults);
   const accounts = choices?.accounts ?? [];
-  const selected = accounts.some(account => account.id === activeId);
+  const selected = activeId === "automatic" || accounts.some(account => account.id === activeId);
   const rows: Choice[] = routing ? [
     { id: "", label: text("자동 배정", "Automatic assignment"), available: accounts.some(account => account.available) },
     ...accounts,
     { id: ASK_AT_START, label: text("시작할 때 묻기", "Ask at launch"), available: true },
+  ] : provider === "claude" ? [
+    { id: "automatic", label: text("자동 분산 · 한도 초과 시 작업 인계", "Automatic routing · hand off on quota limit"), available: true },
+    ...accounts,
   ] : accounts;
   const providerName = provider === "codex" ? "Codex" : "Claude";
 

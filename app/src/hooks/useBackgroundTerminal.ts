@@ -21,7 +21,7 @@ type BackgroundTerminalOptions = {
   handleOpenTerminalPath: Parameters<typeof createEntry>[4];
   clearAgentStartupReadyTimer: (id: string) => void;
   setAgentStatus: (id: string, status: Agent['status']) => void;
-  setAgentSessionId: (id: string, sessionId: string | null) => void;
+  setAgentSessionId: import("../lib/claudeRouting").SetSessionIdentity;
   onSessionLaunch: (id: string, folder: string | null, remoteFolder?: string | null, resumeContext?: SessionResumeContext) => void;
   text: (ko: string, en: string) => string;
 };
@@ -49,7 +49,7 @@ export function useBackgroundTerminal({
   return useCallback(
     async (
       agentId: string,
-      options: { recovering?: boolean; verifyActive?: boolean; resumeSessionId?: string; freshSession?: boolean; poolResumeOwnerId?: string } = {}
+      options: { recovering?: boolean; claudeHandoff?: import("../lib/claudeRouting").ClaudeHandoff; verifyActive?: boolean; resumeSessionId?: string; freshSession?: boolean; poolResumeOwnerId?: string } = {}
     ) => {
       const agent = agentsRef.current.find((a) => a.id === agentId);
       if (!agent) {
@@ -123,11 +123,11 @@ export function useBackgroundTerminal({
           const group = groupsRef.current.find((g) =>
             collectAgentIds(g.layout).has(agentId)
           );
-          const { initCommand, ssh, cwd, launchOptions, initialPrompt, modelSettings, sessionInstructions, sessionReferenceFolders, resumeContext, codexPoolDefaultAccountId } = await buildSpawnArgs(
+          const { initCommand, ssh, cwd, launchOptions, initialPrompt, modelSettings, sessionInstructions, sessionReferenceFolders, resumeContext, codexPoolDefaultAccountId, claudeAccountId } = await buildSpawnArgs(
             agent,
             group?.sessionPins ?? null,
             setAgentSessionId,
-            { resumeSessionId: options.resumeSessionId, freshSession: options.freshSession, agents: agentsRef.current, projects: projectsRef.current }
+            { resumeSessionId: options.resumeSessionId, claudeHandoff: options.claudeHandoff, freshSession: options.freshSession, agents: agentsRef.current, projects: projectsRef.current }
           );
           const result = await invoke<SpawnTerminalResult>("spawn_pty", {
             id: agentId,
@@ -145,7 +145,8 @@ export function useBackgroundTerminal({
             codexAccountId: agent.codexAccountId,
             codexPoolAccountId: agent.codexPoolAccountId,
             codexPoolDefaultAccountId,
-            claudeAccountId: agent.claudeAccountId,
+            claudeAccountId,
+            claudeAutoRoute: !ssh && agent.aiToolId === "claude" ? agent.claudeAutoRoute : undefined,
             ssh,
             cols: 120,
             rows: 30,

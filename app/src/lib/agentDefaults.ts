@@ -14,6 +14,7 @@ export type AgentDefaults = {
   codexSessionAccountMode: "automatic" | "manual";
   codexPoolAccountId: string;
   claudeAccountId: string;
+  claudeAutoRoute?: boolean;
 };
 export function normalizeAgentDefaults(toolId: string, raw: unknown): AgentDefaults {
   const value = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
@@ -33,10 +34,23 @@ export function normalizeAgentDefaults(toolId: string, raw: unknown): AgentDefau
       ? value.codexPoolAccountId : "",
     codexAccountId: codex && typeof value.codexAccountId === "string" && /^(default|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(value.codexAccountId)
       ? availableAccountId("codex", value.codexAccountId) : "default",
+    ...(toolId === "claude" && value.claudeAutoRoute === true ? { claudeAutoRoute: true } : {}),
     claudeAccountId: toolId === "claude" && typeof value.claudeAccountId === "string" && /^(default|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(value.claudeAccountId)
       ? availableAccountId("claude", value.claudeAccountId) : "default",
   };
 }
+// "automatic" is a picker value only. Stored sessions always refer to an
+// actual login so transcript resolution and model settings stay scoped.
+export function claudeAccountChoice(defaults: AgentDefaults) {
+  return defaults.claudeAutoRoute ? "automatic" : defaults.claudeAccountId;
+}
+export function newClaudeAccount(selection: string | undefined, defaults: AgentDefaults) {
+  const choice = selection ?? claudeAccountChoice(defaults);
+  return choice === "automatic"
+    ? { claudeAutoRoute: true, claudeAccountId: "default" }
+    : { claudeAccountId: choice };
+}
+
 export function loadAgentDefaults(toolId: string): AgentDefaults {
   try { return normalizeAgentDefaults(toolId, JSON.parse(localStorage.getItem(AGENT_DEFAULTS_KEY) || "{}")[toolId]); }
   catch { return normalizeAgentDefaults(toolId, null); }

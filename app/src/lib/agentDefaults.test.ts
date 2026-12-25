@@ -153,3 +153,12 @@ describe("per-tool new session defaults", () => {
     expect(() => saveAgentDefaults("codex", loadAgentDefaults("codex"))).toThrow("quota");
   });
 });
+
+it("keeps the automatic Claude policy distinct from its last concrete login across reloads", () => {
+  storage();
+  const { project, agent } = buildNewProjectWithFirstAgent({ name: "Claude", aiToolId: "claude",
+    folder: "C:/project", dangerous: false, claudeAccountId: "automatic" });
+  const assigned = { ...agent, claudeAccountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", lastSessionId: "owned" };
+  const [restored] = loadStoredAgents([JSON.parse(JSON.stringify(assigned))], [project]);
+  expect(restored).toMatchObject({ claudeAccountId: assigned.claudeAccountId, claudeAutoRoute: true, lastSessionId: "owned" });
+});
