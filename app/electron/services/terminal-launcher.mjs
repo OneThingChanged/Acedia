@@ -1,3 +1,4 @@
+import { apiKeyArgs } from "./codex-accounts.mjs";
 import { directHookArgs } from './direct-hook-args.mjs';
 import fs from "node:fs";
 import os from "node:os";
@@ -139,6 +140,8 @@ export function createTerminalLauncher({
       if (!ssh && aiToolId === "agy") await setupAntigravityUsage();
       const accounts = !ssh ? accountsForTool(aiToolId) : null;
       const accountId = selectedAccountId(args);
+      const apiKey = aiToolId === "codex" && accounts?.isApiKey?.(accountId);
+      if (apiKey) await accounts.checkApiKey(accountId);
       const accountEnv = accounts ? accounts.environment(accountId) : baseEnv;
       if (accounts?.login?.id === accountId) {
         throw new Error("로그인 완료 후 세션을 열어 주세요.");
@@ -157,6 +160,11 @@ export function createTerminalLauncher({
       }
       const ptyCols = asPositiveInt(args.cols, 120);
       const launchEnvironment = mergeLaunchEnvironment(ssh ? accountEnv : refreshPath(accountEnv), args.launchOptions, platform);
+      if (apiKey) {
+        for (const name of Object.keys(launchEnvironment)) {
+          if (/^OPENAI_(BASE_URL|API_BASE|ORGANIZATION|ORG_ID|PROJECT_ID)$/i.test(name)) delete launchEnvironment[name];
+        }
+      }
       const localModelArgs = localModel ? qwenLocalModelLaunchArgs(localModel, launchEnvironment) : [];
       // Qwen does not recognize xterm-256color as synchronized-output capable.
       // Our desktop and Remote xterm 6 renderers support DEC 2026; let the CLI
@@ -173,7 +181,7 @@ export function createTerminalLauncher({
       }
       const modelArgs = ["codex", "claude"].includes(aiToolId) ? sessionModelArgs(args.modelSettings, args.launchOptions, aiToolId) : [];
       const referenceArgs = referenceFolderArgs(args.sessionReferenceFolders, aiToolId, Boolean(ssh));
-      const poolLaunch = !ssh && aiToolId === "codex" ? await accountPoolLaunch(id,
+      const poolLaunch = !ssh && !apiKey && aiToolId === "codex" ? await accountPoolLaunch(id,
         args.codexPoolAccountId || null, args.poolResumeOwnerId || null, {
           defaultAccountId: args.codexPoolDefaultAccountId,
           env: { ...guiTerminalEnvironment(launchEnvironment), TERM: "xterm-256color", COLORTERM: "truecolor",
@@ -221,7 +229,7 @@ export function createTerminalLauncher({
         }) : [];
       const launchCommand = ssh ? "" : prepareLaunchCommand(nativeArgs ? "codex" : asString(args.initCommand).trim(), nativeArgs ? { ...launchOptions, args: [] } : args.launchOptions, {
         shell: executable, toolId: aiToolId, env: launchEnvironment, platform,
-        extraArgs: [...hookArgs, ...(nativeArgs ?? []), ...(poolLaunch?.args ?? []), ...(nativeArgs ? [] : [...modelArgs, ...referenceArgs]),
+        extraArgs: [...hookArgs, ...(apiKey ? apiKeyArgs : []), ...(nativeArgs ?? []), ...(poolLaunch?.args ?? []), ...(nativeArgs ? [] : [...modelArgs, ...referenceArgs]),
           ...localModelArgs, ...instructionArgs, ...(initialPrompt ? [initialPrompt] : [])],
       });
       if (localModel) {

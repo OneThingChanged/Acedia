@@ -6,6 +6,7 @@ import { useAppLanguage } from '../lib/appLanguage';
 type AccountStatus = {
   mode: 'pool' | 'pool_next' | 'direct' | 'inactive';
   label: string | null;
+  authType?: "apiKey";
   directTransition?: string;
   automaticFallback?: boolean;
   excludedPin?: boolean;
@@ -50,6 +51,7 @@ export function useSessionAccountLabel(agent: Agent | undefined): string | null 
     return status.mode === 'inactive' && !agent.lastSessionId ? text('자동 분산 · 배정 대기', 'Automatic routing · awaiting assignment')
       : text('자동 분산', 'Automatic routing') + ' · ' + account;
   }
+  if (status.authType === "apiKey") return account + " · " + text("API 키 · 종량제", "API key · pay as you go");
   if (status.mode === 'pool' && status.directTransition) {
     const reasons: Record<string, string> = {
       working: text('작업 완료 대기', 'Waiting for work to finish'),

@@ -8,13 +8,13 @@ import { formatResetRemaining, formatUsagePercent, formatUsageWindow, usageTone,
 import { invoke } from "../platform/runtime";
 import { canSelectAsDefault, listLoginAccounts, type AccountProvider } from "./ProviderAccounts";
 
-type Choice = { id: string; label: string; available: boolean; email?: string; reason?: string; retryAt?: number };
+type Choice = { apiKey?: boolean; id: string; label: string; available: boolean; email?: string; reason?: string; retryAt?: number };
 type Choices = { routing: boolean; accounts: Choice[] };
 const ASK_AT_START = "ask-at-start";
 
-export function launchDefaultId(provider: AccountProvider, routing: boolean, defaults: AgentDefaults) {
+export function launchDefaultId(provider: AccountProvider, routing: boolean, defaults: AgentDefaults, accounts?: Choice[]) {
   if (provider === "claude") return claudeAccountChoice(defaults);
-  if (!routing) return defaults.codexAccountId;
+  if (!routing || accounts?.some(a => a.apiKey && a.id === defaults.codexAccountId)) return defaults.codexAccountId;
   return defaults.codexSessionAccountMode === "manual" ? ASK_AT_START : defaults.codexPoolAccountId;
 }
 
@@ -30,26 +30,31 @@ export function quotaForLaunchAccount(groups: UsageProviderGroup[], provider: Ac
 async function loadChoices(provider: AccountProvider): Promise<Choices> {
   if (provider === "codex") {
     const pool = await invoke<LaunchPoolChoices>("account_pool_choices", {});
-    if (pool.enabled) return { routing: true, accounts: pool.accounts };
+    if (pool.enabled) return { routing: true, accounts: [...pool.accounts,
+      ...(pool.apiKeyAccounts || []).map(a => ({ ...a, apiKey: true, available: true }))] };
   }
   const accounts = await listLoginAccounts(provider);
   return { routing: false, accounts: accounts.map(account => ({ id: account.id, label: account.label,
-    available: canSelectAsDefault(account), email: account.identity?.email })) };
+    apiKey: account.authType === "apiKey", available: canSelectAsDefault(account), email: account.identity?.email })) };
 }
 
 export async function setLaunchAccountFromPicker(provider: AccountProvider, routing: boolean, id: string) {
-  const expected = launchDefaultId(provider, routing, loadAgentDefaults(provider));
+  const initial = loadAgentDefaults(provider);
   const latest = await loadChoices(provider);
   if (latest.routing !== routing) throw new Error("Account source changed");
   const defaults = loadAgentDefaults(provider);
-  const current = launchDefaultId(provider, routing, defaults);
+  const expected = launchDefaultId(provider, routing, initial, latest.accounts);
+  const current = launchDefaultId(provider, routing, defaults, latest.accounts);
   if (current !== expected && current !== id) throw new Error("Account selection changed");
   if (provider === "claude" && id === "automatic") return saveAgentDefaults(provider, { ...defaults, claudeAutoRoute: true });
-  if (routing && id === ASK_AT_START) return saveAgentDefaults(provider, { ...defaults, codexSessionAccountMode: "manual" });
-  const available = routing && id === "" ? latest.accounts.some(account => account.available)
+  if (routing && latest.accounts.some(a => a.id === id && a.apiKey))
+    return saveAgentDefaults(provider, { ...defaults, codexAccountId: id });
+  const local = latest.accounts.some(a => a.id === defaults.codexAccountId && a.apiKey) ? "default" : defaults.codexAccountId;
+  if (routing && id === ASK_AT_START) return saveAgentDefaults(provider, { ...defaults, codexAccountId: local, codexSessionAccountMode: "manual" });
+  const available = routing && id === "" ? latest.accounts.some(account => !account.apiKey && account.available)
     : latest.accounts.some(account => account.id === id && account.available);
   if (!available) throw new Error("Account is unavailable");
-  if (routing) return saveAgentDefaults(provider, { ...defaults, codexSessionAccountMode: "automatic", codexPoolAccountId: id });
+  if (routing) return saveAgentDefaults(provider, { ...defaults, codexAccountId: local, codexSessionAccountMode: "automatic", codexPoolAccountId: id });
   return saveAgentDefaults(provider, { ...defaults, ...(provider === "claude" ? { claudeAccountId: id, claudeAutoRoute: false } : { codexAccountId: id }) });
 }
 
@@ -104,11 +109,11 @@ export function UsageAccountPicker({ provider, trigger, left, groups, defaults, 
   }, [onClose, trigger]);
 
   const routing = choices?.routing === true;
-  const activeId = launchDefaultId(provider, routing, defaults);
+  const activeId = launchDefaultId(provider, routing, defaults, choices?.accounts);
   const accounts = choices?.accounts ?? [];
   const selected = activeId === "automatic" || accounts.some(account => account.id === activeId);
   const rows: Choice[] = routing ? [
-    { id: "", label: text("자동 배정", "Automatic assignment"), available: accounts.some(account => account.available) },
+    { id: "", label: text("자동 배정", "Automatic assignment"), available: accounts.some(account => !account.apiKey && account.available) },
     ...accounts,
     { id: ASK_AT_START, label: text("시작할 때 묻기", "Ask at launch"), available: true },
   ] : provider === "claude" ? [
@@ -148,7 +153,7 @@ export function UsageAccountPicker({ provider, trigger, left, groups, defaults, 
         const quota = quotaForLaunchAccount(groups, provider, routing, account.id)?.limits[0];
         const windows = [quota?.primary, quota?.secondary].filter(window => window != null);
         const label = account.id === "default" ? text("기존 로그인", "Existing login") : account.label;
-        const subtitle = [account.email !== label ? account.email : undefined, quota?.planType].filter(Boolean).join(" · ");
+        const subtitle = account.apiKey ? text("API 키 · 종량제", "API key · pay as you go") : [account.email !== label ? account.email : undefined, quota?.planType].filter(Boolean).join(" · ");
         return <button key={account.id} type="button" className="usage-picker-row" data-account-id={account.id}
           aria-pressed={account.id === activeId} disabled={working || loading || !account.available} onClick={() => void choose(account.id)}>
           <span className="usage-picker-mark" aria-hidden="true">{account.id === activeId ? "✓" : ""}</span>
@@ -167,7 +172,7 @@ export function UsageAccountPicker({ provider, trigger, left, groups, defaults, 
                 <b className={`usage-tone-${usageTone(window.usedPercent)}`} aria-label={`${name} ${formatted}`}>{formatted}</b>
               </span>;
             })}
-            {!windows.length && account.id !== "" && account.id !== ASK_AT_START && <small>{text("한도 미확인", "Quota pending")}</small>}
+            {!account.apiKey && !windows.length && account.id !== "" && account.id !== ASK_AT_START && <small>{text("한도 미확인", "Quota pending")}</small>}
           </span>
         </button>;
       })}

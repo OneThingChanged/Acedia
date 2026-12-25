@@ -183,7 +183,7 @@ export function NewProjectModal({
               {!remote && (aiToolId === "codex" || aiToolId === "claude") && <div className="new-session-accounts">
                 {aiToolId === "codex" && <>
                   <AccountSelect value={codexAccountId} onChange={setCodexAccountId} />
-                  <PoolAccountSelect value={codexPoolAccountId} onChange={setCodexPoolAccountId} />
+                  <PoolAccountSelect localAccountId={codexAccountId} value={codexPoolAccountId} onChange={setCodexPoolAccountId} />
                 </>}
                 {aiToolId === "claude" && <AccountSelect provider="claude" value={claudeAccountId} onChange={setClaudeAccountId} />}
               </div>}

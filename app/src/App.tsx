@@ -2004,7 +2004,7 @@ function App() {
       pushToast(agentId, agent.name, text(`분산 계정을 확인할 수 없습니다: ${String(error)}`, `Could not check routed accounts: ${String(error)}`), true);
       return false;
     }
-    if (!choices.enabled) return true;
+    if (!choices.enabled || choices.apiKeyAccounts?.some(a => a.id === agent.codexAccountId)) return true;
     const decision = sessionLaunchAccountDecision(choices, loadAgentDefaults("codex"), agent.codexPoolAccountId);
     if (decision.action === "blocked") {
       pushToast(agentId, agent.name, text(launchAccountBlockedMessage(choices.accounts, decision.accountId, false), launchAccountBlockedMessage(choices.accounts, decision.accountId, true)), true);

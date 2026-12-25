@@ -75,7 +75,7 @@ import {
   prepareMiraControlInput,
 } from "./services/miracontrol-integration.mjs";
 import { ReopenJournal } from "./services/reopen-journal.mjs";
-import { CodexAccounts } from "./services/codex-accounts.mjs";
+import { CodexAccounts, apiKeyArgs } from "./services/codex-accounts.mjs";
 import { RoutingOff } from "./services/routing-off.mjs";
 import { AccountPool } from "./services/account-pool.mjs";
 import { prepareLaunchCommand } from "./services/agent-launch.mjs";
@@ -1118,7 +1118,7 @@ function getCentralCollector() {
   return centralCollector;
 }
 usageIndex.codexAccountForPath = (sourcePath) => codexAccounts.accountForPath(sourcePath);
-usageIndex.codexAccounts = () => [{ id: "default", label: "Codex" }, ...codexAccounts.accounts];
+usageIndex.codexAccounts = () => [{ id: "default", label: "Codex" }, ...codexAccounts.accounts.filter(a => !codexAccounts.isApiKey(a.id))];
 usageIndex.codexUsageFetcher = async account => {
   if (codexAccounts.login?.id === account.id || (account.id !== "default" &&
     !fs.existsSync(path.join(codexAccounts.home(account.id), "auth.json")))) return { status: "login_required" };
@@ -1272,7 +1272,7 @@ const sessionMessages = new SessionMessages({
   file: path.join(app.getPath('userData'), 'session-messages-v1.json'),
   start: (sessionId, waitMs) => sessionStart.handle({ sessionId, waitMs }),
   startBlocker: target => {
-    if (target?.aiToolId !== 'codex') return null;
+    if (target?.aiToolId !== 'codex' || codexAccounts.isApiKey(target.codexAccountId)) return null;
     try { accountPool.launchAccount(target.id, target.codexPoolAccountId ?? null); }
     catch (error) { if (error.code) return { reason: error.code, retryAt: error.retryAt }; }
     return null;
@@ -1351,6 +1351,7 @@ const sessionLaunchSettings = new SessionLaunchSettings({
   },
 });
 const sessionRouting = new SessionRouting({
+  isApiKey: id => codexAccounts.isApiKey(id),
   agentFor: id => {
     const agent = sessionLaunchSettings.agentFor(id), live = ptys.get(id);
     return agent?.aiToolId === 'claude' && live ? { ...agent, claudeAccountId: live.claudeAccountId,
@@ -1574,7 +1575,7 @@ const childLaunchPolicy = new ChildLaunchPolicy({
   },
   defaults: provider => sessionModelDefaults.get(provider).settings,
   accounts: provider => accountsForTool(provider).list(),
-  models: ({ ownerId, ...args }) => providerModelCatalog({ ...args, id: ownerId, routed: args.provider === 'codex' && accountPool.state.enabled }),
+  models: ({ ownerId, ...args }) => providerModelCatalog({ ...args, id: ownerId, routed: args.provider === 'codex' && usesCodexPool(args.accountId) }),
 });
 const sessionRuns = new SessionRuns({
   file: path.join(app.getPath('userData'), 'session-runs-v1.json'),
@@ -1604,7 +1605,7 @@ function assertWorkspaceRestart(id, expectedConversationId, previousRuntime, dir
     if (previousRuntime.aiToolId !== 'codex' || !previousRuntime.poolRouted || accountPool.state.enabled || directGuard()) {
       throw conflict('계정 전환 중 세션 상태가 변경되었습니다.');
     }
-  } else if (previousRuntime.aiToolId === 'codex' && Boolean(previousRuntime.poolRouted) !== accountPool.state.enabled) {
+  } else if (previousRuntime.aiToolId === 'codex' && Boolean(previousRuntime.poolRouted) !== usesCodexPool(previousRuntime.codexAccountId)) {
     throw conflict('현재 실행과 계정 분산 설정이 다릅니다. 계정 상태를 확인하세요.');
   }
   const agent = sessionModels.agent(id);
@@ -1612,6 +1613,10 @@ function assertWorkspaceRestart(id, expectedConversationId, previousRuntime, dir
     throw conflict('현재 대화가 바뀌었습니다. 세션 목록을 다시 조회하세요.');
   }
   if (!sessionModels.canRestart(id)) throw conflict('현재 입력 준비 상태에서 재시작할 수 없습니다. 세션 상태를 확인하세요.');
+}
+
+function usesCodexPool(id) {
+  return !codexAccounts.isApiKey(id) && accountPool.state.enabled;
 }
 
 const remoteSessionActivationBroker = new RemoteSessionActivationBroker({
@@ -1658,7 +1663,7 @@ async function providerModelCatalog({ provider, accountId = "default", routed = 
         return { models: claudeModelCatalog(help), accountLabel: claudeAccounts.list().find(a => a.id === accountId)?.label || "Claude", capabilitiesSource: "cli-help" };
       }
       if (routed) return accountPool.sessionModels(id, codexPoolAccountId);
-      const args = ["app-server", ...(accountId === "default" ? [] : ["-c", "cli_auth_credentials_store=file"])];
+      const args = ["app-server", ...(accountId === "default" ? [] : codexAccounts.isApiKey(accountId) ? apiKeyArgs : ["-c", "cli_auth_credentials_store=file"])];
       const native = process.platform === "win32" ? findExecutableOnPath("codex.exe") : "codex";
       const command = native ? { file: native, args } : {
         file: defaultShell(null), args: ["-NoLogo", "-NoProfile", "-Command", `codex.cmd ${args.join(" ")}`],
@@ -1679,7 +1684,7 @@ async function providerModelCatalog({ provider, accountId = "default", routed = 
 }
 function defaultModelCatalog(args) {
   return providerModelCatalog({ provider: args.provider, accountId: args.accountId, codexPoolAccountId: args.codexPoolAccountId,
-    routed: args.provider === "codex" && accountPool.state.enabled });
+    routed: args.provider === "codex" && usesCodexPool(args.accountId) });
 }
 function sessionModelTranscript(id, provider, accountId, sessionId) {
   const root = accountTranscriptRoot(provider, accountId);
@@ -1716,7 +1721,7 @@ async function sessionModelCatalog(agent) {
   const live = ptys.get(agent.id);
   const provider = agent.aiToolId;
   const accountId = (provider === "claude" ? live?.claudeAccountId : live?.codexAccountId) || selectedAccountId(agent);
-  const routed = provider === "codex" && (live ? live.poolRouted : accountPool.state.enabled);
+  const routed = provider === "codex" && (live ? live.poolRouted : usesCodexPool(accountId));
   const result = await providerModelCatalog({ provider, accountId, routed, id: agent.id, codexPoolAccountId: agent.codexPoolAccountId });
   const currentAgent = sessionModelAgent(agent.id);
   if (ptys.get(agent.id) !== live || currentAgent?.aiToolId !== provider || selectedAccountId(currentAgent) !== selectedAccountId(agent)) {
@@ -1828,7 +1833,7 @@ const taskOrchestration = new TaskOrchestration({
     if (!provider || provider === sessionModelAgent(id)?.aiToolId) return sessionModels.read(id);
     const launch = await childLaunchPolicy.resolve({ ownerId: id, aiToolId: provider });
     return providerModelCatalog({ provider, accountId: selectedAccountId({ aiToolId: provider, ...launch }),
-      codexPoolAccountId: launch.codexPoolAccountId, id, routed: provider === 'codex' && accountPool.state.enabled });
+      codexPoolAccountId: launch.codexPoolAccountId, id, routed: provider === 'codex' && usesCodexPool(launch.codexAccountId) });
   },
   launchedModel: id => {
     const entry = ptys.get(id), native = entry?.runtimeModelSettings || nativeCodexModel(entry) || (entry?.aiToolId === 'claude' ? entry.modelSettings : null);
@@ -5616,6 +5621,7 @@ async function invokeCommand(event, command, rawArgs) {
     case "codex_accounts_remove":
     case "claude_accounts_remove": {
       const provider = command.startsWith("codex_") ? "codex" : "claude";
+      if (provider === "codex" && codexAccounts.isApiKey(args.accountId)) await codexAccounts.clearApiKey(args.accountId);
       const agentIds = removeProviderAccount({ provider, accountId: args.accountId, accounts: accountsForTool(provider),
         sessions: terminalSessions, bindings: accountBindings, catalog: usageIndex.catalog.agents,
         clearSession(id) {
@@ -5628,8 +5634,10 @@ async function invokeCommand(event, command, rawArgs) {
       sendEventToAll("accounts:changed", result);
       return result;
     }
-    case "codex_accounts_list": return codexAccounts.list();
-    case "account_pool_choices": return accountPool.choices();
+    case "codex_accounts_list": return codexAccounts.list().map(account => ({ ...account, sessionIds: [...ptys.values()]
+      .filter(entry => entry.aiToolId === "codex" && !entry.poolRouted && entry.codexAccountId === account.id).map(entry => entry.id) }));
+    case "account_pool_choices": return { ...accountPool.choices(),
+      apiKeyAccounts: codexAccounts.accounts.filter(a => a.authType === "apiKey").map(({ id, label }) => ({ id, label })) };
     case "account_pool_manage": return accountPool.desktopSettings(args, url => shell.openExternal(url));
     case "claude_web_settings": {
       if (remoteClaudeAccounts.loadError) throw new Error("Claude multi-account settings could not be read.");
@@ -5641,7 +5649,7 @@ async function invokeCommand(event, command, rawArgs) {
       if (live?.poolRouted && live.aiToolId === "codex") {
         return { mode: "pool", directTransition: routingOff.pending.get(args.id)?.reason, ...accountPool.sessionAssignment(args.id) };
       }
-      if (!live && args.aiToolId === "codex" && accountPool.state.enabled) {
+      if (!live && args.aiToolId === "codex" && usesCodexPool(args.accountId)) {
         const choices = accountPool.choices().accounts;
         const pinned = choices.find(account => account.id === args.codexPoolAccountId);
         if (pinned?.reason === "account-disabled") return {
@@ -5657,7 +5665,12 @@ async function invokeCommand(event, command, rawArgs) {
       const provider = live?.aiToolId || args.aiToolId;
       const accountId = (provider === "codex" ? live?.codexAccountId : live?.claudeAccountId) || args.accountId;
       const account = accountsForTool(provider)?.list().find(item => item.id === accountId);
-      return { mode: live ? "direct" : "inactive", label: account?.label ?? null };
+      return { mode: live ? "direct" : "inactive", label: account?.label ?? null, authType: account?.authType };
+    }
+    case "codex_accounts_add_api_key": {
+      const accountId = await codexAccounts.addApiKey(args.label, args.apiKey);
+      sendEventToAll("accounts:changed", { provider: "codex", accountId, action: "added" });
+      return accountId;
     }
     case "codex_accounts_create": return codexAccounts.create(args.label);
     case "codex_accounts_login":
@@ -5829,7 +5842,7 @@ async function invokeCommand(event, command, rawArgs) {
       if (selectedAccountId(current) !== selectedAccountId(agent)
         || (live && selectedAccountId(live) !== selectedAccountId(current))) throw new Error("세션 계정이 바뀌었습니다. 다시 확인하세요.");
       const checkLaunchAccount = () => {
-        if (agent.aiToolId === "codex" && !agent.sshHostId) accountPool.launchAccount(id, args.codexPoolAccountId ?? null);
+        if (agent.aiToolId === "codex" && !agent.sshHostId && !codexAccounts.isApiKey(agent.codexAccountId)) accountPool.launchAccount(id, args.codexPoolAccountId ?? null);
       };
       let handoffBlocks;
       if (pending?.claudeGuard) {
@@ -5841,7 +5854,7 @@ async function invokeCommand(event, command, rawArgs) {
       }
       if (manualRestart) checkLaunchAccount();
       const toDirect = !!pending?.directGuard;
-      const poolResumeOwnerId = !manualRestart && !toDirect && agent.aiToolId === "codex" && (live ? live.poolRouted : accountPool.state.enabled) ? accountPool.state.sessions[id]?.accountId : undefined;
+      const poolResumeOwnerId = !manualRestart && !toDirect && agent.aiToolId === "codex" && (live ? live.poolRouted : usesCodexPool(agent.codexAccountId)) ? accountPool.state.sessions[id]?.accountId : undefined;
       if (!manualRestart && !toDirect && ((live?.poolRouted && !poolResumeOwnerId) || (poolResumeOwnerId && (!accountPool.state.enabled || !accountPool.eligible(accountPool.account(poolResumeOwnerId)))))) {
         throw new Error("현재 분산 계정을 사용할 수 없습니다. 계정 상태를 확인한 뒤 다시 시도하세요.");
       }

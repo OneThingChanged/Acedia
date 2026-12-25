@@ -147,7 +147,7 @@ it('rechecks the managed restart in the host right before replacing the PTY', as
     asString: value => value, remoteSessionActivationBroker: { pending }, coordinatorWebContentsId: 2,
     claimAgentForWindow: () => true, sessionService: { resolveExact: async () => expectedConversationId },
     accountTranscriptRoot: () => null, selectedAccountId: () => 'default',
-    accountPool, rememberSessionModel, terminalSessions: { action },
+    accountPool, codexAccounts: { isApiKey: id => id === "api-profile" }, rememberSessionModel, terminalSessions: { action },
   });
   const restart = () => command({ id, interrupt: true, activationRequestId: 'request' }, { sender: { id: 2 } });
   accountPool.state.enabled = true;
@@ -163,6 +163,8 @@ it('rechecks the managed restart in the host right before replacing the PTY', as
   await expect(restart()).rejects.toThrow();
   expect(action).not.toHaveBeenCalled();
   pending.set('request', request);
+  accountPool.state.enabled = true;
+  runtime.codexAccountId = 'api-profile';
   await expect(restart()).resolves.toMatchObject({ sessionId: expectedConversationId });
   expect(action).toHaveBeenCalledExactlyOnceWith(id, 'restart');
 });

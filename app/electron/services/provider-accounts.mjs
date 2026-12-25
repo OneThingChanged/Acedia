@@ -10,7 +10,7 @@ export function selectedAccountId(args) {
   return (args.aiToolId === "claude" ? args.claudeAccountId : args.codexAccountId) || "default";
 }
 
-// Credentials stay in provider-owned homes, never in renderer storage or IPC.
+// Only public account metadata is persisted here or returned to the renderer.
 export class ProviderAccounts {
   constructor(storageDir, provider, { startLogin, baseEnv = process.env } = {}) {
     if (!["codex", "claude"].includes(provider)) throw new Error("Unsupported account provider");
@@ -34,7 +34,9 @@ export class ProviderAccounts {
         if (!Array.isArray(accounts) || accounts.some((a) => !a || !validId(a.id) || typeof a.label !== "string")) {
           throw new Error("Invalid account registry");
         }
-        this.accounts = accounts.filter(a => a.removed !== true).map(({ id, label }) => ({ id, label }));
+        this.accounts = accounts.filter(a => a.removed !== true).map(({ id, label, authType }) => ({
+          id, label, ...(provider === "codex" && authType === "apiKey" ? { authType } : {}),
+        }));
         this.removedAccounts = accounts.filter(a => a.removed === true).map(({ id, label }) => ({ id, label }));
       }
     } catch {
@@ -90,6 +92,8 @@ export class ProviderAccounts {
   list() {
     if (this.loadError) throw this.loadError;
     return [{ id: "default", label: "기존 로그인", state: "default" }, ...this.accounts.map((a) => {
+      // Keyring profiles are published only after the CLI has saved the key.
+      if (a.authType === "apiKey") return { ...a, state: "saved" };
       const home = this.home(a.id);
       const credentialsSaved = fs.existsSync(path.join(home, this.credentialFile));
       const result = this.results.get(a.id);
@@ -104,7 +108,7 @@ export class ProviderAccounts {
 
   create(label) {
     if (this.loadError) throw this.loadError;
-    if (typeof label !== "string" || !label.trim() || label.length > 80) throw new Error("계정 이름은 1~80자로 입력하세요.");
+    if (typeof label !== "string" || !label.trim() || label.length > 80 || /sk-[\w-]{12,}/i.test(label)) throw new Error("계정 이름은 1~80자로 입력하세요.");
     const account = { id: randomUUID(), label: label.trim() };
     fs.mkdirSync(path.join(this.root, account.id, this.homeName), { recursive: true, mode: 0o700 });
     if (this.provider === "codex") fs.writeFileSync(path.join(this.root, account.id, this.homeName, "config.toml"), 'cli_auth_credentials_store = "file"\n', { mode: 0o600 });
@@ -124,7 +128,7 @@ export class ProviderAccounts {
   rename(id, label) {
     if (this.loadError) throw this.loadError;
     if (!validId(id) || !this.accounts.some(account => account.id === id)) throw new Error("추가 계정을 선택하세요.");
-    if (typeof label !== "string" || !label.trim() || label.length > 80) throw new Error("계정 이름은 1~80자로 입력하세요.");
+    if (typeof label !== "string" || !label.trim() || label.length > 80 || /sk-[\w-]{12,}/i.test(label)) throw new Error("계정 이름은 1~80자로 입력하세요.");
     const next = this.accounts.map(account => account.id === id ? { ...account, label: label.trim() } : account);
     this.saveRegistry(next);
     this.accounts = next;
@@ -152,6 +156,7 @@ export class ProviderAccounts {
 
   beginLogin(id) {
     if (!id || id === "default") throw new Error("추가 계정을 선택하세요.");
+    if (this.accounts.some(a => a.id === id && a.authType === "apiKey")) throw new Error("API 키 계정에는 브라우저로 로그인할 수 없습니다.");
     this.home(id);
     if (this.login) throw new Error("진행 중인 로그인을 완료하거나 취소하세요.");
     const job = { id, process: null, timer: null, outputTail: "", failureReason: null };

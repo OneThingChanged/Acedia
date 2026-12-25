@@ -4,7 +4,8 @@ import { invoke } from "../platform/runtime";
 import { isElectronRuntime } from "../platform/electronBridge";
 import { accountBlockMessage, type LaunchPoolChoices } from "../lib/sessionLaunchAccount";
 
-export function PoolAccountSelect({ suppliedChoices, value, onChange, disabled = false, alwaysShow = false, label, hint }: {
+export function PoolAccountSelect({ localAccountId, suppliedChoices, value, onChange, disabled = false, alwaysShow = false, label, hint }: {
+  localAccountId?: string;
   suppliedChoices?: LaunchPoolChoices;
   value?: string;
   onChange: (accountId: string) => void;
@@ -26,6 +27,7 @@ export function PoolAccountSelect({ suppliedChoices, value, onChange, disabled =
     return () => { cancelled = true; };
   }, [electron, suppliedChoices]);
   const choices = suppliedChoices ?? fetched;
+  if (localAccountId && choices?.apiKeyAccounts?.some(a => a.id === localAccountId)) return null;
   if (!electron || (!alwaysShow && !choices?.accounts.length && !value)) return null;
   const accounts = choices?.accounts ?? [];
   return <label className="field">

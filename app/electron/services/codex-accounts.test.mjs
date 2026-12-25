@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CodexAccounts } from "./codex-accounts.mjs";
+import ipc from "../ipc-contract.cjs";
 import { SessionService } from "./session-service.mjs";
 import { UsageService } from "./usage-service.mjs";
 
@@ -21,6 +22,50 @@ afterEach(() => {
 });
 
 describe("Codex account isolation", () => {
+  it("keeps concurrent keys in distinct keyrings with only metadata in the registry", async () => {
+    const root = temporary(), store = new Map();
+    const baseEnv = { CODEX_HOME: "original", OPENAI_API_KEY: "original-key", OpenAI_Base_URL: "custom", Path: "fixture" };
+    const keyringCommand = async (env, action, key) => {
+      expect(Object.keys(env).sort()).toEqual(["CODEX_HOME", "Path"]);
+      if (action === "save") store.set(env.CODEX_HOME, key);
+      if (action === "check" && !store.has(env.CODEX_HOME)) throw new Error("missing");
+      if (action === "clear") store.delete(env.CODEX_HOME);
+    };
+    const accounts = new CodexAccounts(root, { baseEnv, keyringCommand });
+    const keys = ["sk-proj-fixture-work", "sk-proj-fixture-other"];
+    const [a, b] = await Promise.all(keys.map((key, i) => accounts.addApiKey("Test " + i, key)));
+    const next = new CodexAccounts(root, { baseEnv, keyringCommand });
+    expect(next.environment("default")).toEqual(baseEnv);
+    expect(next.home(a)).not.toBe(next.home(b));
+    expect(store.get(next.home(a))).toBe(keys[0]);
+    expect(store.get(next.home(b))).toBe(keys[1]);
+    expect(next.list()[1]).toMatchObject({ authType: "apiKey", state: "saved" });
+    expect(() => next.beginLogin(a)).toThrow();
+    next.rename(a, "Work");
+    expect(next.isApiKey(a)).toBe(true);
+    const config = fs.readFileSync(path.join(next.home(a), "config.toml"), "utf8");
+    expect(config).toContain('cli_auth_credentials_store = "keyring"');
+    for (const key of keys) expect(config + fs.readFileSync(next.registry, "utf8") + JSON.stringify(next.list())).not.toContain(key);
+    await next.clearApiKey(a);
+    await expect(next.checkApiKey(a)).rejects.toThrow();
+    next.remove(a);
+    await next.checkApiKey(b);
+    expect(store.size).toBe(1);
+  });
+  it("rejects unsafe input and never publishes a failed credential or CLI diagnostic", async () => {
+    const key = "sk-proj-fake-secret", command = "codex_accounts_add_api_key";
+    expect(() => ipc.assertInvokeRequest(command, { label: "Test", apiKey: key })).not.toThrow();
+    expect(() => ipc.assertInvokeRequest(command, { label: "Test", apiKey: key + "\nother" })).toThrow();
+    expect(() => ipc.assertInvokeRequest(command, { label: "Test", apiKey: key, home: "." })).toThrow();
+    const keyringCommand = vi.fn(async () => { throw new Error(key); });
+    const accounts = new CodexAccounts(temporary(), { keyringCommand });
+    await expect(accounts.addApiKey(key, key)).rejects.toThrow();
+    expect(keyringCommand).not.toHaveBeenCalled();
+    await expect(accounts.addApiKey("Test", key)).rejects.not.toThrow(key);
+    expect(accounts.list()).toHaveLength(1);
+    expect(fs.existsSync(accounts.registry)).toBe(false);
+    expect(keyringCommand.mock.calls.at(-1)[1]).toBe("clear");
+  });
   it("uses the native physical account home for external login and session environments", () => {
     const service = new CodexAccounts(temporary(), { baseEnv: { CODEX_HOME: "default-unchanged" } });
     const id = service.create("Store account");

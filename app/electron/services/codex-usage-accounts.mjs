@@ -31,6 +31,7 @@ export class CodexUsageAccounts {
     });
     const byId = new Map(accounts.map(account => [account.id, account]));
     for (const local of [{ id: 'default', label: 'Codex' }, ...this.accounts.accounts]) {
+      if (local.authType === "apiKey") continue; // ChatGPT quotas do not apply to platform billing.
       let identity = null;
       if (this.accounts.login?.id !== local.id) {
         try { identity = storedCodexAccountKey(this.accounts.home(local.id)); } catch { /* unavailable home */ }

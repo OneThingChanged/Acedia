@@ -49,7 +49,6 @@ function ProviderSettings({ provider, sessionNames }: { provider: AccountProvide
   const { text } = useAppLanguage();
   const [defaults, setDefaults] = useState(() => loadAgentDefaults(provider));
   const [failed, setFailed] = useState(false);
-  const [showLocal, setShowLocal] = useState(false);
   useEffect(() => subscribeAgentDefaults(() => setDefaults(loadAgentDefaults(provider))), [provider]);
   const updateDefaults = (patch: Partial<AgentDefaults>) => {
     try {
@@ -70,7 +69,7 @@ function ProviderSettings({ provider, sessionNames }: { provider: AccountProvide
           label={text("새 세션 기본 계정", "Default for new sessions")} />
       </div>
     </div>
-    <AccountsPanel provider={provider} defaultAccountId={selected} onMakeDefault={choose} sessionNames={sessionNames} />
+    <AccountsPanel provider={provider} settingId={claude ? undefined : "accounts.codex.local"} defaultAccountId={selected} onMakeDefault={choose} sessionNames={sessionNames} />
   </>;
   return <>
     {failed && <p className="account-flow-error" role="alert">{text("기본 계정을 저장하지 못했습니다.", "Could not save the default account.")}</p>}
@@ -78,11 +77,10 @@ function ProviderSettings({ provider, sessionNames }: { provider: AccountProvide
       <ClaudeWebSettings />
       {local}
     </> : <>
+      <h3>{text("로컬 로그인 및 API 키", "Local logins and API keys")}</h3>
+      <p className="check-hint">{text("분산을 켜면 브라우저 로그인보다 분산 설정이 우선합니다. API 키 계정은 항상 선택한 키를 사용합니다.", "Routing takes precedence over local browser logins. API key accounts always use the selected key.")}</p>
+      {local}
       <CodexPoolSettings defaults={defaults} updateDefaults={updateDefaults} sessionNames={sessionNames} />
-      <details onToggle={e => setShowLocal(e.currentTarget.open)}>
-        <summary>{text("분산을 끈 경우의 로컬 로그인", "Local logins when routing is off")}</summary>
-        {showLocal && local}
-      </details>
     </>}
   </>;
 }

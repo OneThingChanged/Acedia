@@ -229,16 +229,18 @@ export function UsageStatusBar({
   const barRef = useRef<HTMLElement>(null);
   const pickerTrigger = useRef<HTMLButtonElement | null>(null);
   const [defaults, setDefaults] = useState(() => ({ codex: loadAgentDefaults("codex"), claude: loadAgentDefaults("claude") }));
+  const [apiAccounts, setApiAccounts] = useState<LaunchPoolChoices["apiKeyAccounts"]>([]);
   const [codexRouting, setCodexRouting] = useState(false);
   useEffect(() => subscribeAgentDefaults(() => setDefaults({ codex: loadAgentDefaults("codex"), claude: loadAgentDefaults("claude") })), []);
   useEffect(() => {
     let cancelled = false;
     const refreshRouting = () => void invoke<LaunchPoolChoices>("account_pool_choices", {}).then(choices => {
-      if (!cancelled) setCodexRouting(choices.enabled);
+      if (!cancelled) { setCodexRouting(choices.enabled); setApiAccounts(choices.apiKeyAccounts); }
     }).catch(() => {});
     refreshRouting();
     window.addEventListener("focus", refreshRouting);
-    return () => { cancelled = true; window.removeEventListener("focus", refreshRouting); };
+    window.addEventListener("multiagent:accounts-changed", refreshRouting);
+    return () => { cancelled = true; window.removeEventListener("focus", refreshRouting); window.removeEventListener("multiagent:accounts-changed", refreshRouting); };
   }, []);
   const closePicker = useCallback((restoreFocus = false) => {
     if (restoreFocus) pickerTrigger.current?.focus();
@@ -334,6 +336,8 @@ export function UsageStatusBar({
   const quotaRefreshing = refreshing || summary?.refreshing === true;
   const selectedProviders = selectStatusAccounts(providers, settings);
   const launchAccounts = LAUNCH_PROVIDERS.filter(provider => settings.selectedAccounts === null && settings[provider]).map(provider => {
+    const apiAccount = provider === "codex" && apiAccounts?.find(a => a.id === defaults.codex.codexAccountId);
+    if (apiAccount) return { id: "launch:codex", group: undefined, caption: "Codex · " + apiAccount.label + " · API", provider };
     const routing = provider === "codex" && codexRouting;
     const id = launchDefaultId(provider, routing, defaults[provider]);
     const quota = quotaForLaunchAccount(providers, provider, routing, id);

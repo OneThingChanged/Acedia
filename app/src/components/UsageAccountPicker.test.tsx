@@ -34,6 +34,16 @@ it.each(["codex", "claude"] as const)("uses the chosen %s profile for new local 
   expect(existing[accountKey]).toBe("default");
 });
 
+it("selects a paid profile and can return to routing without including it in automatic assignment", async () => {
+  stubStorage();
+  vi.mocked(invoke).mockResolvedValue({ enabled: true, accounts: [], apiKeyAccounts: [{ id: personal, label: "API" }] });
+  await setLaunchAccountFromPicker("codex", true, personal);
+  expect(loadAgentDefaults("codex").codexAccountId).toBe(personal);
+  await expect(setLaunchAccountFromPicker("codex", true, "")).rejects.toThrow("unavailable");
+  await setLaunchAccountFromPicker("codex", true, "ask-at-start");
+  expect(loadAgentDefaults("codex").codexAccountId).toBe("default");
+});
+
 it("sets the routed launch default and returns to automatic assignment through the same preferences", async () => {
   stubStorage();
   saveAgentDefaults("codex", { ...loadAgentDefaults("codex"), codexSessionAccountMode: "manual", codexAccountId: personal });

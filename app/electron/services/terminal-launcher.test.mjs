@@ -213,6 +213,30 @@ describe("terminal launch lifecycle", () => {
     expect(command).toContain("'off'");
     expect(command).toContain('own-conversation');
   });
+  it("uses only the API key profile on resume even with a pinned routing account", async () => {
+    vi.useFakeTimers();
+    const f = fixture(), accountPoolLaunch = vi.fn();
+    f.providers.codex.isApiKey = () => true;
+    f.providers.codex.checkApiKey = vi.fn();
+    const launch = createTerminalLauncher({ ...f.dependencies, accountPoolLaunch });
+    await launch({ ...f.args, codexPoolAccountId: "pool-pin", initCommand: "codex resume original" });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(f.providers.codex.checkApiKey).toHaveBeenCalledWith("account-a");
+    expect(accountPoolLaunch).not.toHaveBeenCalled();
+    const command = f.processes[0].write.mock.calls[0][0];
+    expect(command).toContain("cli_auth_credentials_store=keyring");
+    expect(command).toContain("forced_login_method=api");
+    expect(f.sessions.get(f.args.id).poolRouted).toBe(false);
+  });
+  it("stops without routing or launching when a keyring is unavailable", async () => {
+    const f = fixture(), accountPoolLaunch = vi.fn();
+    f.providers.codex.isApiKey = () => true;
+    f.providers.codex.checkApiKey = async () => { throw new Error("missing key"); };
+    const launch = createTerminalLauncher({ ...f.dependencies, accountPoolLaunch });
+    await expect(launch(f.args)).rejects.toThrow("missing key");
+    expect(accountPoolLaunch).not.toHaveBeenCalled();
+    expect(f.processes).toHaveLength(0);
+  });
   it('retains generated MCP and worker settings for the native routed server and releases it with the terminal', async () => {
     const f = fixture(); const release = vi.fn();
     const accountPoolLaunch = vi.fn(async () => ({ env: { ACEDIA_CODEX_REMOTE_TOKEN: 'fixture' }, args: ['--remote', 'ws://127.0.0.1:12345'], release }));

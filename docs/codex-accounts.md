@@ -25,11 +25,22 @@ sources:
 # Codex account profiles
 
 For Acedia-managed account routing, see [account pool](account-pool.md).
-When enabled, the local profile still determines CLI home and transcript storage;
+For browser logins, the local profile determines CLI home and transcript storage.
 Acedia selects the upstream account. Local account quotas do not represent the
 server pool.
 
-## User workflow
+## OpenAI API keys (desktop, 1.8.2.118)
+
+1. Select the intended organization and project on [OpenAI Platform](https://platform.openai.com/api-keys) and create a project key.
+2. In **Settings → Accounts & routing → Codex → Add API key**, enter a display name and paste the key into the masked field. Choose **Save key**. This leaves your current login and new-session default unchanged.
+3. Select the named account in a local Codex session. To switch an existing session, deactivate it first, change the Codex account in session properties, save and reopen. The status bar picker changes the default for new sessions.
+4. These accounts use direct API billing even when routing is enabled. A child session inheriting the account also bills that project. Automatic routing never chooses a key. ChatGPT quotas do not indicate API balance. The first request checks provider access. No billable prompt is sent during registration.
+
+The desktop sends the key once over its local IPC bridge to the main process. It uses the native Codex CLI and `login --with-api-key` on stdin in a new profile with OS keyring storage. Only the display name, ID and authentication type return to the account UI. Registration and startup run `login status` without recording CLI output. Missing credentials block startup. Do not put keys in labels, chat, launch arguments, or environment settings.
+
+Removing an API account runs `codex logout` in its own profile and keeps conversation files. Revoke or rotate keys on OpenAI Platform. To replace a key, add a new profile, switch sessions and remove the old one. See [Codex authentication](https://developers.openai.com/codex/auth/).
+
+## Browser login workflow
 
 Open **Settings → Agents → Codex → Login accounts → Add account**, enter a display
 name, and choose **Add and sign in**. Complete browser authentication with the
@@ -46,7 +57,7 @@ The Codex tab also stores the default account for new local sessions.
 Additional accounts can be renamed or removed from their row. Removal returns
 bound sessions and a matching new-session default to Existing login, stops affected
 local sessions, cancels pending login and clears account-scoped resume references.
-It preserves local credential/transcript files and other accounts. See
+Browser login removal preserves local credential and transcript files and other accounts. See
 [account editing and removal](account-registration.md#이름-변경과-삭제).
 Select or override the account when creating a local project or session. For an existing
 session, deactivate it first and select the account under **Session properties
@@ -75,20 +86,20 @@ when unset. Additional profiles live under Electron's user-data directory:
 `codex-accounts/<uuid>/.codex`. Development and installed applications use
 different user-data directories; accounts registered in the development app
 must be registered and authenticated again in the installed app. The registry
-contains only UUIDs and labels.
+contains UUIDs, labels and optional authentication and removal markers.
 Store/MSIX virtualizes the logical AppData directory into the package's
 `LocalCache/Roaming` tree. Added profile homes use `fs.realpathSync.native` before
 passing `CODEX_HOME` to the external CLI, and the same physical home is used for
 session startup, transcript lookup, and quota attribution. Ordinary
 `fs.realpathSync` leaves the logical Store path unchanged on Windows and is not
 sufficient here. The existing/default login home is not rewritten.
-Authentication remains in each profile's Codex-managed `auth.json`; credentials
+Browser authentication remains in each profile's Codex-managed `auth.json`. Credentials
 and OAuth process output are never returned to the renderer or written to the
 application logs by this integration. Only the selected stored email is returned
 as local metadata. Login status indicates saved credentials, not a live validation
 of token expiry or account identity.
 
-Each additional profile receives its own `CODEX_HOME` and uses file credential
+Each additional browser profile receives its own `CODEX_HOME` and uses file credential
 storage. Managed CLI launches also override `cli_auth_credentials_store=file`
 and remove inherited API-key/access-token environment variables. The default
 profile's environment is unchanged. Global settings, skills, plugins, and login

@@ -23,7 +23,7 @@ export function accountBlockMessage(reason: string | undefined, retryAt: number 
 }
 
 export type LaunchPoolAccount = { id: string; label: string; available: boolean; reason?: string; retryAt?: number };
-export type LaunchPoolChoices = { enabled: boolean; accounts: LaunchPoolAccount[] };
+export type LaunchPoolChoices = { apiKeyAccounts?: { id: string; label: string }[]; enabled: boolean; accounts: LaunchPoolAccount[] };
 type LaunchDefaults = Pick<AgentDefaults, "codexSessionAccountMode">;
 
 export function sessionLaunchAccountDecision(choices: LaunchPoolChoices, defaults: LaunchDefaults, sessionAccountId?: string) {

@@ -25,6 +25,7 @@ export type RuntimeCommand =
   | "account_pool_manage"
   | "claude_web_settings"
   | "codex_accounts_create"
+  | "codex_accounts_add_api_key"
   | "claude_accounts_create"
   | "codex_accounts_login"
   | "claude_accounts_login"

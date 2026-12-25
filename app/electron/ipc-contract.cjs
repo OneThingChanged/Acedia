@@ -28,6 +28,7 @@ const INVOKE_COMMANDS = Object.freeze([
   "account_pool_manage",
   "claude_web_settings",
   "codex_accounts_create",
+  "codex_accounts_add_api_key",
   "claude_accounts_create",
   "codex_accounts_login",
   "claude_accounts_login",
@@ -525,6 +526,10 @@ function assertInvokeRequest(command, rawArgs) {
     case "claude_accounts_remove":
       if (typeof args.accountId !== "string" || !SESSION_STORAGE_ID_RE.test(args.accountId)) throw new TypeError("Select an additional account");
       break;
+    case "codex_accounts_add_api_key":
+      if (Object.keys(args).some(key => !["label", "apiKey"].includes(key)) ||
+        typeof args.apiKey !== "string" || !/^sk-[a-zA-Z0-9_-]{12,1021}$/.test(args.apiKey)) throw new TypeError("Invalid OpenAI API key format");
+      // falls through
     case "codex_accounts_create":
     case "claude_accounts_create":
       if (typeof args.label !== "string" || !args.label.trim() || args.label.length > 80) throw new TypeError("Invalid Codex account label");

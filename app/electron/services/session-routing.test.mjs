@@ -18,6 +18,15 @@ function fixture(extra = {}) {
     save: (accountId = 'new', expectedAccountId = null) => service.handle({ sessionId: agent.id, accountId, expectedAccountId }),
     ack: () => ({ ...dispatch.mock.calls.at(-1)[0], ok: true }) };
 }
+it('makes direct API key profiles unavailable to routing edits', async () => {
+  const f = fixture({ codexAccountId: 'direct', codexPoolAccountId: 'old' });
+  f.service.isApiKey = id => id === 'direct';
+  f.active.add('target');
+  expect(f.service.read('target')).toMatchObject({ supportsRouting: false, canEdit: false, preferredAccountId: null,
+    runningMode: 'direct', accounts: [] });
+  await expect(f.save()).rejects.toThrow();
+  expect(f.dispatch).not.toHaveBeenCalled();
+});
 it('reads OFFLINE preferences and minimal account choices without changing or exposing credentials', async () => {
   const f = fixture({ codexPoolAccountId: 'old' });
   expect(await f.service.handle({ sessionId: 'target' })).toEqual({ sessionId: 'target', aiToolId: 'codex',

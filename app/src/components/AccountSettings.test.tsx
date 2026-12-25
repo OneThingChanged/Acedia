@@ -12,10 +12,12 @@ it("shows only the selected account's session names and escapes project and sess
   expect(renderToStaticMarkup(<AccountSessions ids={[]} names={names} />)).toBe("");
 });
 
-it("opens routing accounts without mounting unrelated local login flows", () => {
+it("offers Codex API keys alongside routing without mounting Claude settings", () => {
   const html = renderToStaticMarkup(<AccountSettings navigation={null} />);
   expect(html).toContain('data-setting-id="accounts.codex.pool"');
-  expect(html).not.toContain('data-account-provider=');
+  expect(html).toContain('data-account-provider="codex"');
+  expect(html).toMatch(/API 키 추가|Add API key/);
+  expect(html).not.toContain('type="password"');
   expect(html).not.toContain('data-setting-id="accounts.claude.web"');
 });
 
@@ -25,5 +27,6 @@ it("opens Claude settings directly from a search and separates web access from d
   expect(html).toContain('data-setting-id="accounts.claude.default"');
   expect(html).toContain('data-account-provider="claude"');
   expect(html).toContain('value="automatic"');
+  expect(html).not.toMatch(/API 키 추가|Add API key/);
   expect(html).not.toContain('data-setting-id="accounts.codex.pool"');
 });

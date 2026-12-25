@@ -8,9 +8,9 @@ const accountId = value => value === null || validId(value);
 // Only the next-launch pin is edited. A live CLI's assignment and in-flight
 // requests remain owned by AccountPool until an explicit stop/start.
 export class SessionRouting {
-  constructor({ agentFor, active, pool, writable = () => true, lock = () => {}, unlock = () => {},
+  constructor({ agentFor, active, pool, isApiKey = () => false, writable = () => true, lock = () => {}, unlock = () => {},
     dispatch, verifySaved, timeoutMs = 15000 }) {
-    Object.assign(this, { agentFor, active, pool, writable, lock, unlock, dispatch, verifySaved, timeoutMs });
+    Object.assign(this, { agentFor, active, pool, isApiKey, writable, lock, unlock, dispatch, verifySaved, timeoutMs });
     this.pending = new Map();
   }
   read(id) {
@@ -26,12 +26,12 @@ export class SessionRouting {
         runningAccountId: active ? accountId : null, accounts: [],
         appliesOn: 'next_start', restartRequired: active, background: true };
     }
-    const supportsRouting = agent.aiToolId === 'codex' && !agent.sshHostId;
+    const supportsRouting = agent.aiToolId === 'codex' && !agent.sshHostId && !this.isApiKey(agent.codexAccountId);
     const info = supportsRouting ? this.pool(id) : { enabled: false, writable: false, accounts: [] };
     const active = this.active(id);
     return { sessionId: id, aiToolId: agent.aiToolId, supportsRouting,
       canEdit: supportsRouting && !agent.detached && info.writable && this.writable(id),
-      active, enabled: info.enabled === true, preferredAccountId: agent.codexPoolAccountId || null,
+      active, enabled: info.enabled === true, preferredAccountId: supportsRouting ? agent.codexPoolAccountId || null : null,
       runningMode: !active ? 'inactive' : info.routed ? 'routed' : 'direct',
       runningAccountId: active && info.routed ? info.assignedAccountId || null : null,
       accounts: info.accounts.map(a => ({ id: a.id, label: a.label, available: a.available === true })),
