@@ -859,6 +859,56 @@ export class AccountPool {
       }
     }
   }
+  async manage(b, local = false) {
+    switch (b.action) {
+      case 'retry_storage': return this.retryStorage();
+      case 'create': return this.create(b.label);
+      case 'login': return this.beginLogin(b.id, b.method ?? (local ? 'browser' : 'device'));
+      case 'cancel': return this.cancelLogin(b.id);
+      // Another surface may have changed participation since the editor opened.
+      case 'rename': {
+        if (typeof b.label !== 'string' || !b.label.trim() || b.label.length > 80) throw fail('계정 이름은 1~80자로 입력하세요.');
+        this.account(b.id).label = b.label.trim();
+        return this.persist();
+      }
+      case 'update': return this.update(b.id, b.enabled, b.label);
+      case 'remove': return this.remove(b.id);
+      case 'refresh': await this.credentials(b.id, false, true); return;
+      case 'refresh_all': return this.refreshAll();
+      case 'configure': return this.setEnabled(b.enabled);
+      default: throw fail('지원하지 않는 작업입니다.');
+    }
+  }
+  // Settings needs neither session histories nor OAuth URLs. Open only the
+  // provider URL validated by beginLogin, never a renderer-supplied target.
+  async desktopSettings(request, openLogin) {
+    try {
+      if (request.action !== 'list') {
+        const result = await this.manage(request, true);
+        if (request.action === 'login' && result?.url) {
+          try { await openLogin(result.url); }
+          catch {
+            if (this.jobs.get(request.id)?.public === result) await this.cancelLogin(request.id);
+            throw fail('브라우저를 열지 못했습니다. 다시 로그인하세요.');
+          }
+        }
+      }
+      this.guardReadable();
+      return {
+        enabled: this.state.enabled, writable: !this.storageError,
+        refreshing: !!this.quotaRefresh?.running,
+        accounts: this.state.accounts.map(a => ({
+          id: a.id, label: a.label, email: a.email || null, enabled: a.enabled,
+          state: this.jobs.has(a.id) ? 'login_pending' : a.status,
+          error: a.status === 'login_failed' ? a.loginError || null : null,
+          deviceCode: this.jobs.get(a.id)?.public?.code || null,
+          active: this.activeRequests(a.id), ...this.accountAvailability(a),
+        })),
+      };
+    } catch (error) {
+      throw new Error(error.status ? error.message : '계정 작업에 실패했습니다. Codex CLI와 저장 공간을 확인하세요.');
+    }
+  }
   async api(req, res, url, { readJson, allowed, admin = true, local = false }) {
     if (url.pathname !== '/api/account-pool') return false;
     try {
@@ -868,18 +918,7 @@ export class AccountPool {
       if (!allowed()) throw fail('다른 사이트의 요청은 허용하지 않습니다.', 403);
       if (!String(req.headers['content-type']).startsWith('application/json')) throw fail('JSON 요청이 필요합니다.', 415);
       const b = await readJson(req);
-      switch (b.action) {
-        case 'retry_storage': this.retryStorage(); break;
-        case 'create': this.create(b.label); break;
-        case 'login': await this.beginLogin(b.id, b.method ?? (local ? 'browser' : 'device')); break;
-        case 'cancel': await this.cancelLogin(b.id); break;
-        case 'update': this.update(b.id, b.enabled, b.label); break;
-        case 'remove': this.remove(b.id); break;
-        case 'refresh': await this.credentials(b.id, false, true); break;
-        case 'refresh_all': this.refreshAll(); break;
-        case 'configure': await this.setEnabled(b.enabled); break;
-        default: throw fail('지원하지 않는 작업입니다.');
-      }
+      await this.manage(b, local);
       json(res, 200, { ...this.snapshot(), defaultLoginMethod: local ? 'browser' : 'device' });
     } catch (error) { if (!res.headersSent) json(res, error.status || 400, { error: error.status ? error.message : '계정 작업에 실패했습니다. Codex CLI와 저장 공간을 확인하세요.' }); }
     return true;

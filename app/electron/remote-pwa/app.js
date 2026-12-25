@@ -10,7 +10,7 @@ import { createImageZoom } from './image-zoom.js';
 import { createImageAnnotation } from './image-annotation.js';
 import { createSessionModelEditor } from './session-model.js';
 import { createSessionNotes } from './session-notes.js';
-import { createAccountPoolView } from './account-pool.js';
+import { createAccountPoolView, usageRoute, setUsageRoute } from './account-pool.js';
 import { createSessionUsageView } from './usage-sessions.js';
 import { createTaskFlowView, taskDelegationRequest } from './task-flow.js';
 import { t, getLanguage, setLanguage, bindShellTranslations } from "./i18n.js";
@@ -62,6 +62,7 @@ const ui = {
   mobileHostingButton: $("#mobileHostingButton"),
   documentProjectCount: $("#documentProjectCount"),
   usageButton: $("#usageButton"),
+  accountsButton: $("#accountsButton"),
   usageProviderCount: $("#usageProviderCount"),
   searchInput: $("#searchInput"),
   screensSection: $("#screensSection"),
@@ -389,7 +390,12 @@ const sessionUsageView = createSessionUsageView(document.querySelector('#session
 });
 const accountPoolView = createAccountPoolView(document.querySelector('#accountPoolView'), {
   onViewChange: view => sessionUsageView.setVisible(view === 'sessions'),
-  onChange: () => { if (selection.type === "usage") void usageView.load(false); },
+  onNavigate: () => {
+    updateUrl({ push: true });
+    renderSelection();
+    if (accountPoolView.view() === "history") usageView.refreshIfIdle();
+  },
+  onChange: () => { if (selection.type === "usage" && accountPoolView.view() === "history") usageView.refreshIfIdle(); },
   sessionLabel: (id) => {
     const agent = agentMap().get(id);
     return agent ? `${projectName(agent)} · ${text(agent.name || agent.id)}` : id;
@@ -508,7 +514,7 @@ let filePreviewImageAgentId = "";
 let htmlPreviewLaunch = null;
 const usageView = createUsageView({
   ui,
-  isSelected: () => selection.type === "usage",
+  isSelected: () => selection.type === "usage" && accountPoolView.view() === "history",
   isSessionsView: () => accountPoolView.view() === "sessions",
   isPageActive: () => nativePageActive,
 });
@@ -912,6 +918,7 @@ function updateUrl({ push = false } = {}) {
   url.searchParams.delete("docs");
   url.searchParams.delete("file");
   url.searchParams.delete("usage");
+  setUsageRoute(url, selection.type === "usage" ? accountPoolView.view() : null, accountPoolView.provider());
   url.searchParams.delete("hosting");
   url.searchParams.delete('tasks');
   if (selection.type === 'tasks') url.searchParams.set('tasks', '1');
@@ -1174,7 +1181,7 @@ function renderNavigation() {
   ui.resetSessionFilter.hidden = activeFilter === "all" && !query && Object.values(childSessionVisibility).every(Boolean);
   ui.overviewButton.classList.toggle("selected", selection.type === "monitor");
   ui.documentsButton.classList.toggle("selected", selection.type === "documents");
-  ui.usageButton.classList.toggle("selected", selection.type === "usage");
+  syncUsageNavigation();
   ui.hostingButton.classList.toggle("selected", selection.type === "hosting");
   ui.mobileHostingButton.classList.toggle("active", selection.type === "hosting");
 }
@@ -2710,7 +2717,7 @@ function renderSelection() {
   ui.documentsView.hidden = selection.type !== "documents";
   if (ui.documentsView.hidden) ui.documentMarkdown.querySelectorAll("video").forEach(video => video.pause());
   ui.usageView.hidden = selection.type !== "usage";
-  if (selection.type !== "usage") accountPoolView.leave(); else accountPoolView.enter();
+  syncAccountVisibility();
   if (selection.type !== 'usage') sessionUsageView.leave(); else sessionUsageView.enter();
   ui.hostingView.hidden = selection.type !== "hosting";
   if (selection.type === "hosting" && !hostingLoaded) { hostingLoaded = true; void hosting.load(); }
@@ -2719,7 +2726,7 @@ function renderSelection() {
   if (selection.type === "monitor") renderMonitor();
   if (selection.type === "screen") renderScreen();
   if (selection.type === "documents") renderDocuments();
-  if (selection.type === "usage") {
+  if (selection.type === "usage" && accountPoolView.view() === "history") {
     usageView.render();
   }
   usageView.schedule();
@@ -2732,7 +2739,7 @@ function renderSelection() {
   ui.chatButton.setAttribute('aria-current', ['session','screen','monitor'].includes(selection.type) ? 'page' : 'false');
   ui.overviewButton.classList.toggle("selected", selection.type === "monitor");
   ui.documentsButton.classList.toggle("selected", selection.type === "documents");
-  ui.usageButton.classList.toggle("selected", selection.type === "usage");
+  syncUsageNavigation();
   ui.hostingButton.classList.toggle("selected", selection.type === "hosting");
   ui.mobileHostingButton.classList.toggle("active", selection.type === "hosting");
   ui.mobileMonitorButton.classList.toggle("active", selection.type === "monitor");
@@ -2839,14 +2846,31 @@ function selectHosting() {
   updateUrl({ push: true }); renderNavigation(); renderSelection(); closeSidebar();
 }
 
-function selectUsage() {
+function syncAccountVisibility() {
+  if (selection.type === "usage" && nativePageActive && !document.hidden) accountPoolView.enter();
+  else accountPoolView.leave();
+}
+
+function syncUsageNavigation() {
+  const selected = selection.type === "usage";
+  const accounts = accountPoolView.view() === "accounts";
+  ui.usageButton.classList.toggle("selected", selected && !accounts);
+  ui.accountsButton.classList.toggle("selected", selected && accounts);
+  ui.usageView.classList.toggle("accounts-mode", accounts);
+  const title = document.getElementById("usageTitle");
+  const label = t(accounts ? "계정 및 분산" : "사용량");
+  if (title.textContent !== label) title.textContent = label;
+}
+
+function selectUsage(view = "history") {
+  accountPoolView.select(view);
   selection = { type: "usage", id: null };
   returnScreenId = null;
   updateUrl({ push: true });
   renderNavigation();
   renderSelection();
   closeSidebar();
-  usageView.refreshIfStale();
+  if (view === "history") usageView.refreshIfStale();
 }
 
 function conversationId(agent) { return agent?.hook?.session_id || agent?.lastSessionId || chatHistoryStore.get(agent?.id)?.sessionId || undefined; }
@@ -4892,7 +4916,8 @@ ui.sessionDocumentsButton.addEventListener('click', () => selectDocuments(select
 ui.documentRawButton.addEventListener('click', () => { documentRaw = !documentRaw; renderDocumentPreview(); });
 ui.overviewButton.addEventListener("click", () => selectMonitor("all"));
 ui.documentsButton.addEventListener("click", () => selectDocuments(selection.type === "documents" ? selection.id : null));
-ui.usageButton.addEventListener("click", selectUsage);
+ui.usageButton.addEventListener("click", () => selectUsage());
+ui.accountsButton.addEventListener("click", () => selectUsage("accounts"));
 ui.hostingButton.addEventListener("click", selectHosting);
 ui.mobileHostingButton.addEventListener("click", selectHosting);
 ui.summaryGrid.addEventListener("click", (event) => {
@@ -5364,7 +5389,7 @@ ui.logoutButton.addEventListener("click", async () => {
 ui.mobileMonitorButton.addEventListener("click", () => selectMonitor("all"));
 ui.mobileSessionsButton.addEventListener("click", () => openSidebar());
 ui.mobileDocumentsButton.addEventListener("click", () => selectDocuments(selection.type === "documents" ? selection.id : null));
-ui.mobileUsageButton.addEventListener("click", selectUsage);
+ui.mobileUsageButton.addEventListener("click", () => selectUsage());
 
 addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
@@ -5382,6 +5407,10 @@ addEventListener("popstate", (event) => {
   const previousDocumentKey = `${selection.type}:${selection.id || ""}:${selectedDocumentPath || ""}`;
   activeFilter = normalizeSessionFilter(url.searchParams.get("filter"));
   selection = selectionFromUrl(url);
+  if (selection.type === "usage") {
+    const route = usageRoute(url);
+    accountPoolView.select(route.view, route.provider);
+  }
   selectedDocumentPath = selection.type === "documents" ? (url.searchParams.get("file") || null) : null;
   const nextDocumentKey = `${selection.type}:${selection.id || ""}:${selectedDocumentPath || ""}`;
   if (previousDocumentKey !== nextDocumentKey) {
@@ -5406,6 +5435,7 @@ addEventListener("popstate", (event) => {
   }
 });
 document.addEventListener("visibilitychange", () => {
+  syncAccountVisibility();
   sessionUsageView.activityChanged();
   usageView.schedule();
   if (!document.hidden && nativePageActive) {
@@ -5431,6 +5461,7 @@ addEventListener("multiagent:native-visibility", (event) => {
   const active = event.detail?.active !== false;
   if (nativePageActive === active) return;
   nativePageActive = active;
+  syncAccountVisibility();
   sessionUsageView.activityChanged();
   usageView.schedule();
   document.documentElement.dataset.nativeActive = active ? "true" : "false";

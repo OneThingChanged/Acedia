@@ -194,6 +194,20 @@ describe("Electron IPC contract", () => {
   it("validates a session account lookup without accepting arbitrary providers or account paths", () => {
     expect(contract.assertInvokeRequest("account_session_status", { id: "session", aiToolId: "codex", accountId: "default" })).toMatchObject({ id: "session" });
     expect(contract.assertInvokeRequest("account_pool_choices", {})).toEqual({});
+    const id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    for (const command of ["account_pool_manage", "claude_web_settings"]) {
+      expect(contract.assertInvokeRequest(command, { action: "list" })).toEqual({ action: "list" });
+      expect(contract.assertInvokeRequest(command, { action: "configure", enabled: true }).enabled).toBe(true);
+      for (const body of [{ action: "configure", enabled: "false" }, { action: "list", id }, { action: "__proto__" }]) {
+        expect(() => contract.assertInvokeRequest(command, body)).toThrow();
+      }
+    }
+    expect(contract.assertInvokeRequest("account_pool_manage", { action: "login", id, method: "device" }).id).toBe(id);
+    expect(() => contract.assertInvokeRequest("claude_web_settings", { action: "remove", id })).toThrow();
+    for (const body of [{ action: "create", label: " " }, { action: "update", id }, { action: "remove", id: "../" },
+      { action: "login", id, method: "browser", url: "https://example.org/" }, { action: "login", id, method: "other" }]) {
+      expect(() => contract.assertInvokeRequest("account_pool_manage", body)).toThrow();
+    }
     expect(() => contract.assertInvokeRequest("account_session_status", { id: "session", aiToolId: "codex", accountId: "default", codexPoolAccountId: "../outside" })).toThrow();
     expect(() => contract.assertInvokeRequest("account_session_status", { id: "session", aiToolId: "agy", accountId: "default" })).toThrow();
     expect(() => contract.assertInvokeRequest("account_session_status", { id: "session", aiToolId: "codex", accountId: "../other" })).toThrow();

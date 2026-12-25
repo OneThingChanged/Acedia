@@ -1,0 +1,24 @@
+.routing-settings .agent-settings-tablist button[aria-pressed="true"] {
+  color: var(--app-accent, #58a6ff);
+  border-bottom: 2px solid currentColor;
+}
+.routing-settings .agent-settings-card { margin: 12px 0; }
+.routing-settings .agent-row-sub, .routing-settings .account-flow-success {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.routing-settings summary { cursor: pointer; padding: 6px 0; color: var(--app-accent, #58a6ff); }
+.routing-settings .routing-profile { flex-wrap: wrap; gap: 10px; font-size: 13px; overflow-wrap: anywhere; }
+.routing-profile > div, .routing-profile details { min-width: 0; }
+.routing-profile .account-list-actions { max-width: 100%; }
+.routing-profile code { user-select: all; font-size: 15px; }
+.routing-settings .account-list-actions input {
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 10px;
+  color: var(--app-text);
+  background: var(--app-panel);
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+}

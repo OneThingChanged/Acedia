@@ -7,10 +7,11 @@ function reject(statusCode, message) {
 }
 
 export class RemoteClaudeAccounts {
-  constructor({ directory, accounts, beginLogin }) {
+  constructor({ directory, accounts, beginLogin, routingChoices }) {
     this.file = path.join(directory, "claude-web-accounts.json");
     this.accounts = accounts;
     this.beginLogin = beginLogin;
+    this.routingChoices = routingChoices;
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, "utf8"));
       if (typeof saved?.enabled !== "boolean") throw new Error("Invalid setting");
@@ -22,6 +23,7 @@ export class RemoteClaudeAccounts {
   }
 
   configure(enabled) {
+    if (this.loadError) throw reject(503, "Claude multi-account settings could not be read.");
     if (typeof enabled !== "boolean") throw reject(400, "Invalid Claude multi-account setting.");
     fs.writeFileSync(this.file + ".tmp", JSON.stringify({ enabled }), { mode: 0o600 });
     fs.renameSync(this.file + ".tmp", this.file);
@@ -29,10 +31,20 @@ export class RemoteClaudeAccounts {
   }
 
   snapshot() {
+    // Use the same local quota cache and launch reservations as the router.
+    // A missing usage database should not block sign-in or account selection.
+    let choices;
+    try { choices = this.routingChoices?.(); } catch { /* optional diagnostics */ }
+    const byId = new Map(choices?.map(choice => [choice.id, choice]));
     return {
       canManage: true,
       enabled: this.enabled,
-      accounts: this.accounts.list().map(({ id, label, state }) => ({ id, label, state })),
+      accounts: this.accounts.list().map(({ id, label, state }) => {
+        const choice = byId.get(id);
+        if (!choice) return { id, label, state };
+        return { id, label, state, active: choice.active, usage: choice.usage,
+          available: choice.available && (choice.usage ?? 0) < 100 };
+      }),
     };
   }
 

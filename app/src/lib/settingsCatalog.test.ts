@@ -10,6 +10,9 @@ describe("settings search catalog", () => {
     expect(ids("환경 변수")).toEqual(ids("환경변수"));
     expect(ids(" CLAUDE   environment ")).toEqual(["agents.claude.env"]);
     expect(ids("codex 기본 계정")[0]).toBe("agents.codex.defaultAccount");
+    expect(ids("Codex 분산 계정")[0]).toBe("accounts.codex.pool");
+    expect(ids("Claude 웹 계정")[0]).toBe("accounts.claude.web");
+    expect(ids("Claude 자동 분산")).toContain("accounts.claude.default");
     expect(ids("수동")).toContain("agents.codex.sessionAccountMode");
     expect(ids("자동 시작 기본 계정")[0]).toBe("agents.codex.automaticPoolAccount");
     expect(ids("codex Dangerous 모드 기본값")[0]).toBe("agents.codex.dangerous");

@@ -33,6 +33,24 @@ sources:
 
 # Claude account profiles
 
+## Accounts & routing in 1.8.2.116
+
+Open **Settings → Accounts & routing → Claude**. Add and sign in to each local
+login, then choose a default account or **Automatic routing**. These controls
+share the profiles and new-session policy with **Settings → Agents → Claude**.
+The desktop settings work with both web servers stopped.
+
+**Account selection in Remote & Dashboard** controls whether a web owner can
+register accounts and select a login when starting a local Claude session.
+It has no effect on the desktop default, live terminals, or saved assignments.
+In the web sidebar choose **Accounts & routing → Claude**. Complete sign-in on
+the host PC. The account cards show eligibility, running and starting terminals,
+and the smallest remaining percentage across recent common quota windows.
+The launch decision also considers model-specific limits. A missing snapshot
+is displayed without a guessed percentage. The account tabs can be bookmarked
+with `?usage=1&accounts=claude`. Guests cannot read the account inventory or
+change the web switch.
+
 ## Automatic routing in 1.8.2.115
 
 1. In **Settings → Agents → Claude → Login accounts**, sign in to the local accounts you want to use. Automatic mode can use any eligible login on this PC. Use a fixed account for projects that must stay under one login.
@@ -157,7 +175,7 @@ binding, and the transcript catalog includes all managed Claude roots.
 Usage history includes locally indexed transcripts. Quota refresh uses each
 profile's own saved credential and stores separate windows under account-specific
 keys, labeled with the account name. An unavailable credential keeps the previous
-snapshot. No token refresh or automatic account rotation is performed.
+snapshot. Quota collection does not refresh tokens or change account assignments. Opt-in handoffs use the interruption checks above.
 
 Registered profiles appear individually in the status bar and Account quotas,
 including profiles without a started session. Missing snapshots show a pending

@@ -1,9 +1,10 @@
 import { COMMAND_DEFINITIONS } from "./commandRegistry";
 import { toolForId } from "../types";
 
-export type SettingsCategory = "collector" | "idle" | "status" | "commands" | "browser" | "general" | "language" | "agents" | "terminal" | "data" | "shortcuts" | "hooks" | "dashboard" | "remote" | "vcs" | "ssh" | "about";
+export type SettingsCategory = "accounts" | "collector" | "idle" | "status" | "commands" | "browser" | "general" | "language" | "agents" | "terminal" | "data" | "shortcuts" | "hooks" | "dashboard" | "remote" | "vcs" | "ssh" | "about";
 type Copy = readonly [string, string];
 export const SETTINGS_CATEGORIES: Record<SettingsCategory, Copy> = {
+  accounts: ["계정 및 분산", "Accounts & routing"],
   collector: ["사용량 수집 서버", "Usage collector"],
   idle: ["유휴 세션", "Idle sessions"],
   status: ["상태 표시줄", "Status bar"],
@@ -84,6 +85,9 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     ["rightClickToPaste", "우클릭으로 붙여넣기", "Right-click to paste", "클립보드 clipboard"],
   ].map(([id, ko, en, keywords]) => entry("terminal." + id, "terminal", ko, en, "terminal", keywords)),
   entry("terminal.reset", "terminal", "터미널 기본값 복원", "Restore terminal defaults", "action", "초기화 reset"),
+  entry("accounts.codex.pool", "accounts", "Codex 분산 계정", "Codex routing accounts", "action", "계정 추가 관리 참여 제외 로그인 자동 분산 remote dashboard account pool login device code", { agentTab: "codex" }),
+  entry("accounts.claude.web", "accounts", "Claude 웹 계정 선택", "Claude web accounts", "action", "멀티계정 계정 추가 로그인 리모트 대시보드 remote dashboard multi-account", { agentTab: "claude" }),
+  entry("accounts.claude.default", "accounts", "Claude 새 세션 계정", "Claude new session account", "newLocal", "자동 분산 기본 계정 auto routing", { agentTab: "claude" }),
   entry("agents.common.usage", "agents", "작업표시줄 사용량 표시", "Show usage status bar", "app", "quota 한도 하단", { agentTab: "common" }),
   entry("agents.common.installation", "agents", "설치 상태", "Installation status", "action", "도구 감지 설치 경로 detected CLI", { agentTab: "common" }),
   ...["codex", "claude", "agy", "qwen", "cline"].flatMap(tool => {

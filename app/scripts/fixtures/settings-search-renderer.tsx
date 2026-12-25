@@ -22,6 +22,8 @@ if (!localStorage.getItem("multiagent.appLanguage.v1")) localStorage.setItem("mu
 window.multiAgentElectron = {
   invoke: async (command, args) => {
     window.fixtureCalls.push({ command, args });
+    if (command === "account_pool_manage" && args.action === "list") return { enabled: false, writable: true, refreshing: false, accounts: [] };
+    if (command === "claude_web_settings" && args.action === "list") return { enabled: false };
     if (command === 'app_startup_get') return structuredClone(window.fixtureStartup);
     if (command === 'app_startup_set') {
       if (window.fixtureStartupError) throw new Error('Fixture Windows startup rejected');

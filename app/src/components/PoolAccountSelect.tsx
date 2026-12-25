@@ -4,7 +4,8 @@ import { invoke } from "../platform/runtime";
 import { isElectronRuntime } from "../platform/electronBridge";
 import { accountBlockMessage, type LaunchPoolChoices } from "../lib/sessionLaunchAccount";
 
-export function PoolAccountSelect({ value, onChange, disabled = false, alwaysShow = false, label, hint }: {
+export function PoolAccountSelect({ suppliedChoices, value, onChange, disabled = false, alwaysShow = false, label, hint }: {
+  suppliedChoices?: LaunchPoolChoices;
   value?: string;
   onChange: (accountId: string) => void;
   disabled?: boolean;
@@ -13,17 +14,18 @@ export function PoolAccountSelect({ value, onChange, disabled = false, alwaysSho
   hint?: string;
 }) {
   const { text } = useAppLanguage();
-  const [choices, setChoices] = useState<LaunchPoolChoices | null>(null);
+  const [fetched, setChoices] = useState<LaunchPoolChoices | null>(null);
   const [loadError, setLoadError] = useState(false);
   const electron = typeof window !== "undefined" && isElectronRuntime();
   useEffect(() => {
-    if (!electron) return;
+    if (!electron || suppliedChoices) return;
     let cancelled = false;
     void invoke<LaunchPoolChoices>("account_pool_choices", {}).then(result => {
       if (!cancelled) setChoices(result);
     }).catch(() => { if (!cancelled) { setChoices(null); setLoadError(true); } });
     return () => { cancelled = true; };
-  }, [electron]);
+  }, [electron, suppliedChoices]);
+  const choices = suppliedChoices ?? fetched;
   if (!electron || (!alwaysShow && !choices?.accounts.length && !value)) return null;
   const accounts = choices?.accounts ?? [];
   return <label className="field">
@@ -41,6 +43,6 @@ export function PoolAccountSelect({ value, onChange, disabled = false, alwaysSho
     {alwaysShow && !choices && <span className="check-hint" role={loadError ? "alert" : "status"}>{loadError
       ? text("분산 계정을 불러오지 못했습니다. 설정을 다시 열어 주세요.", "Could not load routed accounts. Reopen settings to retry.")
       : text("불러오는 중…", "Loading…")}</span>}
-    {alwaysShow && choices && !choices.enabled && <span className="check-hint">{text("계정 분산이 꺼져 있습니다. Usage에서 분산을 켜면 적용됩니다.", "Account routing is off. Enable routing in Usage to apply this setting.")}</span>}
+    {alwaysShow && choices && !choices.enabled && <span className="check-hint">{text("계정 분산이 꺼져 있습니다. 설정의 계정 및 분산에서 켜면 적용됩니다.", "Account routing is off. Enable it in Settings → Accounts & routing.")}</span>}
   </label>;
 }

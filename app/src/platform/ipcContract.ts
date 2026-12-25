@@ -22,6 +22,8 @@ export type RuntimeCommand =
   | "claude_accounts_list"
   | "account_session_status"
   | "account_pool_choices"
+  | "account_pool_manage"
+  | "claude_web_settings"
   | "codex_accounts_create"
   | "claude_accounts_create"
   | "codex_accounts_login"

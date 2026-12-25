@@ -41,6 +41,48 @@ async function sendRequest(pool, launch, overrides = {}) {
   return { response, text: await response.text() };
 }
 describe('Acedia account pool', () => {
+  it('uses one account registry for desktop settings and owner web commands without exporting private data', async () => {
+    const { pool } = fixture();
+    const id = add(pool, 'Personal');
+    const settings = request => pool.desktopSettings(request, () => { throw Error('unexpected login'); });
+    await settings({ action: 'configure', enabled: true });
+    await settings({ action: 'update', id, enabled: false });
+    const result = await settings({ action: 'rename', id, label: 'Work' });
+    expect(result.accounts[0]).toMatchObject({ label: 'Work', available: false, reason: 'account-disabled' });
+    expect(pool.snapshot().accounts[0]).toMatchObject({ label: 'Work', enabled: false });
+    expect(result).not.toHaveProperty('sessions');
+    expect(JSON.stringify(result)).not.toContain(pool.account(id).auth);
+    const response = { writeHead() {}, end(body) { this.body = JSON.parse(body); } };
+    await pool.api({ method: 'POST', headers: { 'content-type': 'application/json' } }, response,
+      new URL('http://localhost/api/account-pool'), { admin: true, allowed: () => true,
+        readJson: async () => ({ action: 'update', id, enabled: true }) });
+    expect((await settings({ action: 'list' })).accounts[0].available).toBe(true);
+    expect((await settings({ action: 'rename', id, label: 'Renamed' })).accounts[0].enabled).toBe(true);
+    const created = await settings({ action: 'create', label: 'Another' });
+    const second = created.accounts[1];
+    expect(second.state).toBe('login_required');
+    await expect(settings({ action: 'update', id: second.id, enabled: true })).rejects.toThrow();
+    await settings({ action: 'remove', id: second.id });
+    expect(pool.choices().accounts.map(a => a.id)).toEqual([id]);
+  });
+  it('keeps sign-in links in the main process and cancels the right job if opening fails', async () => {
+    const { pool } = fixture();
+    const id = pool.create('Work');
+    const link = { url: 'https://auth.openai.com/codex/device', code: 'ABC-123' };
+    pool.beginLogin = async () => {
+      pool.jobs.set(id, { public: link, finish() { pool.jobs.delete(id); } });
+      return link;
+    };
+    const request = { action: 'login', id, method: 'device' };
+    const urls = [];
+    const data = await pool.desktopSettings(request, url => urls.push(url));
+    expect(urls).toEqual([link.url]);
+    expect(data.accounts[0]).toMatchObject({ state: 'login_pending', deviceCode: link.code });
+    expect(JSON.stringify(data)).not.toContain(link.url);
+    await pool.desktopSettings({ action: 'cancel', id });
+    await expect(pool.desktopSettings(request, () => { throw Error('private address'); })).rejects.toThrow('브라우저');
+    expect(pool.jobs.size).toBe(0);
+  });
   it('exposes minimal read-only routing metadata even when quota or storage blocks writes', async () => {
     const { pool, seen } = fixture(); const first = add(pool, 'A');
     await pool.setEnabled(true); await pool.launch('session', first);

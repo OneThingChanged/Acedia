@@ -113,6 +113,49 @@ html.remote-workspace-locked .app-shell[data-view="session"] .workspace { margin
 .pool-tabs { gap: 4px; padding: 14px 0; margin: 0 0 8px; border-bottom: 1px solid var(--line); }
 .pool-tabs button { border: 0; background: transparent; padding: 7px 11px; min-height: 35px; border-radius: 6px; font-size: 12px; }
 .pool-tabs button[aria-pressed="true"] { background: #1c3453; color: var(--blue); }
+.usage-view.accounts-mode .view-head :is(.eyebrow,p) { display: none; }
+.usage-view #accountPoolView { container: usage-nav / inline-size; }
+.pool-panel .pool-providers {
+  display: inline-flex; gap: 2px; padding: 3px; margin: 8px 0;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 9px;
+}
+.pool-providers button { min-width: 92px; font-weight: 600; }
+.pool-panel .pool-routing-summary { gap: 12px 32px; margin-bottom: 12px; }
+.pool-panel .pool-routing-heading { font-size: 16px; }
+.pool-panel .pool-routing-metrics > div { min-width: 0; display: grid; gap: 4px; border-left: 1px solid var(--line); padding-left: 14px; }
+.pool-panel .pool-routing-metrics b { font-size: 20px; }
+.pool-panel .pool-toolbar button[aria-pressed="false"], .pool-panel button[type="submit"] {
+  border-color: var(--blue); background: #1c3453; color: var(--blue);
+}
+.pool-panel :is(button, input, summary):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.pool-panel button:disabled { cursor: default; }
+.pool-panel .pool-editor { margin-top: 14px; }
+.pool-panel .pool-editor summary { width: fit-content; }
+.pool-panel .pool-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); gap: 12px; }
+.pool-panel .pool-steps { grid-column: 1/-1; color: var(--muted); font-size: 13px; margin: 0 0 4px; }
+.pool-panel .pool-card-header { gap: 8px; }
+.pool-panel .pool-card-header h3 { font-size: 16px; flex: 1 1 auto; min-width: 0; }
+.pool-panel .pool-account-badge { font-size: 12px; }
+.pool-panel .pool-participation {
+  font-size: 12px; border: 1px solid var(--line-strong); border-radius: 7px;
+  min-height: 34px; padding: 5px 9px; background: var(--panel-2); color: var(--text);
+}
+.pool-panel button:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
+.pool-panel .pool-quota meter { height: 12px; accent-color: var(--blue); }
+.pool-panel .pool-identity { line-height: 1.6; }
+.pool-panel .pool-card .pool-toolbar { margin-bottom: 0; }
+.pool-panel .pool-card .pool-toolbar button { font-size: 13px; }
+@container usage-nav (max-width: 520px) {
+  #accountPoolView > .pool-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #accountPoolView > .pool-tabs button { padding: 5px 2px; overflow-wrap: anywhere; }
+  .pool-panel .pool-providers { display: flex; }
+  .pool-panel .pool-providers button { flex: 1; min-width: 0; }
+  .pool-panel .pool-participation { min-height: 44px; }
+  .pool-panel .pool-routing-metrics > div { padding-left: 7px; }
+  .pool-panel .pool-routing-metrics > div:first-child { border: 0; padding-left: 0; }
+  .pool-panel .pool-toolbar label { flex-basis: 100%; min-width: 0; }
+  .pool-panel .pool-toolbar button { overflow-wrap: anywhere; }
+}
 .pool-records { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
 .pool-records table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 12px; line-height: 1.7; }
 .pool-records th,.pool-records td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

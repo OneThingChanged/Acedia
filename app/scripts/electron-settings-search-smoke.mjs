@@ -52,7 +52,9 @@ async function exercise() {
   const allowed = new Set(["app_startup_get", "get_model_defaults", "get_default_model_catalog", "idle_preferences_get", "notification_preferences_get", "power_policy_status", "saved_commands_get","browser_preferences_get","check_tools", "codex_accounts_list", "claude_accounts_list", "qwen_region_get", "conversation_storage_get",
     "get_ssh_public_key", "remote_config_get", "monitor_config_get",
     "remote_access_list", "remote_server_status", "monitor_server_status", "tunnel_status", "account_pool_choices", "browser_extensions_list", "collector_status", "collector_sources"]);
-  check(window.fixtureCalls.every(call => allowed.has(call.command)), "Navigation invoked an action: " + window.fixtureCalls.filter(call => !allowed.has(call.command)).map(call => call.command));
+  const readOnly = call => allowed.has(call.command)
+    || (["account_pool_manage", "claude_web_settings"].includes(call.command) && call.args.action === "list");
+  check(window.fixtureCalls.every(readOnly), "Navigation invoked an action: " + window.fixtureCalls.filter(call => !readOnly(call)).map(call => call.command));
   await query("환경 변수");
   check(document.querySelectorAll("[data-setting-result]").length === 5, "Expected five provider environment results");
   key(input(), "ArrowDown"); await wait();

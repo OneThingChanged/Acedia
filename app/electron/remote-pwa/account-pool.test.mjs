@@ -1,5 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { displayCredit, creditPresentation, quotaPresentation, recordedTokens, requestStatus, routingPresentation } from './account-pool.js';
+import { displayCredit, creditPresentation, quotaPresentation, recordedTokens, requestStatus, routingPresentation, usageRoute, setUsageRoute } from './account-pool.js';
+import { claudeStatus, claudeSummary } from './claude-accounts.js';
+
+it('restores account tabs across navigation and clears only usage parameters when leaving', () => {
+  const url = new URL('https://example.org/acedia/?usage=1&filter=active&sessions=1');
+  expect(usageRoute(url).view).toBe('sessions');
+  for (const provider of ['claude', 'codex']) {
+    expect(usageRoute(setUsageRoute(url, 'accounts', provider))).toEqual({ provider, view: 'accounts' });
+    expect(url.searchParams.has('sessions')).toBe(false);
+  }
+  setUsageRoute(url, null);
+  expect(url.search).toBe('?usage=1&filter=active');
+  url.searchParams.set('poolLogin', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+  expect(usageRoute(setUsageRoute(url, 'accounts', 'claude')).provider).toBe('codex');
+});
+
+it('distinguishes a saved login from an eligible login and keeps unknown counters unknown', () => {
+  const account = { id: 'a', state: 'saved', available: true, active: 2 };
+  const other = { id: 'default', available: false, active: 1, usage: 100 };
+  expect(claudeSummary([account, other])).toEqual({ registered: 1, active: 3, available: 1 });
+  expect(claudeSummary([{ id: 'default' }])).toEqual({ registered: 0, active: null, available: null });
+  expect(claudeStatus(account)).toBe('자동 배정 가능');
+  expect(claudeStatus(other)).toBe('한도 소진');
+  expect(claudeStatus({ ...other, state: 'pending' })).toBe('로그인 대기');
+  expect(claudeStatus({ ...account, available: false })).toBe('자동 배정 제외');
+});
 
 describe('Routing status summary', () => {
   const account = { enabled: true, available: true, active: 0 };

@@ -48,7 +48,7 @@ const records = () => [
 function fixture(visibility = { idle: false, stopped: false, sleeping: false }) {
   const all = records(), names = new Map([['p', 'RnDHub']]);
   const catalog = () => JSON.parse(JSON.stringify(all.map(a => ({ ...remoteAgentView(a), ...remoteAgentStatus(a, names) }))));
-  const ui = Object.fromEntries(['filters', 'childSessionVisibility', 'screenCount', 'screenList', 'visibleSessionCount', 'sessionList', 'emptyState', 'emptySessionMessage', 'resetSessionFilter', 'overviewButton', 'documentsButton', 'usageButton', 'hostingButton', 'mobileHostingButton', 'detailFamily'].map(key => [key, make('div')]));
+  const ui = Object.fromEntries(['filters', 'childSessionVisibility', 'screenCount', 'screenList', 'visibleSessionCount', 'sessionList', 'emptyState', 'emptySessionMessage', 'resetSessionFilter', 'overviewButton', 'documentsButton', 'usageButton', 'accountsButton', 'usageView', 'usageTitle', 'hostingButton', 'mobileHostingButton', 'detailFamily'].map(key => [key, make('div')]));
   for (const key of ['idle', 'stopped', 'sleeping']) {
     const button = make('button', '', key); button.dataset.childVisibility = key; ui.childSessionVisibility.append(button);
   }
@@ -57,7 +57,7 @@ function fixture(visibility = { idle: false, stopped: false, sleeping: false }) 
   const context = vm.createContext({ ui, make, buildSessionFamilies, normalizeChildSessionVisibility, childSessionVisibilityState, sessionFilterCounts, matchesSessionWorkFilter, text: value => String(value || ''),
     childSessionVisibility: normalizeChildSessionVisibility(visibility), CHILD_SESSION_VISIBILITY_KEY: 'multiagent.remote.childSessionVisibility.v1',
     t: (value, values = []) => value.replace(/\{(\d+)\}/g, (_, index) => String(values[index])), getLanguage: () => 'ko',
-    sessionModelEditor: { update() {} }, navigationAgents: catalog,
+    sessionModelEditor: { update() {} }, navigationAgents: catalog, accountPoolView: { view: () => 'history' },
     sessionRows: new Map(), rowState: new WeakMap(), favoriteIds: new Set(), pendingFavorites: new Set(), toggleSessionFavorite: vi.fn(),
     searchText: value => String(value ?? '').toLowerCase(), matchesQuery: (a, query) => !query || a.name.toLowerCase().includes(query),
     screenGroups: () => [], agentMap: () => new Map(catalog().map(a => [a.id, a])), projectName: () => 'RnDHub',
@@ -67,12 +67,27 @@ function fixture(visibility = { idle: false, stopped: false, sleeping: false }) 
     providerLogo: () => make('svg'), outputPreview: () => 'terminal output',
     displayStatusOf: a => a.deferredStart ? 'sleeping' : a.runtimeStatus === 'running' ? a.status : 'offline',
     STATUS: { sleeping: { label: 'Sleeping' }, working: { label: 'Working' }, idle: { label: 'Idle' }, offline: { label: 'Offline' } },
-    document: { createDocumentFragment: () => make('fragment') }, localStorage: storage,
+    document: { createDocumentFragment: () => make('fragment'), getElementById: id => ui[id] }, localStorage: storage,
   });
-  vm.runInContext(['loadChildSessionVisibility', 'isChildSessionVisible', 'syncChildSessionVisibility', 'bindChildSessionVisibility', 'sessionFamilyAncestors', 'renderSessionFamilyTrail', 'visibleAgents', 'renderNavigation'].map(implementation).join('\n'), context);
+  vm.runInContext(['loadChildSessionVisibility', 'isChildSessionVisible', 'syncChildSessionVisibility', 'bindChildSessionVisibility', 'sessionFamilyAncestors', 'renderSessionFamilyTrail', 'visibleAgents', 'syncUsageNavigation', 'renderNavigation'].map(implementation).join('\n'), context);
   context.bindChildSessionVisibility();
   return { all, ui, context, stored, storage };
 }
+
+it('highlights the active account or usage page independently of the session tree', () => {
+  const { ui, context } = fixture();
+  context.selection = { type: 'usage', id: null };
+  context.accountPoolView.view = () => 'accounts';
+  context.renderNavigation();
+  expect(ui.accountsButton.className).toContain('selected');
+  expect(ui.usageButton.className).not.toContain('selected');
+  expect(ui.usageTitle.textContent).toBe('계정 및 분산');
+  context.accountPoolView.view = () => 'sessions';
+  context.renderNavigation();
+  expect(ui.usageButton.className).toContain('selected');
+  expect(ui.accountsButton.className).not.toContain('selected');
+  expect(ui.usageTitle.textContent).toBe('사용량');
+});
 
 it('toggles idle, stopped and sleeping children independently and persists the local choice without changing sessions', () => {
   const { all, ui, context, stored } = fixture(null);

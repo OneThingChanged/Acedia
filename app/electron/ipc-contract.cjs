@@ -25,6 +25,8 @@ const INVOKE_COMMANDS = Object.freeze([
   "claude_accounts_list",
   "account_session_status",
   "account_pool_choices",
+  "account_pool_manage",
+  "claude_web_settings",
   "codex_accounts_create",
   "claude_accounts_create",
   "codex_accounts_login",
@@ -527,6 +529,22 @@ function assertInvokeRequest(command, rawArgs) {
     case "claude_accounts_create":
       if (typeof args.label !== "string" || !args.label.trim() || args.label.length > 80) throw new TypeError("Invalid Codex account label");
       break;
+    case "account_pool_manage":
+    case "claude_web_settings": {
+      const keys = { list: [], configure: ["enabled"] };
+      if (command === "account_pool_manage") Object.assign(keys, {
+        create: ["label"], login: ["id", "method"], cancel: ["id"], update: ["id", "enabled"], rename: ["id", "label"],
+        remove: ["id"], refresh_all: [], retry_storage: [],
+      });
+      const action = args.action;
+      if (typeof action !== "string" || !Object.hasOwn(keys, action)
+        || Object.keys(args).some(key => key !== "action" && !keys[action].includes(key))
+        || keys[action].includes("id") && (typeof args.id !== "string" || !SESSION_STORAGE_ID_RE.test(args.id))
+        || keys[action].includes("enabled") && typeof args.enabled !== "boolean"
+        || keys[action].includes("label") && (typeof args.label !== "string" || !args.label.trim() || args.label.length > 80)
+        || action === "login" && !["browser", "device"].includes(args.method)) throw new TypeError("Invalid account settings request");
+      break;
+    }
     case "claude_route_plan":
       assertId(args);
       if (typeof args.continuing !== "boolean" || (args.model != null &&

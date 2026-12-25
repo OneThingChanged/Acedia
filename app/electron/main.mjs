@@ -479,6 +479,7 @@ function beginClaudeAccountLogin(accountId) {
 }
 const remoteClaudeAccounts = new RemoteClaudeAccounts({
   directory: app.getPath("userData"), accounts: claudeAccounts, beginLogin: beginClaudeAccountLogin,
+  routingChoices: () => claudeRouting.choices(),
 });
 function removedAccountIds() {
   // A damaged optional registry still reports its error in account settings;
@@ -5629,6 +5630,12 @@ async function invokeCommand(event, command, rawArgs) {
     }
     case "codex_accounts_list": return codexAccounts.list();
     case "account_pool_choices": return accountPool.choices();
+    case "account_pool_manage": return accountPool.desktopSettings(args, url => shell.openExternal(url));
+    case "claude_web_settings": {
+      if (remoteClaudeAccounts.loadError) throw new Error("Claude multi-account settings could not be read.");
+      if (args.action === "configure") remoteClaudeAccounts.configure(args.enabled);
+      return { enabled: remoteClaudeAccounts.enabled };
+    }
     case "account_session_status": {
       const live = ptys.get(args.id);
       if (live?.poolRouted && live.aiToolId === "codex") {

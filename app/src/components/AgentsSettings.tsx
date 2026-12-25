@@ -7,7 +7,7 @@ import { useAppLanguage } from "../lib/appLanguage";
 import { claudeAccountChoice, loadAgentDefaults, saveAgentDefaults, subscribeAgentDefaults, type AgentDefaults } from "../lib/agentDefaults";
 import { AdvancedLaunchOptions } from "./AdvancedLaunchOptions";
 import { AccountsPanel, AccountSelect } from "./ProviderAccounts";
-import { PoolAccountSelect } from "./PoolAccountSelect";
+import { CodexLaunchSettings } from "./CodexLaunchSettings";
 import { DefaultSessionModelSettings } from "./DefaultSessionModelSettings";
 
 type QwenRegionInfo = {
@@ -22,12 +22,14 @@ type ToolAvailability = Record<string, { available: boolean; path: string | null
 const CHECKABLE_TOOL_IDS = ["claude", "codex", "agy", "qwen", "cline"];
 
 export function AgentsSettings({
+  onOpenAccounts,
   navigation,
   disabledTools,
   onToggleTool,
   showUsageBar,
   onShowUsageBarChange,
 }: {
+  onOpenAccounts?: (provider: "codex" | "claude") => void;
   navigation?: SettingsNavigation;
   disabledTools: string[];
   onToggleTool: (toolId: string, enabled: boolean) => void;
@@ -110,6 +112,9 @@ export function AgentsSettings({
     </> : <>
       <div className="agent-settings-toolhead"><span className="agent-settings-toolicon" style={{ color: tool.iconColor }}>{tool.icon}</span><div><h3>{tool.label}</h3><p>{text("로그인 환경과 새 세션의 실행 설정", "Login environment and defaults for new sessions")}</p></div>{availability(tab)}</div>
       <div className="agent-settings-card"><label className="agent-settings-row" {...settingTarget(prefix + ".enabled")}><div><div className="agent-row-title">{tool.label} {text("사용", "enabled")}<SettingScope id={prefix + ".enabled"} /></div><div className="agent-row-sub">{text("새 세션을 만들 때 도구 목록에 표시합니다.", "Show this tool in the new session picker.")}</div></div><input type="checkbox" role="switch" checked={!disabledTools.includes(tab)} onChange={e => onToggleTool(tab, e.target.checked)} /></label></div>
+      {onOpenAccounts && (tab === "codex" || tab === "claude") && <div className="agent-settings-sectionhead">
+        <button type="button" className="agent-refresh" onClick={() => onOpenAccounts(tab)}>{text("계정 및 분산 설정 열기", "Open accounts & routing")} →</button>
+      </div>}
       {(tab === "codex" || tab === "claude") && <AccountsPanel key={tab} provider={tab} settingId={prefix + ".accounts"}
         defaultAccountId={tab === "codex" ? defaults.codexAccountId : claudeAccountChoice(defaults)}
         onMakeDefault={accountId => updateDefaults(tab === "codex" ? { codexAccountId: accountId } : { claudeAccountId: accountId, claudeAutoRoute: false })} />}
@@ -126,23 +131,7 @@ export function AgentsSettings({
         </label>
       </div>}
       {tab === "codex" && <>
-        <div className="agent-settings-sectionhead"><h4>{text("세션 시작 계정 선택", "Session start account selection")}</h4></div>
-        <div className="agent-settings-card agent-defaults">
-          <div className="agent-settings-row" {...settingTarget("agents.codex.sessionAccountMode")}>
-            <label className="field"><span className="field-label">{text("계정 선택 방식", "Account selection mode")}<SettingScope id="agents.codex.sessionAccountMode" /></span>
-              <select value={defaults.codexSessionAccountMode} onChange={event => updateDefaults({ codexSessionAccountMode: event.target.value as AgentDefaults["codexSessionAccountMode"] })}>
-                <option value="automatic">{text("자동", "Automatic")}</option><option value="manual">{text("수동", "Manual")}</option>
-              </select>
-              <span className="check-hint">{text("자동은 선택 창 없이 시작합니다. 수동은 세션을 시작하거나 재시작할 때 계정을 묻습니다.", "Automatic starts without a selection dialog. Manual asks for an account when starting or restarting a session.")}</span>
-            </label>
-          </div>
-          <div className="agent-settings-row" {...settingTarget("agents.codex.automaticPoolAccount")}>
-            <PoolAccountSelect alwaysShow value={defaults.codexPoolAccountId} disabled={defaults.codexSessionAccountMode !== "automatic"}
-              onChange={codexPoolAccountId => updateDefaults({ codexPoolAccountId })}
-              label={<>{text("자동 시작 기본 계정", "Default account for automatic start")}<SettingScope id="agents.codex.automaticPoolAccount" /></>}
-              hint={text("자동 모드에서 사용합니다. 세션에 지정한 계정이 우선이며, 지정하지 않은 세션에는 이 기본값을 적용합니다. 사용 불가 계정으로는 시작하지 않습니다.", "Used in Automatic mode. A session's selected account takes priority; sessions without one use this default. Unavailable accounts prevent launch.")} />
-          </div>
-        </div>
+        <CodexLaunchSettings defaults={defaults} updateDefaults={updateDefaults} />
       </>}
       {(tab === "codex" || tab === "claude") && <DefaultSessionModelSettings provider={tab}
         accountId={(tab === "codex" ? defaults.codexAccountId : defaults.claudeAccountId) || "default"}
