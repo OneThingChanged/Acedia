@@ -69,7 +69,7 @@ export function setUsageRoute(url, view, provider) {
   return url;
 }
 
-export function createAccountPoolView(root, { sessionLabel = (id) => id, onChange = () => {}, onViewChange = () => {}, onNavigate = () => {} } = {}) {
+export function createAccountPoolView(root, { sessionLabel = (id) => id, openSession, onChange = () => {}, onViewChange = () => {}, onNavigate = () => {} } = {}) {
   const pageUrl = new URL(location.href);
   const loginAccountId = /^[0-9a-f-]{36}$/i.test(pageUrl.searchParams.get('poolLogin') || '') ? pageUrl.searchParams.get('poolLogin') : null;
   const dashboardUrl = new URL(location.pathname, location.origin); dashboardUrl.searchParams.set('usage', '1'); dashboardUrl.searchParams.set('accounts', '1');
@@ -92,7 +92,7 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
   codexTab.type = claudeTab.type = 'button';
   providers.append(codexTab, claudeTab);
   const codexPanel = el('div'); const claudePanel = el('section');
-  const claudeView = createClaudeAccountsView(claudePanel);
+  const claudeView = createClaudeAccountsView(claudePanel, (card, account) => appendSessions(card, account, 'claude'));
   const routingSummary = el('div', '', 'pool-routing-summary'); routingSummary.setAttribute('role', 'status'); routingSummary.setAttribute('aria-live', 'polite');
   let summarySignature = '';
   const expanded = new Set();
@@ -104,6 +104,27 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
       if (node.isConnected) node.open ? expanded.add(key) : expanded.delete(key);
     };
     return node;
+  }
+  function appendSessions(card, account, tool) {
+    if (loginAccountId || !account.sessionIds?.length) return;
+    const assigned = disclosure('배정된 세션', tool + '-sessions-' + account.id);
+    assigned.classList.add('pool-sessions');
+    assigned.firstElementChild.append(' · ' + account.sessionIds.length);
+    const list = el('ul');
+    for (const id of account.sessionIds) {
+      const label = sessionLabel(id);
+      const item = el('li');
+      if (openSession && label !== id) {
+        const button = el('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.onclick = () => openSession(id);
+        item.append(button);
+      } else item.textContent = label;
+      list.append(item);
+    }
+    assigned.append(list);
+    card.append(assigned);
   }
   const intro = el('p', '분산 전용 계정을 등록하면 새로 시작하는 Codex 세션에 적용됩니다. 진행 중인 세션은 다시 열어야 합니다.');
   const status = el('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
@@ -389,6 +410,7 @@ export function createAccountPoolView(root, { sessionLabel = (id) => id, onChang
           return api({ action: 'remove', id: account.id });
         }, actions, account.active > 0 || quotaBusy);
       }
+      appendSessions(card, account, 'codex');
       if (account.login || account.state !== 'ready') card.append(actions);
       else if (!loginAccountId) {
         const manage = disclosure('계정 관리', 'manage-' + account.id);

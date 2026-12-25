@@ -38,20 +38,29 @@ export class ClaudeRouting {
     this.reservations.set(id, { accountId, until: this.now() + RESERVATION });
   }
 
-  choices(id, model) {
-    const now = this.now(), counts = new Map(), rows = this.rows();
-    const add = (key) => counts.set(key, (counts.get(key) || 0) + 1);
+  sessionsByAccount(id, now = this.now()) {
+    const grouped = new Map();
+    const add = (key, sessionId) => {
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(sessionId);
+    };
     for (const [other, entry] of this.entries) {
-      if (id !== other && entry.aiToolId === 'claude' && !entry.ssh) add(entry.claudeAccountId || 'default');
+      if (id !== other && entry.aiToolId === 'claude' && !entry.ssh) add(entry.claudeAccountId || 'default', other);
     }
     for (const [other, reservation] of this.reservations) {
       if (reservation.until <= now || this.entries.has(other)) this.release(other);
-      else if (id !== other) add(reservation.accountId);
+      else if (id !== other) add(reservation.accountId, other);
     }
+    return grouped;
+  }
+
+  choices(id, model) {
+    const now = this.now(), sessions = this.sessionsByAccount(id, now), rows = this.rows();
     return this.profiles().map(profile => {
       const usage = claudeQuota(rows, profile.id, model, now);
-      const active = counts.get(profile.id) || 0;
-      return { ...profile, usage, active, score: (usage ?? 100) + 20 * active };
+      const sessionIds = sessions.get(profile.id) || [];
+      const active = sessionIds.length;
+      return { ...profile, usage, active, sessionIds, score: (usage ?? 100) + 20 * active };
     });
   }
 

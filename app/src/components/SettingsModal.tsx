@@ -9,7 +9,7 @@ import { UsageCollectorPanel } from './UsageCollectorPanel';
 import { StatusBarSettingsPanel } from './StatusBarSettingsPanel';
 import { NotificationPolicyPanel } from './NotificationPolicyPanel';
 import { SavedCommandsPanel, type RunSavedCommand } from "./SavedCommandsPanel";
-import type { Project } from "../types";
+import type { Agent, Project } from "../types";
 import { BrowserSettingsPanel } from "./BrowserSettingsPanel";
 import { searchSettings, settingById, SETTING_SCOPES, type SettingsCategory, type SettingDefinition, type SettingsNavigation } from "../lib/settingsCatalog";
 import { SettingsSearchResults, SettingScope, settingTarget, useSettingNavigation } from "./SettingsSearch";
@@ -271,7 +271,7 @@ function formatBytes(n: number) {
 }
 
 export function SettingsModal({
-  projects = [], onRunSavedCommand,
+  projects = [], agents, onRunSavedCommand,
   initialAccountProvider,
   theme,
   onThemeChange,
@@ -290,6 +290,7 @@ export function SettingsModal({
   onClose,
 }: {
   projects?: Project[];
+  agents?: Agent[];
   onRunSavedCommand?: RunSavedCommand;
   initialAccountProvider?: "codex" | "claude";
   theme: AppThemeId;
@@ -336,10 +337,10 @@ export function SettingsModal({
 
   const [usageBarError, setUsageBarError] = useState("");
   const changeUsageBar = (show: boolean) => { try { onShowUsageBarChange(show); setUsageBarError(""); } catch { setUsageBarError(text("설정을 저장하지 못했습니다.", "Could not save settings.")); } };
-  const [tab, setTab] = useState<SettingsCategory>(initialAccountProvider ? "agents" : "general");
+  const [tab, setTab] = useState<SettingsCategory>(initialAccountProvider === "claude" ? "accounts" : initialAccountProvider ? "agents" : "general");
   const [search, setSearch] = useState("");
   const [navigation, setNavigation] = useState<SettingsNavigation | null>(() => initialAccountProvider
-    ? { id: `agents.${initialAccountProvider}.accounts`, agentTab: initialAccountProvider, sequence: 1 } : null);
+    ? { id: initialAccountProvider === "claude" ? "accounts.claude.web" : "agents.codex.accounts", agentTab: initialAccountProvider, sequence: 1 } : null);
   const query = search.trim();
   const showResults = !!query && !navigation;
   const visibleTab = showResults ? null : tab;
@@ -1304,7 +1305,7 @@ export function SettingsModal({
         </>
         )}
 
-        {tab === "accounts" && <AccountSettings navigation={navigation} />}
+        {tab === "accounts" && <AccountSettings navigation={navigation} projects={projects} agents={agents} />}
         {tab === "agents" && (
           <>
           <AgentsSettings

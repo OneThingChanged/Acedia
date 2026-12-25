@@ -7,6 +7,7 @@ import "./ProviderAccounts.css";
 
 export type LoginAccount = {
   id: string; label: string; state: string; failureReason?: string;
+  sessionIds?: string[];
   identity?: { email: string; source: "local" } | null;
 };
 export type AccountProvider = "codex" | "claude";
@@ -106,13 +107,23 @@ export function AccountSelect({ value, onChange, disabled = false, label, hint, 
       "로그인된 로컬 계정에 분산합니다. 한도로 중단되면 최근 대화 일부를 다른 계정에 인계합니다.",
       "Uses signed-in local accounts. A limit interruption can hand recent messages to another account."
     )}</span>}
-    <span className="check-hint">{hint ?? (provider === "codex" ? text("계정 추가·로그인: 설정 → 에이전트 → Codex", "Add accounts and sign in: Settings → Agents → Codex") : text("계정 추가·로그인: 설정 → 에이전트 → Claude", "Add accounts and sign in: Settings → Agents → Claude"))}</span>
+    {hint !== "" && <span className="check-hint">{hint ?? (provider === "codex" ? text("계정 추가·로그인: 설정 → 에이전트 → Codex", "Add accounts and sign in: Settings → Agents → Codex") : text("계정 추가·로그인: 설정 → 계정 및 분산 → Claude", "Add accounts and sign in: Settings → Accounts & routing → Claude"))}</span>}
     {loadError && <span role="alert">{text("계정 목록을 불러오지 못했습니다. 잠시 후 다시 확인합니다.", "Could not load accounts. Retrying shortly.")}</span>}
   </label>;
 }
 
-export function AccountsPanel({ defaultAccountId = "default", provider = "codex", onMakeDefault, settingId }: {
+export function AccountSessions({ ids, names }: { ids?: string[]; names?: ReadonlyMap<string, string> }) {
+  const { text } = useAppLanguage();
+  if (!ids?.length || !names) return null;
+  return <details className="account-sessions">
+    <summary>{text("배정된 세션", "Assigned sessions")} · {ids.length}</summary>
+    <ul>{ids.map(id => <li key={id} title={names.get(id) || id}>{names.get(id) || id}</li>)}</ul>
+  </details>;
+}
+
+export function AccountsPanel({ defaultAccountId = "default", provider = "codex", onMakeDefault, settingId, sessionNames }: {
   defaultAccountId?: string; provider?: Provider; settingId?: string;
+  sessionNames?: ReadonlyMap<string, string>;
   onMakeDefault?: (accountId: string) => boolean | Promise<boolean>;
 }) {
   const { text } = useAppLanguage();
@@ -290,7 +301,8 @@ export function AccountsPanel({ defaultAccountId = "default", provider = "codex"
         <div className="agent-account-identity"><span className="agent-account-avatar">{a.id === "default" ? "↗" : a.label.slice(0, 1).toUpperCase()}</span>
           <div><div className="agent-row-title">{a.id === "default" ? text("기존 로그인", "Existing login") : a.label}
             {a.id === defaultAccountId && <span className="agent-account-badge">{text("기본 계정", "Default account")}</span>}
-          </div><div className="agent-row-sub">{stateLabels[a.state] ? text(...stateLabels[a.state]) : text("상태 확인 필요", "Check status")}</div></div>
+          </div><div className="agent-row-sub">{stateLabels[a.state] ? text(...stateLabels[a.state]) : text("상태 확인 필요", "Check status")}</div>
+          <AccountSessions ids={a.sessionIds} names={sessionNames} /></div>
         </div>
         <div className="account-list-actions">
           {onMakeDefault && a.id !== defaultAccountId && canSelectAsDefault(a) &&
@@ -300,7 +312,9 @@ export function AccountsPanel({ defaultAccountId = "default", provider = "codex"
           {a.state === "saved" || a.state === "pending"
             ? <button type="button" className="btn-secondary" disabled={!canAct || adding} onClick={() => { requestedFlowFocus.current = true; setActiveId(a.id); setError(""); }}>{a.state === "saved" ? text("계정 정보", "Account info") : text("진행 보기", "View progress")}</button>
             : <button type="button" className="btn-secondary" disabled={!canAct || !!pending || adding} onClick={() => startLogin(a)}>{retryLabel(a)}</button>}
-          {a.state === "saved" && <button type="button" className="btn-secondary" disabled={!canAct || !!pending || adding} onClick={() => startLogin(a)}>{text("다시 로그인", "Sign in again")}</button>}
+          {a.state === "saved" && <button type="button" className="btn-secondary" disabled={!canAct || !!pending || adding || !!a.sessionIds?.length}
+            title={a.sessionIds?.length ? text("배정된 세션을 종료한 뒤 다시 로그인하세요.", "Close assigned sessions before signing in again.") : undefined}
+            onClick={() => startLogin(a)}>{text("다시 로그인", "Sign in again")}</button>}
           <button type="button" className="btn-secondary" disabled={!canAct || adding} onClick={() => { setError(""); setEditing({ id: a.id, label: a.label, mode: "rename" }); }}>{text("이름 변경", "Rename")}</button>
           <button type="button" className="btn-secondary account-remove-button" disabled={!canAct || adding} onClick={() => { setError(""); setEditing({ id: a.id, label: a.label, mode: "remove" }); }}>{text("삭제", "Remove")}</button>
           </>}

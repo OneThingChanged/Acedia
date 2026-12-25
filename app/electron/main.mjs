@@ -5666,7 +5666,10 @@ async function invokeCommand(event, command, rawArgs) {
       }
       return codexAccounts.beginLogin(args.accountId);
     case "codex_accounts_cancel_login": codexAccounts.cancelLogin({ accountId: args.accountId }); return null;
-    case "claude_accounts_list": return claudeAccounts.list();
+    case "claude_accounts_list": {
+      const sessions = claudeRouting.sessionsByAccount();
+      return claudeAccounts.list().map(account => ({ ...account, sessionIds: sessions.get(account.id) || [] }));
+    }
     case "claude_accounts_create": return claudeAccounts.create(args.label);
     case "claude_accounts_login": return beginClaudeAccountLogin(args.accountId);
     case "claude_accounts_cancel_login": claudeAccounts.cancelLogin({ accountId: args.accountId }); return null;

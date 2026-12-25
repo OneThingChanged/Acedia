@@ -106,6 +106,7 @@ export class AccountPool {
   snapshot(admin = true) {
     this.guardReadable();
     if (!admin) return { canManage: false, enabled: this.state.enabled, accounts: [], sessions: [], recent: [] };
+    const live = this.sessionsByAccount();
     const periodsByAccount = new Map();
     for (const [agentId, session] of Object.entries(this.state.sessions)) {
       for (const period of Array.isArray(session.assignmentPeriods) ? session.assignmentPeriods : []) {
@@ -122,6 +123,7 @@ export class AccountPool {
         enabled: a.enabled, state: this.jobs.has(a.id) ? 'login_pending' : a.status, error: a.status === 'ready' ? null : a.loginError || null, limits: a.limits || null,
         ...this.accountAvailability(a),
         limitsAt: a.limitsAt || null, cooldownUntil: a.cooldownUntil || null, stats: a.stats, active: this.activeRequests(a.id),
+        sessionIds: live.get(a.id) || [],
         login: this.jobs.get(a.id)?.public || null,
         transcriptUsage: (() => { try { return this.transcriptUsageForPeriods?.(periodsByAccount.get(a.id) || []) || null; } catch { return null; } })() })),
       sessions: Object.entries(this.state.sessions).slice(-100).map(([id, s]) => ({ id, accountId: s.accountId, lastUsed: s.lastUsed })),
@@ -454,6 +456,17 @@ export class AccountPool {
     const assigned = id => Object.values(this.state.sessions).filter(s => s.accountId === id).length;
     candidates.sort((a, b) => this.activeRequests(a.id) - this.activeRequests(b.id) || assigned(a.id) - assigned(b.id) || a.stats.requests - b.stats.requests);
     return candidates[0];
+  }
+  // A connected terminal can be idle. Never infer a live binding from the
+  // persisted routing history, which also includes closed terminals.
+  sessionsByAccount() {
+    const grouped = new Map();
+    for (const { ready, runtime, accountId, sessionId } of this.nativeSessions.values()) {
+      if (!ready || runtime.closed) continue;
+      if (!grouped.has(accountId)) grouped.set(accountId, []);
+      grouped.get(accountId).push(sessionId);
+    }
+    return grouped;
   }
   activeRequests(id) {
     if (this.legacyModelProxy) return this.active.get(id) || 0;
@@ -894,6 +907,7 @@ export class AccountPool {
         }
       }
       this.guardReadable();
+      const live = this.sessionsByAccount();
       return {
         enabled: this.state.enabled, writable: !this.storageError,
         refreshing: !!this.quotaRefresh?.running,
@@ -902,7 +916,7 @@ export class AccountPool {
           state: this.jobs.has(a.id) ? 'login_pending' : a.status,
           error: a.status === 'login_failed' ? a.loginError || null : null,
           deviceCode: this.jobs.get(a.id)?.public?.code || null,
-          active: this.activeRequests(a.id), ...this.accountAvailability(a),
+          active: this.activeRequests(a.id), sessionIds: live.get(a.id) || [], ...this.accountAvailability(a),
         })),
       };
     } catch (error) {

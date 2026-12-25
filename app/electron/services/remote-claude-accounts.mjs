@@ -43,6 +43,7 @@ export class RemoteClaudeAccounts {
         const choice = byId.get(id);
         if (!choice) return { id, label, state };
         return { id, label, state, active: choice.active, usage: choice.usage,
+          sessionIds: choice.sessionIds || [],
           available: choice.available && (choice.usage ?? 0) < 100 };
       }),
     };

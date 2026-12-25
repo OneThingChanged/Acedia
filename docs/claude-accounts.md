@@ -33,6 +33,21 @@ sources:
 
 # Claude account profiles
 
+## Assigned sessions in 1.8.2.117
+
+In **Settings → Accounts & routing → Claude**, expand **Assigned sessions**
+to see the project and session names for each login. The owner can also expand
+this list in **Remote / Dashboard → Accounts & routing → Claude** and select
+a known session to open it. A launch can briefly appear by ID before the
+workspace publishes its name.
+
+The list includes local terminals and unexpired launch reservations, whether
+the account was chosen manually or automatically. It excludes SSH sessions
+and closed terminals. As each terminal registers, it replaces its reservation.
+The owner response from `GET /api/claude-accounts` includes the corresponding
+Acedia session IDs in `accounts[].sessionIds` when routing data is available.
+Guest responses contain no account or session list.
+
 ## Accounts & routing in 1.8.2.116
 
 Open **Settings → Accounts & routing → Claude**. Add and sign in to each local

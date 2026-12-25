@@ -49,6 +49,24 @@ const deniedSocket = (url, options) => new Promise(resolve => {
 });
 
 describe('routed native tool credentials', () => {
+  it('lists only connected sessions under their current login, including idle ones', async () => {
+    const f = await fixture({ legacyModelProxy: false });
+    const first = await f.pool.launchNative('art', f.accounts[0], null, f.context);
+    const second = await f.pool.launchNative('dev', f.accounts[1], null, f.context);
+    const desktop = () => f.pool.desktopSettings({ action: 'list' });
+    const ids = data => data.accounts.map(a => a.sessionIds);
+    expect(ids(f.pool.snapshot())).toEqual([['art'], ['dev']]);
+    expect(ids(await desktop())).toEqual([['art'], ['dev']]);
+    expect(f.pool.snapshot().accounts.map(a => a.active)).toEqual([0, 0]);
+    expect(f.pool.snapshot(false).accounts).toEqual([]);
+    first.release();
+    expect(ids(await desktop())).toEqual([[], ['dev']]);
+    const rebound = await f.pool.launchNative('art', f.accounts[1], null, f.context);
+    expect(ids(f.pool.snapshot())).toEqual([[], ['dev', 'art']]);
+    rebound.release();
+    second.release();
+    expect(ids(f.pool.snapshot())).toEqual([[], []]);
+  });
   it('continues native requests at 100% with credits and blocks further requests when the server removes credit eligibility', async () => {
     const f = await fixture(); await f.pool.launchNative('credits', f.accounts[0], null, f.context);
     const runtime = f.runtimes[0];

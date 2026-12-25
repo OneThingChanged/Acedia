@@ -4479,6 +4479,7 @@ function App() {
       {settingsOpen && (
         <SettingsModal
           projects={projects} onRunSavedCommand={runSavedCommand}
+          agents={agents}
           initialAccountProvider={settingsAccountProvider}
           theme={appTheme}
           onThemeChange={handleThemeChange}

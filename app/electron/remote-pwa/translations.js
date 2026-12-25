@@ -1,6 +1,7 @@
 // Remote UI messages. Columns: Korean, English, Simplified Chinese, Traditional Chinese, Japanese, Spanish.
 // Missing translations use English, matching the desktop language policy.
 export const messages = [
+  ["배정된 세션","Assigned sessions","已分配的会话","已分配的工作階段","割り当て済みセッション","Sesiones asignadas"],
   ["계정 및 분산", "Accounts & routing", "账号与路由", "帳號與路由", "アカウントとルーティング", "Cuentas y enrutamiento"],
   ["계정 종류", "Account provider"],
   ["계정 추가 → 로그인 → 분산 참여 → 분산 켜기", "Add account → Sign in → Include in routing → Enable routing"],

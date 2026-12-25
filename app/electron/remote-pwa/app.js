@@ -389,6 +389,7 @@ const sessionUsageView = createSessionUsageView(document.querySelector('#session
   toast: message => showToast(message),
 });
 const accountPoolView = createAccountPoolView(document.querySelector('#accountPoolView'), {
+  openSession: id => selectSession(id),
   onViewChange: view => sessionUsageView.setVisible(view === 'sessions'),
   onNavigate: () => {
     updateUrl({ push: true });

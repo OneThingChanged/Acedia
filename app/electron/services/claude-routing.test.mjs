@@ -20,6 +20,19 @@ function fixture() {
 }
 
 describe('Claude account balancing', () => {
+  it('groups only live local Claude sessions and unexpired launches under the effective account', () => {
+    const { entries, router } = fixture();
+    router.reserve('art', 'default');
+    router.reserve('pending', 'b');
+    entries.set('art', live('b'));
+    entries.set('dev', { ...live(), claudeAutoRoute: false });
+    entries.set('remote', { ...live(), ssh: true });
+    entries.set('other', { aiToolId: 'codex' });
+    expect(router.choices().map(a => a.sessionIds)).toEqual([['dev'], ['art', 'pending'], []]);
+    expect(router.sessionsByAccount('dev', now + 31_000)).toEqual(new Map([['b', ['art']]]));
+    entries.delete('art');
+    expect(router.sessionsByAccount()).toEqual(new Map([['default', ['dev']]]));
+  });
   it('accounts for in-flight assignments across all windows and releases without double counting', async () => {
     const { plan, entries, router } = fixture();
     const assigned = await Promise.all(Array.from({ length: 8 }, (_, i) => plan(String(i))));

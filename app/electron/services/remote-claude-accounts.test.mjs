@@ -109,11 +109,12 @@ it("shares the desktop web switch and only projects safe, cached routing informa
   const { accountRequest, remoteClaudeAccounts } = await fixture("remote");
   remoteClaudeAccounts.configure(true);
   remoteClaudeAccounts.routingChoices = () => [
-    { id: "default", available: true, active: 2, usage: 100, score: 140, path: "private-path" },
+    { id: "default", available: true, active: 2, sessionIds: ["art", "dev"], usage: 100, score: 140, path: "private-path" },
   ];
   const data = await (await accountRequest()).json();
   expect(data.enabled).toBe(true);
   expect(data.accounts[0]).toMatchObject({ id: "default", available: false, usage: 100, active: 2 });
+  expect(data.accounts[0].sessionIds).toEqual(["art", "dev"]);
   expect(JSON.stringify(data)).not.toContain("private-path");
   expect(await (await accountRequest(undefined, { login: "guest" })).json()).toEqual({ canManage: false });
   remoteClaudeAccounts.routingChoices = () => { throw Error("fixture database unavailable"); };

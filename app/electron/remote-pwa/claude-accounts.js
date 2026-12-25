@@ -26,7 +26,7 @@ export function claudeStatus(account) {
   return { empty: "로그인 필요", failed: "로그인 실패", timed_out: "로그인 시간이 초과되었습니다.", cancelled: "로그인 취소됨" }[account.state] || "확인 필요";
 }
 
-export function createClaudeAccountsView(root) {
+export function createClaudeAccountsView(root, appendSessions = () => {}) {
   const element = (tag, className) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -146,6 +146,7 @@ export function createClaudeAccountsView(root) {
         note.textContent = t("한도 확인 전");
         card.append(note);
       }
+      appendSessions(card, account);
       if (account.id !== "default" && (data.enabled || account.state === "pending")) {
         const actions = element("div", "pool-toolbar");
         const cancel = account.state === "pending";

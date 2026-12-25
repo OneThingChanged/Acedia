@@ -3,6 +3,8 @@
   border-bottom: 2px solid currentColor;
 }
 .routing-settings .agent-settings-card { margin: 12px 0; }
+.routing-settings .agent-settings-row:has(> .setting-scope) { flex-wrap: wrap; gap: 6px; }
+.routing-settings .agent-row-title .setting-scope { margin-left: 8px; }
 .routing-settings .agent-row-sub, .routing-settings .account-flow-success {
   display: block;
   margin-top: 4px;
@@ -12,6 +14,11 @@
 .routing-settings .routing-profile { flex-wrap: wrap; gap: 10px; font-size: 13px; overflow-wrap: anywhere; }
 .routing-profile > div, .routing-profile details { min-width: 0; }
 .routing-profile .account-list-actions { max-width: 100%; }
+.routing-settings .account-sessions { font-size: 12px; min-width: 0; }
+.routing-settings .account-sessions summary { width: fit-content; padding: 4px 0 0; }
+.account-sessions ul { margin: 6px 0 0; padding: 0 8px; list-style: none; max-height: 144px; overflow-y: auto; border-left: 2px solid var(--app-border); }
+.account-sessions li { padding: 3px 0; overflow-wrap: anywhere; line-height: 1.5; }
+.routing-settings .agent-account-identity > div { min-width: 0; }
 .routing-profile code { user-select: all; font-size: 15px; }
 .routing-settings .account-list-actions input {
   min-width: 0;

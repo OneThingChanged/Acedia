@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Agent, Project } from "../types";
 import { invoke } from "../platform/runtime";
 import { useAppLanguage } from "../lib/appLanguage";
 import { claudeAccountChoice, loadAgentDefaults, saveAgentDefaults, subscribeAgentDefaults, type AgentDefaults } from "../lib/agentDefaults";
 import { accountBlockMessage, type LaunchPoolAccount } from "../lib/sessionLaunchAccount";
 import type { SettingsNavigation } from "../lib/settingsCatalog";
-import { AccountsPanel, AccountSelect, type AccountProvider } from "./ProviderAccounts";
+import { AccountsPanel, AccountSelect, AccountSessions, type AccountProvider } from "./ProviderAccounts";
 import { CodexLaunchSettings } from "./CodexLaunchSettings";
 import { SettingScope, settingTarget } from "./SettingsSearch";
 import "./AccountSettings.css";
 
 type PoolAccount = LaunchPoolAccount & {
+  sessionIds?: string[];
   state: string; enabled: boolean; active: number; email: string | null; deviceCode: string | null; error: string | null;
 };
 type Pool = { enabled: boolean; writable: boolean; refreshing: boolean; accounts: PoolAccount[] };
@@ -22,7 +24,13 @@ type Action = { action: "list" | "refresh_all" | "retry_storage" }
   | { action: "remove" | "cancel"; id: string };
 type DefaultsProps = { defaults: AgentDefaults; updateDefaults: (patch: Partial<AgentDefaults>) => boolean };
 
-export function AccountSettings({ navigation }: { navigation: SettingsNavigation | null }) {
+export function AccountSettings({ navigation, projects, agents }: {
+  navigation: SettingsNavigation | null; projects?: Project[]; agents?: Agent[];
+}) {
+  const sessionNames = useMemo(() => {
+    const projectNames = new Map(projects?.map(p => [p.id, p.name]));
+    return new Map(agents?.map(a => [a.id, [projectNames.get(a.projectId), a.name || a.id].filter(Boolean).join(" · ")]));
+  }, [projects, agents]);
   const { text } = useAppLanguage();
   const [provider, setProvider] = useState<AccountProvider>(navigation?.agentTab === "claude" ? "claude" : "codex");
   useEffect(() => {
@@ -33,11 +41,11 @@ export function AccountSettings({ navigation }: { navigation: SettingsNavigation
       {(["codex", "claude"] as const).map(id => <button type="button" key={id} aria-pressed={id === provider}
         onClick={() => setProvider(id)}>{id === "codex" ? "Codex" : "Claude"}</button>)}
     </div>
-    <ProviderSettings key={provider} provider={provider} />
+    <ProviderSettings key={provider} provider={provider} sessionNames={sessionNames} />
   </div>;
 }
 
-function ProviderSettings({ provider }: { provider: AccountProvider }) {
+function ProviderSettings({ provider, sessionNames }: { provider: AccountProvider; sessionNames: ReadonlyMap<string, string> }) {
   const { text } = useAppLanguage();
   const [defaults, setDefaults] = useState(() => loadAgentDefaults(provider));
   const [failed, setFailed] = useState(false);
@@ -58,11 +66,11 @@ function ProviderSettings({ provider }: { provider: AccountProvider }) {
     <div className="agent-settings-card agent-defaults">
       <div className="agent-settings-row" {...settingTarget(claude ? "accounts.claude.default" : undefined)}>
         {claude && <SettingScope id="accounts.claude.default" />}
-        <AccountSelect provider={provider} value={selected} onChange={choose}
+        <AccountSelect provider={provider} value={selected} onChange={choose} hint=""
           label={text("새 세션 기본 계정", "Default for new sessions")} />
       </div>
     </div>
-    <AccountsPanel provider={provider} defaultAccountId={selected} onMakeDefault={choose} />
+    <AccountsPanel provider={provider} defaultAccountId={selected} onMakeDefault={choose} sessionNames={sessionNames} />
   </>;
   return <>
     {failed && <p className="account-flow-error" role="alert">{text("기본 계정을 저장하지 못했습니다.", "Could not save the default account.")}</p>}
@@ -70,7 +78,7 @@ function ProviderSettings({ provider }: { provider: AccountProvider }) {
       <ClaudeWebSettings />
       {local}
     </> : <>
-      <CodexPoolSettings defaults={defaults} updateDefaults={updateDefaults} />
+      <CodexPoolSettings defaults={defaults} updateDefaults={updateDefaults} sessionNames={sessionNames} />
       <details onToggle={e => setShowLocal(e.currentTarget.open)}>
         <summary>{text("분산을 끈 경우의 로컬 로그인", "Local logins when routing is off")}</summary>
         {showLocal && local}
@@ -115,7 +123,7 @@ function ClaudeWebSettings() {
   </div>;
 }
 
-function CodexPoolSettings({ defaults, updateDefaults }: DefaultsProps) {
+function CodexPoolSettings({ defaults, updateDefaults, sessionNames }: DefaultsProps & { sessionNames: ReadonlyMap<string, string> }) {
   const { text } = useAppLanguage();
   const [pool, setPool] = useState<Pool>();
   const [busy, setBusy] = useState(false);
@@ -158,8 +166,10 @@ function CodexPoolSettings({ defaults, updateDefaults }: DefaultsProps) {
   }, [run]);
   const pending = pool?.accounts.some(a => a.state === "login_pending");
   useEffect(() => {
-    if (busy || !(pending || pool?.refreshing)) return;
-    const timer = window.setInterval(() => void run({ action: "list" }), 2000);
+    if (busy) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void run({ action: "list" });
+    }, pending || pool?.refreshing ? 2000 : 15000);
     return () => window.clearInterval(timer);
   }, [busy, pending, pool?.refreshing, run]);
   const disabled = busy || !pool?.writable;
@@ -208,6 +218,7 @@ function CodexPoolSettings({ defaults, updateDefaults }: DefaultsProps) {
               <strong>{a.label}</strong> {a.email && <span className="agent-row-sub">{a.email}</span>}
               <span className={a.available ? "account-flow-success" : "agent-row-sub"}>{state}
                 {a.active > 0 && " · " + text("작업 중", "Working") + " " + a.active}</span>
+              <AccountSessions ids={a.sessionIds} names={sessionNames} />
               {a.error && <span className="account-flow-error">{a.error}</span>}
               {waiting && <span role="status">{a.deviceCode
                 ? <>{text("기기 코드", "Device code")} <code>{a.deviceCode}</code></>
