@@ -18,7 +18,6 @@ type Props = {
   apply: (action: VoiceAction, current: () => boolean) => Promise<boolean>;
 };
 
-// The shortcut belongs to the focused Acedia window. Chat keeps its dictation shortcut.
 export function VoiceCommands({agents,projects,activeId,apply}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [visible,setVisible] = useState(false);
@@ -32,7 +31,6 @@ export function VoiceCommands({agents,projects,activeId,apply}: Props) {
   const [preview,setPreview] = useState("");
   const [busy,setBusy] = useState(false);
   const mic = useRef<ReturnType<typeof createDictation> | null>(null);
-  const held = useRef(false);
   const takeId = useRef(0);
   const segments = useRef<string[]>([]);
   const source = useRef("");
@@ -49,7 +47,6 @@ export function VoiceCommands({agents,projects,activeId,apply}: Props) {
 
   function release() {
     takeId.current++;
-    held.current=false;
     mic.current?.destroy();
     mic.current=null;
     segments.current=[];
@@ -70,11 +67,9 @@ export function VoiceCommands({agents,projects,activeId,apply}: Props) {
     if (!dialog.current?.open) dialog.current?.showModal();
     setVisible(true);
   }
-  function start(hold=false) {
+  function start() {
     if (locked || mic.current?.busy) return;
-    open();
     reset();
-    held.current=hold;
     const token=takeId.current;
     const id=source.current=session?.id ?? "";
     const mode=id ? model : "device";
@@ -106,32 +101,10 @@ export function VoiceCommands({agents,projects,activeId,apply}: Props) {
     mic.current=control;
     void control.toggle();
   }
-  const startRef=useRef(start);
-  startRef.current=start;
   useEffect(()=>{
-    const key=(e:KeyboardEvent)=>{
-      if(e.code!=="KeyV" || !e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
-      if(!e.shiftKey && (e.target as HTMLElement)?.closest?.(".chat-composer-area")) return;
-      if(!dialog.current?.open && document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .voice-mic[aria-pressed="true"]')) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if(!e.repeat) startRef.current(true);
-    };
-    const up=(e:KeyboardEvent | Event)=>{
-      if(held.current && (e.type==="blur" || (e as KeyboardEvent).code==="KeyV" || (e as KeyboardEvent).key==="Alt")){
-        held.current=false;
-        mic.current?.stop();
-      }
-    };
     const hide=()=>{if(document.hidden) close();};
-    window.addEventListener("keydown",key,true);
-    window.addEventListener("keyup",up,true);
-    window.addEventListener("blur",up);
     document.addEventListener("visibilitychange",hide);
     return ()=>{
-      window.removeEventListener("keydown",key,true);
-      window.removeEventListener("keyup",up,true);
-      window.removeEventListener("blur",up);
       document.removeEventListener("visibilitychange",hide);
       release();
     };
@@ -175,7 +148,7 @@ export function VoiceCommands({agents,projects,activeId,apply}: Props) {
     if(token===takeId.current) { open(); setBusy(false); setInfo("열지 못했습니다. 대상 세션 상태를 확인하세요."); }
   }
   return <>
-    <button type="button" className="acmd-trigger" title="음성 명령 테스트 · Alt+Shift+V" aria-label="음성 명령 테스트" aria-haspopup="dialog" disabled={busy && !visible} onClick={open}>
+    <button type="button" className="acmd-trigger" title="음성 명령 테스트" aria-label="음성 명령 테스트" aria-haspopup="dialog" disabled={busy && !visible} onClick={open}>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg>
       <span>음성 명령</span>
     </button>
@@ -188,7 +161,7 @@ export function VoiceCommands({agents,projects,activeId,apply}: Props) {
           {session && <select aria-label="인식 모델" value={model} disabled={locked} onChange={e=>setModel(e.target.value as Model)}>
             <option value="base">Base · 약 80 MB</option><option value="small">Small · 약 250 MB</option>
           </select>}
-          {phase==="idle" ? <button className="primary" disabled={busy} onClick={()=>start()}>● 명령 녹음</button> :
+          {phase==="idle" ? <button className="primary" disabled={busy} onClick={start}>● 명령 녹음</button> :
             phase==="recording" ? <><button className="primary" onClick={()=>mic.current?.stop()}>■ 녹음 완료</button><meter min={0} max={1} value={level} aria-label="입력 음량"/></> :
             phase==="failed" && <button onClick={()=>mic.current?.retry()}>다시 시도</button>}
           {phase!=="idle" && <button onClick={reset}>취소</button>}
@@ -200,7 +173,7 @@ export function VoiceCommands({agents,projects,activeId,apply}: Props) {
             {examples.map(t=><option key={t} value={t}>{t}</option>)}
           </select>
         </label>
-        <small role="status">{info || "Alt+Shift+V를 누른 채 말하세요. 최대 20초 · 첫 사용 시 모델 다운로드"}</small>
+        <small role="status">{info || "‘명령 녹음’을 누르고 말한 뒤 ‘녹음 완료’를 누르세요. 최대 20초 · 첫 사용 시 모델 다운로드"}</small>
         {preview && <div className="acmd-preview">{preview}</div>}
         {takes.map(t=>{
           const interpretation=parseVoiceCommand(t.text,agents);

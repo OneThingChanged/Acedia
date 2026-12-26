@@ -26,7 +26,7 @@ export function mountVoicePanel({root,button,input,workerUrl,remote=false,insert
       <small data-privacy></small>
       <label><input type="checkbox" data-terms> 개발 용어 보정 · Unity, Unreal, Acedia, Codex, MCP</label>
       <label>내 용어 · 한 줄에 하나<textarea data-dict rows="2" maxlength="2000" placeholder="피아이 = PI"></textarea></label>
-      <small>마이크를 눌러 시작하고 다시 눌러 마칩니다. 입력창에서 Alt+V를 누른 채 말해도 됩니다. 최대 5분입니다.</small>
+      <small>마이크를 눌러 시작하고 다시 눌러 마칩니다. 최대 5분입니다.</small>
       <small>“피아이 유니티 개발한테 테스트 부탁해”처럼 말하면 같은 프로젝트의 세션에 보낼 초안을 확인할 수 있습니다.</small>
       <div><button type="button" data-close>취소</button> <button type="button" data-save>설정 저장</button></div>
     </div>
@@ -55,14 +55,14 @@ export function mountVoicePanel({root,button,input,workerUrl,remote=false,insert
     if (remote) saved.mode=prefs.mode;
     Object.assign(prefs,saved);
   }
-  let target, peersPromise, generation=0, held=false, active=false;
+  let target, peersPromise, generation=0, active=false;
   const display=section=>{
     root.hidden=!section;
     for (const el of [settings,live,route]) el.hidden=el!==section;
   };
   function label(phase='idle') {
     const name=phase==='recording'?'음성 입력 완료':phase==='failed'?'다시 시도':phase==='idle'?
-      '한국어 음성 입력 · '+(prefs.mode==='device'?'현재 기기':remote?'연결된 PC':'Acedia PC')+' · Alt+V · 첫 사용 시 모델 다운로드':'받아쓰기 취소';
+      '한국어 음성 입력 · '+(prefs.mode==='device'?'현재 기기':remote?'연결된 PC':'Acedia PC')+' · 첫 사용 시 모델 다운로드':'받아쓰기 취소';
     button.title=name;
     button.setAttribute('aria-label',name);
     button.setAttribute('aria-pressed',String(phase!=='idle'));
@@ -116,7 +116,6 @@ export function mountVoicePanel({root,button,input,workerUrl,remote=false,insert
   const mic=createDictation(workerUrl,status,recognized,{settings:()=>prefs,transcribe});
   function cancel() {
     generation++;
-    held=false;
     target=null;
     edit.value='';
     mic.cancel();
@@ -181,20 +180,9 @@ export function mountVoicePanel({root,button,input,workerUrl,remote=false,insert
     if (e.key==='Escape') {e.preventDefault();cancel();}
     e.stopPropagation();
   };
-  function down(e) {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.code!=='KeyV' || e.isComposing) return;
-    e.preventDefault();
-    if (!e.repeat && !active && !button.disabled) {held=true; toggle();}
-  }
-  function up(e) {
-    if (held && (e.type==='blur' || e.code==='KeyV' || e.key==='Alt')) {held=false;mic.stop();}
-  }
   function hidden() { if (document.hidden && active) cancel(); }
   document.addEventListener('visibilitychange',hidden);
   window.addEventListener('pagehide',cancel);
-  input.addEventListener('keydown',down);
-  window.addEventListener('keyup',up);
-  window.addEventListener('blur',up);
   label();
   return {
     toggle,configure,cancel,
@@ -202,9 +190,6 @@ export function mountVoicePanel({root,button,input,workerUrl,remote=false,insert
     destroy() {
       document.removeEventListener('visibilitychange',hidden);
       window.removeEventListener('pagehide',cancel);
-      input.removeEventListener('keydown',down);
-      window.removeEventListener('keyup',up);
-      window.removeEventListener('blur',up);
       cancel();
       mic.destroy();
       root.replaceChildren();

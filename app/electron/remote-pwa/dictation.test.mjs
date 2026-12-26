@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createDictation } from './dictation.js';
+import { mountVoicePanel } from './voice-panel.js';
 import { correctTerms, encodePCM, speechSegments, voiceRecipient } from './speech-segments.js';
 
 afterEach(() => {
@@ -43,6 +44,28 @@ function setup(mode='base',limitSeconds) {
   return {mic,status,insert,stop,getUserMedia,transcribe,feed,get worker(){return worker;}};
 }
 const tick=()=>vi.advanceTimersByTimeAsync(0);
+
+it.each([false,true])('leaves composer shortcuts alone and records via the mic button (remote=%s)',async remote=>{
+  const {getUserMedia,stop}=setup();
+  const input=new EventTarget(), button={setAttribute:vi.fn()};
+  const root={classList:{add:vi.fn()},querySelector:()=>({}),replaceChildren:vi.fn()};
+  const panel=mountVoicePanel({remote,input,button,root,workerUrl:'/voice/dictation-worker.js',
+    changed:vi.fn(),peers:async()=>[],insert:vi.fn(),transcribe:vi.fn()});
+  try {
+    for (const shiftKey of [false,true]) {
+      const event=Object.assign(new Event('keydown',{cancelable:true}),{code:'KeyV',altKey:true,shiftKey});
+      expect(input.dispatchEvent(event)).toBe(true);
+    }
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(button.title+root.innerHTML).not.toContain('Alt+');
+    panel.toggle();
+    await tick();
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(panel.busy).toBe(true);
+    panel.cancel();
+    expect(stop).toHaveBeenCalledOnce();
+  } finally { panel.destroy(); }
+});
 
 it('ignores impulse noise, streams completed phrases and only inserts once after the final flush',async()=>{
   const {mic,status,insert,stop,transcribe,feed}=setup();
