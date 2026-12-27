@@ -239,6 +239,7 @@ export function createTerminalLauncher({
       const ptyRows = asPositiveInt(args.rows, 30);
       return {
         ssh, executable, shellArgs, reversePort, cwd, accountId, startupHookInventory,
+        serverPid: poolLaunch?.serverPid,
         ptyCols, ptyRows, launchEnvironment, launchCommand, startupHookProof, poolRouted: Boolean(poolLaunch), release,
         nativeModel: () => nativeModel,
       };
@@ -271,7 +272,7 @@ export function createTerminalLauncher({
     if (cancelled()) return { reattached: false, cancelled: true };
     const {
       ssh, executable, shellArgs, reversePort, cwd, accountId,
-      ptyCols, ptyRows, launchEnvironment, launchCommand, startupHookProof, startupHookInventory, poolRouted, release, nativeModel,
+      ptyCols, ptyRows, launchEnvironment, launchCommand, startupHookProof, startupHookInventory, serverPid, poolRouted, release, nativeModel,
     } = await prepareLaunch(args, id, aiToolId);
     if (cancelled()) {
       release();
@@ -312,6 +313,7 @@ export function createTerminalLauncher({
       agyLaunchId,
       name: asString(args.name).trim() || id,
       process: processHandle,
+      serverPid,
       codexAccountId: !ssh && aiToolId === "codex" ? accountId : null,
       claudeAccountId: !ssh && aiToolId === "claude" ? accountId : null,
       claudeAutoRoute: !ssh && aiToolId === "claude" && args.claudeAutoRoute === true,

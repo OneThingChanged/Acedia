@@ -28,12 +28,16 @@
 .resource-status-icon {
   font-size: 11px;
 }
+.resource-status-commit {
+  padding-left: 7px;
+  border-left: 1px solid var(--app-border);
+}
 
 .resource-popover {
   position: absolute;
   right: 0;
   bottom: calc(100% + 7px);
-  width: min(490px, calc(100vw - 16px));
+  width: min(610px, calc(100vw - 16px));
   max-height: min(650px, calc(100vh - 50px));
   display: flex;
   flex-direction: column;
@@ -74,7 +78,8 @@
 .resource-popover-summary {
   display: flex;
   align-items: center;
-  gap: 7px;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   padding: 9px 13px;
   border-bottom: 1px solid var(--app-border);
   font-variant-numeric: tabular-nums;
@@ -88,6 +93,10 @@
 }
 
 .resource-popover-columns {
+  position: sticky;
+  top: 0;
+  background: var(--app-input-bg);
+  z-index: 1;
   display: flex;
   padding: 6px 13px 4px;
   color: var(--app-soft-text);
@@ -97,7 +106,8 @@
 }
 .resource-popover-columns span:first-child { flex: 1; }
 .resource-popover-columns span:nth-child(2) { flex: 0 0 52px; text-align: right; }
-.resource-popover-columns span:nth-child(3) { flex: 0 0 76px; text-align: right; }
+.resource-popover-columns span:nth-child(3),
+.resource-popover-columns span:nth-child(4):not(.resource-action) { flex: 0 0 94px; text-align: right; }
 
 .resource-popover-body {
   min-height: 0;
@@ -127,10 +137,16 @@
   color: var(--app-muted);
 }
 .resource-mem {
-  flex: 0 0 76px;
+  flex: 0 0 94px;
   text-align: right;
   color: var(--app-heading);
   font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.resource-commit { color: var(--app-muted); font-weight: 500; }
+@media (max-width: 850px) {
+  .resource-popover { position: fixed; right: 8px; bottom: 34px; }
 }
 
 .resource-row-group {

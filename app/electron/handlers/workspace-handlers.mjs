@@ -54,8 +54,9 @@ export function createWorkspaceHandlers({
         monitorService.state?.agents?.find(agent => agent.id === id)?.name
       );
     },
-    resource_usage() {
-      return resourceUsage(ptys);
+    async resource_usage(args) {
+      const sample = await resourceUsage(ptys);
+      return args?.summaryOnly ? { ...sample, sessions: [] } : sample;
     },
     list_ports(args) {
       return listPorts(args.projects, ptys);

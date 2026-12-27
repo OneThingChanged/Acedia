@@ -247,7 +247,8 @@ describe("terminal launch lifecycle", () => {
   });
   it('passes the effective cwd to a resumed native remote TUI without changing its conversation or permissions', async () => {
     const f = fixture(); vi.useFakeTimers();
-    const accountPoolLaunch = vi.fn(async () => ({ native: true, env: { ACEDIA_CODEX_REMOTE_TOKEN: 'fixture' },
+    let serverPid = 1234;
+    const accountPoolLaunch = vi.fn(async () => ({ native: true, serverPid: () => serverPid, env: { ACEDIA_CODEX_REMOTE_TOKEN: 'fixture' },
       args: ['--remote', 'ws://127.0.0.1:12345'] }));
     const launch = createTerminalLauncher({ ...f.dependencies, accountPoolLaunch });
     await launch({ ...f.args, initCommand: 'codex resume owned-thread --yolo -c \'tui.resume_cwd="current"\'' });
@@ -256,6 +257,9 @@ describe("terminal launch lifecycle", () => {
     expect(command).toContain("'--cd' '" + f.args.cwd + "'");
     expect(command).toContain('owned-thread');
     expect(command).toContain('tui.resume_cwd="current"');
+    expect(f.sessions.get(f.args.id).serverPid()).toBe(1234);
+    serverPid = undefined;
+    expect(f.sessions.get(f.args.id).serverPid()).toBeUndefined();
     expect(command).not.toContain('--yolo');
     expect(accountPoolLaunch.mock.calls[0][3]).toMatchObject({ cwd: f.args.cwd,
       configArgs: ['resume', 'owned-thread', '--yolo', '-c', 'tui.resume_cwd="current"'] });

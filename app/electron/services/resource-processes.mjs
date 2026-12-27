@@ -23,10 +23,52 @@ export function sessionProcesses(root, stats, children, protectedIds) {
     const stat = stats.get(pid);
     if (!stat) continue;
     result.push({ pid, depth, name: stat.name || String(pid), born: stat.born || "",
+      private_working_set_bytes: stat.privateWorkingSetBytes ?? null,
       memory_bytes: stat.memoryBytes, cpu_percent: Math.round(stat.cpuPercent * 10) / 10 });
     for (const child of children.get(pid) ?? []) stack.push([child, depth + 1]);
   }
   return result;
+}
+
+function totals(rows, stats) {
+  let cpu = 0;
+  let memory = 0;
+  let ram = rows.length ? 0 : null;
+  for (const row of rows) {
+    cpu += stats.get(row.pid).cpuPercent;
+    memory += row.memory_bytes;
+    ram = ram == null || row.private_working_set_bytes == null ? null : ram + row.private_working_set_bytes;
+  }
+  return { cpu_percent: Math.round(cpu * 10) / 10, memory_bytes: memory,
+    private_working_set_bytes: ram, process_count: rows.length };
+}
+
+// A routed Codex server is a sibling of the terminal. Count its tools against
+// the owning session, but keep them out of the PTY termination allowlist.
+export function resourceBreakdown(mainPid, entries, stats) {
+  const children = processChildren(stats);
+  const protectedIds = new Set([mainPid]);
+  const roots = [];
+  for (const { id, pid, serverPid } of entries) {
+    if (!stats.has(pid) || protectedIds.has(pid)) continue;
+    protectedIds.add(pid);
+    roots.push({ id, pid, serverPid });
+  }
+  const direct = new Set(children.get(mainPid));
+  for (const root of roots) {
+    if (!direct.has(root.serverPid) || protectedIds.has(root.serverPid)) root.serverPid = undefined;
+    else protectedIds.add(root.serverPid);
+  }
+  const outside = sessionProcesses(mainPid, stats, children, protectedIds);
+  const all = [...outside];
+  const sessions = roots.map(({ id, pid, serverPid }) => {
+    const processes = sessionProcesses(pid, stats, children, protectedIds);
+    const server_processes = serverPid ? sessionProcesses(serverPid, stats, children, protectedIds) : [];
+    const rows = processes.concat(server_processes);
+    for (const row of rows) all.push(row);
+    return { id, pid, processes, server_processes, ...totals(rows, stats) };
+  });
+  return { sessions, outside: totals(outside, stats), total: totals(all, stats) };
 }
 
 export function terminationTargets(session, args) {

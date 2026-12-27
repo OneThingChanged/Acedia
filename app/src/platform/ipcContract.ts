@@ -222,17 +222,21 @@ export type GitChangeEntry = {
   deletions: number;
 };
 
-export type ResourceProcess = {
-  pid: number; depth: number; name: string; born: string;
-  cpu_percent: number; memory_bytes: number;
+export type ResourceMetrics = {
+  cpu_percent: number;
+  memory_bytes: number; // Windows private commit, POSIX RSS
+  private_working_set_bytes: number | null;
 };
 
-export type ResourceSessionUsage = {
+export type ResourceProcess = ResourceMetrics & {
+  pid: number; depth: number; name: string; born: string;
+};
+
+export type ResourceSessionUsage = ResourceMetrics & {
   processes: ResourceProcess[];
+  server_processes: ResourceProcess[];
   id: string;
   pid: number;
-  cpu_percent: number;
-  memory_bytes: number;
   process_count: number;
 };
 
@@ -241,6 +245,8 @@ export type ResourceUsageResult = {
   sampled: boolean;
   total_cpu_percent: number;
   total_memory_bytes: number;
+  total_private_working_set_bytes: number | null;
+  outside: ResourceMetrics & { process_count: number };
   memory_kind: "private-commit" | "resident";
   total_process_count: number;
   system_memory_bytes: number;
@@ -702,7 +708,7 @@ export type RuntimeCommandContract = {
     result: boolean;
   };
   resource_usage: {
-    args: Record<string, never>;
+    args: { summaryOnly?: boolean };
     result: ResourceUsageResult;
   };
   set_titlebar_overlay: {

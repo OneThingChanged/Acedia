@@ -1060,6 +1060,11 @@ function assertInvokeRequest(command, rawArgs) {
         }
       }
       break;
+    case "resource_usage":
+      if (args.summaryOnly !== undefined && typeof args.summaryOnly !== "boolean") {
+        throw new TypeError("Electron resource_usage arguments are invalid");
+      }
+      break;
     case "kill_resource_process":
       if (typeof args.id !== "string" || !args.id || args.id.length > 256 ||
           !Number.isSafeInteger(args.pid) || args.pid <= 4 || typeof args.tree !== "boolean" ||

@@ -1,51 +1,28 @@
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { processChildren, sessionProcesses, terminationTargets, terminateWindowsProcesses } from "./resource-processes.mjs";
+import { resourceBreakdown, terminationTargets, terminateWindowsProcesses } from "./resource-processes.mjs";
+import { windowsProcessStats } from "./windows-process-stats.mjs";
 import { dialog } from "electron";
 
 // ---- Resource monitor: per-session process-tree CPU/memory ----
 
-// One snapshot of every process: pid → { ppid, cpuPercent, memoryBytes }.
-// Windows uses a cheap Win32_Process CIM query (~100ms; the PerfProc class
-// with formatted CPU% takes seconds). CPU% is derived from the delta of
-// User+Kernel time (100ns units) between two polls, normalized by core
-// count — the first sample reports 0%. POSIX falls back to `ps`.
+// CPU is the delta of cumulative user + kernel time, normalized by core count.
+// Key by creation time as well as PID to avoid mixing different processes.
 let lastCpuSample = null; // { at: epochMs, times: Map<pid, cpuTime100ns> }
 
 async function snapshotProcessStats() {
   const stats = new Map();
   if (process.platform === "win32") {
-    const script =
-      "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Property Name,CreationDate,ProcessId,ParentProcessId,PrivatePageCount,UserModeTime,KernelModeTime | " +
-      "Select-Object Name,@{Name='Born';Expression={if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc().ToString() }}},ProcessId,ParentProcessId,PrivatePageCount,UserModeTime,KernelModeTime | " +
-      "ConvertTo-Json -Compress";
-    const stdout = await new Promise((resolve) => {
-      execFile(
-        "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-Command", script],
-        { timeout: 8000, windowsHide: true, maxBuffer: 32 * 1024 * 1024 },
-        (error, out) => resolve(error ? null : out)
-      );
-    });
-    if (!stdout) return stats;
-    let rows;
-    try {
-      rows = JSON.parse(stdout);
-    } catch {
-      return stats;
-    }
+    const rows = await windowsProcessStats();
+    if (!rows.length) return stats;
     const now = Date.now();
     const cpuCount = Math.max(1, os.cpus().length);
     const previous = lastCpuSample;
     const times = new Map();
     const elapsed100ns = previous ? (now - previous.at) * 10_000 : 0;
-    for (const row of Array.isArray(rows) ? rows : [rows]) {
-      const pid = Number(row?.ProcessId);
-      if (!Number.isSafeInteger(pid) || pid <= 0) continue;
-      const cpuTime =
-        (Number(row?.UserModeTime) || 0) + (Number(row?.KernelModeTime) || 0);
-      const key = pid + ":" + row.Born;
+    for (const { pid, cpuTime, ...row } of rows) {
+      const key = pid + ":" + row.born;
       times.set(key, cpuTime);
       let cpuPercent = 0;
       if (previous && elapsed100ns > 0) {
@@ -54,12 +31,7 @@ async function snapshotProcessStats() {
           cpuPercent = ((cpuTime - before) / elapsed100ns) * (100 / cpuCount);
         }
       }
-      stats.set(pid, {
-        name: row.Name, born: row.Born,
-        ppid: Number(row?.ParentProcessId) || 0,
-        cpuPercent,
-        memoryBytes: Number(row?.PrivatePageCount) || 0,
-      });
+      stats.set(pid, { ...row, cpuPercent });
     }
     lastCpuSample = { at: now, times };
     return stats;
@@ -88,27 +60,6 @@ async function snapshotProcessStats() {
   return stats;
 }
 
-function sumProcessTree(rootPid, stats, childrenByPpid) {
-  let cpuPercent = 0;
-  let memoryBytes = 0;
-  let processCount = 0;
-  const queue = [rootPid];
-  const seen = new Set();
-  while (queue.length > 0) {
-    const pid = queue.shift();
-    if (seen.has(pid)) continue;
-    seen.add(pid);
-    const stat = stats.get(pid);
-    if (stat) {
-      cpuPercent += stat.cpuPercent;
-      memoryBytes += stat.memoryBytes;
-      processCount += 1;
-    }
-    for (const child of childrenByPpid.get(pid) ?? []) queue.push(child);
-  }
-  return { cpuPercent, memoryBytes, processCount };
-}
-
 let resourceUsagePending;
 let resourceUsageSample;
 export function resourceUsage(ptys) {
@@ -121,32 +72,23 @@ export function resourceUsage(ptys) {
 }
 
 async function collectResourceUsage(ptys) {
-  const entries = [...ptys.values()].filter(entry => entry.process?.pid && !entry.ssh);
+  const entries = [...ptys.values()].filter(entry => entry.process?.pid && !entry.ssh)
+    .map(entry => ({ entry, id: entry.id, pid: entry.process.pid, serverPid: entry.serverPid?.() }));
   const stats = await snapshotProcessStats();
-  const childrenByPpid = processChildren(stats);
-  const protectedIds = new Set([process.pid, ...entries.map(entry => entry.process.pid)]);
-  const sessions = [];
-  for (const entry of entries) {
-    if (ptys.get(entry.id) !== entry) continue;
-    const pid = entry.process.pid;
-    const processes = sessionProcesses(pid, stats, childrenByPpid, protectedIds);
-    sessions.push({
-      id: entry.id, pid, processes,
-      cpu_percent: Math.round(processes.reduce((total, p) => total + stats.get(p.pid).cpuPercent, 0) * 10) / 10,
-      memory_bytes: processes.reduce((total, p) => total + p.memory_bytes, 0),
-      process_count: processes.length,
-    });
+  const live = entries.filter(({ entry, id, pid }) => ptys.get(id) === entry && entry.process?.pid === pid);
+  for (const item of live) {
+    if (item.serverPid !== item.entry.serverPid?.()) item.serverPid = undefined;
   }
-
-  // The whole app tree (main + renderer/GPU + every local session).
-  const appUsage = sumProcessTree(process.pid, stats, childrenByPpid);
+  const { sessions, outside, total } = resourceBreakdown(process.pid, live, stats);
   return {
     updated_at: Date.now(),
-    sampled: stats.size > 0,
-    total_cpu_percent: Math.round(appUsage.cpuPercent * 10) / 10,
-    total_memory_bytes: appUsage.memoryBytes,
+    sampled: stats.has(process.pid),
+    total_cpu_percent: total.cpu_percent,
+    total_memory_bytes: total.memory_bytes,
+    total_private_working_set_bytes: total.private_working_set_bytes,
+    outside,
     memory_kind: process.platform === "win32" ? "private-commit" : "resident",
-    total_process_count: appUsage.processCount,
+    total_process_count: total.process_count,
     system_memory_bytes: os.totalmem(),
     sessions,
   };
@@ -161,8 +103,8 @@ export async function killResourceProcess(args, ptys, getSessionName) {
   const name = getSessionName(entry.id) || entry.id;
   const { response } = await dialog.showMessageBox({
     type: "warning", buttons: ["취소", "강제 종료"], defaultId: 0, cancelId: 0, noLink: true,
-    message: args.tree ? name + " 세션의 프로세스 전체를 강제 종료할까요?" : target.name + " (PID " + target.pid + ")만 강제 종료할까요?",
-    detail: (args.tree ? "루트 PID " + selected.pid + " 및 소속 프로세스가 종료됩니다. 별도 하위 세션은 유지됩니다."
+    message: args.tree ? name + " 세션의 터미널 프로세스 트리를 강제 종료할까요?" : target.name + " (PID " + target.pid + ")만 강제 종료할까요?",
+    detail: (args.tree ? "터미널 PID " + selected.pid + " 및 하위 프로세스가 종료됩니다. 별도 세션은 유지됩니다."
       : name + " 세션의 작업에 영향을 줄 수 있습니다.") + " 저장하지 않은 작업은 사라질 수 있습니다.",
   });
   if (response !== 1) return false;
