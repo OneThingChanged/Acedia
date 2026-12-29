@@ -169,6 +169,50 @@ describe('host chat submission coordination', () => {
     expect(f.listeners.size).toBe(0);
   });
 
+  it.each([
+    ['cursor move instead of a printed space', '❯\x1b[C', '⏵⏵ bypass permissions on (shift+tab to cycle)'],
+    ['compact mode footer', '❯ ', '⏵⏵ bypass permissions on'],
+    ['cursor parked after the prompt marker', '❯ ', '? for shortcuts\x1b[2;2H'],
+  ])('submits a Remote Claude chat once with %s', async (_, prompt, footer) => {
+    const f = fixture(), filter = new TrackedTerminalFilter(12, 90);
+    Object.assign(f.entry, { aiToolId: 'claude', filter });
+    const submit = createChatMessageSubmitter({ ...f.dependencies, composerReady: deliveryComposerReady });
+    try {
+      filter.push('──────────\r\n' + prompt + '\r\n──────────\r\n' + footer);
+      expect(deliveryComposerReady(f.entry)).toBe(true);
+      const sent = submit({ ...request, replaceDraft: true });
+      await vi.advanceTimersByTimeAsync(PTY_SUBMIT_DELAY_MS + 50);
+      expect(await sent).toBe(true);
+      expect(f.process.write.mock.calls).toEqual([[request.message], ['\r']]);
+    } finally { filter.dispose(); }
+  });
+
+  it.each(['ready', 'draft', 'question', 'other turn', 'other session', 'typed', 'timeout'])(
+    'rechecks the Claude composer before the first Remote write (%s)', async change => {
+      const f = fixture(), filter = new TrackedTerminalFilter(12, 90);
+      Object.assign(f.entry, { aiToolId: 'claude', filter });
+      const turn = { id: 'first' };
+      f.dependencies.currentQuestion.mockImplementation(async () => ({ lifecycle: 'idle', turn, question: f.state.question }));
+      const submit = createChatMessageSubmitter({ ...f.dependencies, composerReady: deliveryComposerReady });
+      try {
+        filter.push('──────────\r\n❯ \r\n──────────\r\n');
+        const send = submit({ ...request, replaceDraft: true });
+        const done = change === 'ready' ? expect(send).resolves.toBe(true)
+          : expect(send).rejects.toMatchObject({ outcome: 'not-sent', reason: 'composer-not-ready' });
+        await vi.advanceTimersByTimeAsync(100);
+        expect(f.process.write).not.toHaveBeenCalled();
+        if (change === 'draft') filter.push('\x1b[2;3H새 초안\x1b[4;1H');
+        if (change === 'question') f.state.question = { async: false };
+        if (change === 'other turn') turn.id = 'second';
+        if (change === 'other session') f.state.sessionId = 'other';
+        if (change === 'typed') f.entry.inputRevision = 12;
+        if (change !== 'timeout') filter.push('  ? for shortcuts');
+        await vi.advanceTimersByTimeAsync(2500);
+        await done;
+        expect(f.process.write.mock.calls).toEqual(change === 'ready' ? [[request.message], ['\r']] : []);
+      } finally { filter.dispose(); }
+    });
+
   it.each(['codex', 'claude'])('clears the verified %s input and waits for an empty composer before the manual send', async aiToolId => {
     const f = fixture();
     const filter = new TrackedTerminalFilter(12, 90);

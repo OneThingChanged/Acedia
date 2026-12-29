@@ -2914,7 +2914,9 @@ async function sendInput(agentId, message, { quiet = false, requestId = submissi
     return true;
   } catch (error) {
     if (!quiet) showToast(blockedSubmissions.has(requestId)
-      ? t('터미널 입력란이 비어 있지 않거나 준비되지 않았습니다. 기존 입력을 확인하세요. 새 메시지는 보내지 않았습니다.')
+      ? agentMap().get(agentId)?.aiToolId === 'claude'
+        ? t('Claude 입력 대기 상태를 확인하지 못해 전송하지 않았습니다. 터미널 탭에서 입력줄과 확인 요청을 확인하세요.')
+        : t('터미널 입력란이 비어 있지 않거나 준비되지 않았습니다. 기존 입력을 확인하세요. 새 메시지는 보내지 않았습니다.')
       : uncertainSubmissions.has(requestId)
       ? t("전송 결과를 확인할 수 없습니다. 대화와 터미널을 확인하세요.")
       : t("전송 실패: {0}", [error.message]));

@@ -53,7 +53,9 @@ function deliveryComposerState(entry, { allowWorking = false, detectDraft = fals
     // is authoritative; do not confuse that parked cursor with a user draft.
     const rows = entry.filter.shadow.rows;
     row = -1;
-    const lineText = i => buffer.getLine(buffer.baseY + i)?.translateToString(true) || '';
+    // Ink can move across the blank after ❯ instead of printing a space.
+    // Keep the cell so both encodings produce the same prompt prefix.
+    const lineText = i => buffer.getLine(buffer.baseY + i)?.translateToString(false) || '';
     const separator = i => /^─+\s*$/.test(lineText(i));
     for (let i = 1; i < rows - 1; i++) if (/^\s*❯\s/.test(lineText(i)) && separator(i - 1)) row = i;
     if (row < 0 || (!detectDraft && !separator(row + 1))) return false;
@@ -61,7 +63,8 @@ function deliveryComposerState(entry, { allowWorking = false, detectDraft = fals
     while (end + 1 < rows && !separator(end + 1)) end++;
     if (end + 1 >= rows) return false;
     const footer = Array.from({ length: Math.min(4, rows - end - 2) }, (_, i) => lineText(end + 2 + i)).join('\n');
-    if (!/shift\+tab to cycle|^\s*\? for shortcuts/m.test(footer)) return false;
+    const compactMode = /^\s*⏵⏵\s+(?:bypass permissions|auto mode|accept edits) on\s*$/i.test(footer);
+    if (!compactMode && !/shift\+tab to cycle|^\s*\? for shortcuts/m.test(footer)) return false;
   }
   if (!claude && buffer) {
     const line = i => buffer.getLine(buffer.baseY + i);
@@ -83,9 +86,11 @@ function deliveryComposerState(entry, { allowWorking = false, detectDraft = fals
     }
   }
   const line = buffer?.getLine(buffer.baseY + row);
-  const text = line?.translateToString(true) || '';
+  const text = line?.translateToString(!claude) || '';
   const prefix = text.match(claude ? /^\s*❯\s/ : /^\s*›\s/);
-  if (!prefix || !detectDraft && (!claude || row === buffer.cursorY) && buffer.cursorX !== prefix[0].length) return false;
+  if (!prefix) return false;
+  const beforeBlank = claude && buffer.cursorX === prefix[0].length - 1 && !text.slice(prefix[0].length).trim();
+  if (!detectDraft && (!claude || row === buffer.cursorY) && buffer.cursorX !== prefix[0].length && !beforeBlank) return false;
   if (detectDraft && /Enter to (?:select|confirm|accept)|Esc to cancel|reverse[- ]search|search (?:command )?history/i.test(screen)) return false;
   // An empty Codex composer displays a dim/gray placeholder. Reject an
   // existing draft even when the user has moved its caret back to the start.

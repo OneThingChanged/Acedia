@@ -141,6 +141,7 @@ export const messages = [
   ['영상에 연결하지 못했습니다. 네트워크 상태를 확인하고 다시 시도해 주세요.', 'Could not connect to the video. Check your network connection and retry.'],
   ['터미널 입력란이 비어 있지 않거나 준비되지 않았습니다. 기존 입력을 확인하세요. 새 메시지는 보내지 않았습니다.', 'The terminal input is not empty or ready. Check the existing input; no new message was sent.'],
   ['터미널 확인', 'Check terminal'],
+  ['Claude 입력 대기 상태를 확인하지 못해 전송하지 않았습니다. 터미널 탭에서 입력줄과 확인 요청을 확인하세요.', 'Message not sent. Open Terminal to check the Claude input line and any pending prompts.'],
   ['상세 내역 불러오는 중…', 'Loading work details…'],
   ['상세 내역 불러오기 실패 · 다시 시도', 'Could not load work details · Retry'],
   ['작업 내역을 준비하고 있습니다…', 'Preparing work details…'],

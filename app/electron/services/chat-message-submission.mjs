@@ -61,21 +61,28 @@ export function createChatMessageSubmitter({
       || (allowDraft && sameInput() && deliveryComposerHasDraft(entry));
     const blocked = () => (localCodex && !steering && !resetting && awaitingTurn(entry, current))
       || ((localCodex || localClaude && (steering === true || replaceDraft === true)) && !ready(canReplaceDraft));
-    if (desktop && localCodex && !steering && !resetting && blocked()) {
+    const retryCodex = desktop && localCodex && !steering && !resetting;
+    const retryClaude = localClaude && canReplaceDraft && blocked();
+    if (retryClaude || (retryCodex && blocked())) {
       // Only retry readiness, never the write. Do not clear a draft that
       // appeared while waiting or cross a turn, question or process change.
-      if (!ownsInput() || pending || current?.lifecycle === 'working') return false;
+      const notReady = () => {
+        if (desktop) return false;
+        throw composerNotReady();
+      };
+      if (!ownsInput() || pending || current?.lifecycle === 'working') return notReady();
       const turn = current?.turn?.id;
       for (const delay of [250, 500, 1000]) {
         await new Promise(resolve => setTimeout(resolve, delay));
-        if (!ownsInput() || conversationId() !== previousSessionId) return false;
+        if (!ownsInput() || conversationId() !== previousSessionId) return notReady();
         current = await currentQuestion(id);
         pending = current?.question;
         if (!ownsInput() || conversationId() !== previousSessionId || pending ||
-          current?.lifecycle === 'working' || current?.turn?.id !== turn) return false;
-        if (!awaitingTurn(entry, current) && ready()) break;
+          current?.lifecycle === 'working' || current?.turn?.id !== turn) return notReady();
+        if (retryClaude && deliveryComposerHasDraft(entry)) return notReady();
+        if ((!retryCodex || !awaitingTurn(entry, current)) && ready()) break;
       }
-      if (!ready()) return false;
+      if (!ready()) return notReady();
     }
     if (blocked()) {
       // Check the live composer before *any* paste, including explicit retries.
@@ -99,6 +106,11 @@ export function createChatMessageSubmitter({
         inputRevision = entry.inputRevision;
       },
       ...(canReplaceDraft ? { prepareInput: async () => {
+        // A repaint retry never grants permission to clear a newly visible draft.
+        if (retryClaude) {
+          if (!ownsInput() || !ready()) throw composerNotReady();
+          return true;
+        }
         const cleared = await clearDeliveryDraft(entry, {
           isCurrent: () => isCurrent() && sameInput() && conversationId() === previousSessionId,
           ready,
