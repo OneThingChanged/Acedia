@@ -9,7 +9,11 @@ const sessionId = value => {
 export function remoteSubmitOptions(body) {
   if (body.steering != null && typeof body.steering !== 'boolean') throw fail('Invalid steering option');
   if (body.replaceDraft !== undefined && typeof body.replaceDraft !== 'boolean') throw fail('Invalid terminal draft option');
+  if (body.queued !== undefined && (typeof body.queued !== 'boolean' || body.queued && (body.steering || body.replaceDraft))) {
+    throw fail('Queued input cannot steer or replace a draft');
+  }
   return { steering: body.steering === true, ...(body.replaceDraft === true ? { replaceDraft: true } : {}),
+    ...(body.queued === true ? { queued: true } : {}),
     ...(body.sessionId != null ? { sessionId: sessionId(body.sessionId) } : {}) };
 }
 

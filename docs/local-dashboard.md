@@ -7,7 +7,7 @@ tags:
   - monitoring
   - loopback
 status: stable
-last_updated: 2026-11-28
+last_updated: 2026-12-30
 stale_after: 2027-02-28
 sources:
   - id: web-services
@@ -150,7 +150,7 @@ messages. Once the CLI is running, a long turn or blocking question does not
 expire the activation timer. A startup that finishes late automatically releases
 its activation warning; the queue resumes when work and questions finish.
 Failed or uncertain submissions still require explicit retry. A definitively
-unsent local-Codex composer rejection now waits for the host's empty-composer
+unsent local Codex or Claude queue entry now waits for the host's empty-composer
 check and resumes automatically with the same request ID. The host also waits
 for each accepted turn before releasing the next queue entry, even while the
 browser's Working/Done status is delayed. See

@@ -1950,7 +1950,8 @@ const sessionProviders = {
     const entry = ptys.get(agentId);
     if (!entry?.process || !value.trim() || value.length > 8 * 1024) return false;
     if (options.steering && (entry.ssh || !['codex', 'claude'].includes(entry.aiToolId))) return false;
-    return submitChatMessage({ id: agentId, message: value, sessionId: options.sessionId, steering: options.steering, replaceDraft: options.replaceDraft });
+    return submitChatMessage({ id: agentId, message: value, sessionId: options.sessionId,
+      steering: options.steering, replaceDraft: options.replaceDraft, queued: options.queued });
   },
   terminalSnapshot: (id, afterSequence) => terminalSessions.snapshotSince(id, afterSequence),
   subscribeTerminal: (id, listener) => terminalSessions.subscribeData(id, listener),

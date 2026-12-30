@@ -7,7 +7,7 @@ tags:
   - dashboard
   - chat
 status: stable
-last_updated: 2026-11-28
+last_updated: 2026-12-30
 stale_after: 2027-02-28
 sources:
   - id: web-services
@@ -405,7 +405,7 @@ An unknown post-paste outcome retains the existing replay protection.
 
 ### Queued messages and input status
 
-From the 2026-11-06 source correction, local Codex queues use authenticated
+Local Codex and Claude queues use authenticated
 `GET /api/session/input-status?id=<session>&sessionId=<conversation>` before
 advancing. The host waits until the previous accepted turn has appeared and
 finished, and checks the actual empty native composer rather than trusting a
@@ -419,9 +419,21 @@ request ID continue automatically. Drafts remain untouched until the user
 clears them. Unknown send outcomes, closed sessions, changed conversations and
 other send failures still require review. Cancelling/replacing a queue head or
 changing the conversation while a readiness read is pending is rechecked before
-any submission. Dashboard and Remote share the implementation and PWA cache v108.
+any submission. Dashboard and Remote share the implementation.
 Clients connected to older hosts or other CLI providers retain their original
 submission path when native readiness inspection is unavailable.
+
+In 1.8.2.122, local Claude queues can advance past a stale Working badge
+only when the host returns both `ready` and `idleConfirmed`. Resumed history
+alone cannot confirm completion. The client marks Claude reservations with
+`queued: true` on `POST /api/session/submit`. The server rechecks the
+conversation, input revision, questions, turn state and empty composer before
+writing. Queued requests cannot steer or clear a draft. An immediate Chat
+send retains its own draft-replacement behavior.
+
+Remote keeps unsent reservations in the open page. Before refreshing the
+page or updating the host, copy any pending text and check the conversation
+for a receipt. An HTTP success alone does not prove Claude started a turn.
 
 Regression tests use the actual queue-draining source in a Node VM, mocked PTY
 turns and authenticated HTTP servers. They cover three-message FIFO, delayed

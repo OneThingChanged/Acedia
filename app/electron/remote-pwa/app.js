@@ -2882,7 +2882,7 @@ const queueInputGate = createQueueInputGate({ inspect: async (id, sessionId) => 
   if (!response.ok || data.id !== id) throw new Error('Input status unavailable');
   return data;
 } });
-async function sendInput(agentId, message, { quiet = false, requestId = submissionId(), steering = false, replaceDraft = false, sessionId = conversationId(agentMap().get(agentId)) } = {}) {
+async function sendInput(agentId, message, { quiet = false, requestId = submissionId(), steering = false, replaceDraft = false, queued = false, sessionId = conversationId(agentMap().get(agentId)) } = {}) {
   const text = message.trim();
   if (!agentId || !text) return false;
   blockedSubmissions.delete(requestId);
@@ -2893,7 +2893,8 @@ async function sendInput(agentId, message, { quiet = false, requestId = submissi
       method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: agentId, message: text, requestId, steering, sessionId, ...(replaceDraft ? { replaceDraft: true } : {}) }),
+      body: JSON.stringify({ id: agentId, message: text, requestId, steering, sessionId,
+        ...(replaceDraft ? { replaceDraft: true } : {}), ...(queued ? { queued: true } : {}) }),
     });
     if (!response.ok) {
       if (response.status === 409 && (result.outcome === "unknown" ||
@@ -3555,12 +3556,13 @@ async function drainQueues() {
         continue;
       }
       const localCodex = agent.aiToolId === 'codex' && !agent.sshHostId;
-      if (localCodex) {
+      const localClaude = agent.aiToolId === 'claude' && !agent.sshHostId;
+      if (localCodex || localClaude) {
         const input = await queueInputGate.check(agentId, head.sessionId || conversationId(agent));
         // Cancelling, closing, typing or switching conversations during a slow
         // readiness read must not cause its old queue head to be submitted.
         const latest = agentMap().get(agentId), error = sessionQueueErrors.get(agentId);
-        if (queue[0] !== head || !latest || sendingAgents.has(agentId) || sessionRestartRequests.has(agentId)
+        if (queue[0] !== head || !latest || latest.aiToolId !== agent.aiToolId || latest.sshHostId || sendingAgents.has(agentId) || sessionRestartRequests.has(agentId)
           || (error && error !== 'composer-not-ready') || statusOf(latest) === 'offline' || agentInitializing(latest) || blockingPrompt(latest)) continue;
         if ((head.sessionId && conversationId(latest) && head.sessionId !== conversationId(latest)) || input.reason === 'conversation-changed') {
           sessionQueueErrors.set(agentId, 'conversation-changed');
@@ -3568,7 +3570,13 @@ async function drainQueues() {
           continue;
         }
         if (input.supported) {
-          if (!input.ready) continue;
+          if (!input.ready || (localClaude && !input.idleConfirmed && !agentReady(latest))) {
+            if (input.reason === 'composer-not-ready' && !error) {
+              sessionQueueErrors.set(agentId, 'composer-not-ready');
+              if (selectedAgent()?.id === agentId) renderComposerQueue();
+            }
+            continue;
+          }
           if (!head.sessionId && input.conversationId) head.sessionId = input.conversationId;
           blockedSubmissions.delete(head.requestId); sessionQueueErrors.delete(agentId);
         } else if (!agentReady(latest) || sessionQueueErrors.has(agentId)) continue;
@@ -3578,7 +3586,8 @@ async function drainQueues() {
       if (selectedAgent()?.id === agentId) renderComposerQueue();
       let sent;
       try {
-        sent = await sendInput(agentId, head.text, { quiet: selectedAgent()?.id !== agentId, requestId: head.requestId, sessionId: head.sessionId });
+        sent = await sendInput(agentId, head.text, { quiet: selectedAgent()?.id !== agentId, requestId: head.requestId,
+          sessionId: head.sessionId, ...(localClaude ? { queued: true } : {}) });
       } finally { delete head.sending; }
       if (!sent) {
         sessionQueueErrors.set(agentId, blockedSubmissions.has(head.requestId) ? 'composer-not-ready' : uncertainSubmissions.has(head.requestId) ? "outcome-unknown" : "send-failed");

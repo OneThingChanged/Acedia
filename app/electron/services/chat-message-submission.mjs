@@ -26,30 +26,42 @@ export function createChatMessageSubmitter({
   };
   const readiness = async ({ id, sessionId }) => {
     const entry = terminalSessions.get(id), conversationId = getSessionId(id) || null;
-    const base = { id, conversationId, supported: entry?.aiToolId === 'codex' && !entry.ssh, active: !!entry?.process, ready: false };
+    const base = { id, conversationId, supported: ['codex', 'claude'].includes(entry?.aiToolId) && !entry.ssh, active: !!entry?.process, ready: false };
     if (!entry?.process || isClosing()) return { ...base, reason: 'inactive' };
     if (sessionId && conversationId && sessionId !== conversationId) return { ...base, reason: 'conversation-changed' };
     if (!base.supported) return { ...base, reason: 'unsupported' };
-    const process = entry.process, current = await currentQuestion(id);
+    if (entry.aiToolId === 'claude' && sessionId && !conversationId) return { ...base, reason: 'session-starting' };
+    const process = entry.process, revision = entry.inputRevision, current = await currentQuestion(id);
     if (terminalSessions.get(id) !== entry || entry.process !== process || (getSessionId(id) || null) !== conversationId) return { ...base, reason: 'session-changed' };
+    if (entry.inputRevision !== revision || isClosing()) return { ...base, reason: 'composer-not-ready' };
+    if (current?.sessionId && conversationId && current.sessionId !== conversationId) return { ...base, reason: 'conversation-changed' };
     if (questionResponder.isBusy(id) || current?.question && !current.question.async) return { ...base, reason: 'question-pending' };
     if (modelChanging(id) || awaitingTurn(entry, current)) return { ...base, reason: 'awaiting-turn' };
     if (current?.lifecycle === 'working') return { ...base, reason: 'working' };
+    // An empty frame alone doesn't supersede a busy badge during startup.
+    if (entry.aiToolId === 'claude') base.idleConfirmed = current?.lifecycle === 'idle' && !current.resumedHistory;
     return composerReady(entry, { allowWorking: false }) ? { ...base, ready: true, reason: 'ready' }
       : { ...base, reason: 'composer-not-ready' };
   };
-  const submit = async ({ id, sessionId, message, steering, replaceDraft }, desktop = false) => {
+  const submit = async ({ id, sessionId, message, steering, replaceDraft, queued }, desktop = false) => {
     const entry = terminalSessions.get(id);
-    if (!entry?.process || isClosing() || questionResponder.isBusy(id)) return false;
+    if (!entry?.process || isClosing()) return false;
+    const claudeQueue = queued === true && !entry.ssh && entry.aiToolId === 'claude';
+    if (queued && !claudeQueue) return false;
+    if (questionResponder.isBusy(id)) {
+      if (claudeQueue) throw composerNotReady();
+      return false;
+    }
     const process = entry.process;
     let inputRevision = entry.inputRevision;
     const conversationId = () => getSessionId(id);
     const previousSessionId = conversationId();
-    const sameConversation = () => !sessionId || !conversationId() || conversationId() === sessionId;
+    const sameConversation = () => !sessionId || (!claudeQueue && !conversationId()) || conversationId() === sessionId;
     const sameProcess = () => terminalSessions.get(id) === entry && entry.process === process;
     const isCurrent = () => sameProcess() && sameConversation() && !modelChanging(id);
     let current = await currentQuestion(id), pending = current?.question;
-    if (!isCurrent() || (pending && !pending.async) || questionResponder.isBusy(id)) return false;
+    if (!isCurrent()) return false;
+    if (!claudeQueue && ((pending && !pending.async) || questionResponder.isBusy(id))) return false;
     const localCodex = !entry.ssh && entry.aiToolId === 'codex';
     const localClaude = !entry.ssh && entry.aiToolId === 'claude';
     const resetting = localCodex && /^\/(?:clear|new)(?:\s|$)/.test(message.trim());
@@ -57,6 +69,11 @@ export function createChatMessageSubmitter({
       && !pending && current?.lifecycle !== 'working';
     const sameInput = () => entry.inputRevision === inputRevision && !isClosing() && !questionResponder.isBusy(id);
     const ownsInput = () => isCurrent() && sameInput() && (!previousSessionId || conversationId() === previousSessionId);
+    // The PWA's read-only probe may be stale by the time POST reaches the
+    // PTY. A reservation never owns a draft or permission to interrupt work.
+    if (claudeQueue && (replaceDraft || steering || !ownsInput() || pending || current?.lifecycle === 'working'
+      || (current?.sessionId && conversationId() && current.sessionId !== conversationId())
+      || awaitingTurn(entry, current) || !composerReady(entry, { allowWorking: false }))) throw composerNotReady();
     const ready = (allowDraft = false) => composerReady(entry, { allowWorking: steering === true && !resetting })
       || (allowDraft && sameInput() && deliveryComposerHasDraft(entry));
     const blocked = () => (localCodex && !steering && !resetting && awaitingTurn(entry, current))
@@ -96,7 +113,7 @@ export function createChatMessageSubmitter({
     let beforeEnter, enterAt, nextRead = 0;
     const sent = await submitPtyMessage({
       ptyProcess: process, message,
-      isCurrent: canReplaceDraft || (desktop && localCodex && !resetting) ? ownsInput : isCurrent,
+      isCurrent: claudeQueue || canReplaceDraft || (desktop && localCodex && !resetting) ? ownsInput : isCurrent,
       settledDraft: desktop && localCodex && !steering && !resetting
         ? () => ownsInput() && codexDeliveryDraftReady(entry, message) : null,
       waitForOutputQuiet: !steering,
@@ -141,8 +158,8 @@ export function createChatMessageSubmitter({
         return true;
       } } : {}),
     });
-    if (sent && localCodex && !steering) {
-      if (/^\//.test(message.trim())) accepted.delete(entry);
+    if (sent && !steering && (localCodex || (localClaude && !desktop))) {
+      if (/^\//.test(message.trim()) || (localClaude && message.trim().startsWith('!'))) accepted.delete(entry);
       else accepted.set(entry, { sessionId: getSessionId(id) || previousSessionId, turnId: current?.turn?.id || null, sawWorking: false });
     }
     return sent;

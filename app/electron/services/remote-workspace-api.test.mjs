@@ -132,9 +132,16 @@ describe.each(['remote', 'dashboard'])('%s workspace API', kind => {
     expect(defaults.get('codex').settings.serviceTier).toBe('fast');
     expect((await post('/api/session/submit', { id: 'a', message: 'follow up', steering: 'yes' })).status).toBe(400);
     expect((await post('/api/session/submit', { id: 'a', message: 'follow up', sessionId: 12 })).status).toBe(400);
+    const queued = { id: 'claude', message: '예약 메시지', sessionId: 'thread-claude', queued: true };
+    for (const invalid of [{ queued: 'true' }, { replaceDraft: true }, { steering: true }]) {
+      expect((await post('/api/session/submit', { ...queued, ...invalid })).status).toBe(400);
+    }
+    expect((await post('/api/session/submit', queued)).status).toBe(200);
     expect((await post('/api/session/submit', { id: 'a', message: 'follow up', steering: true, sessionId: 'thread-a' })).status).toBe(200);
     expect((await post('/api/session/submit', { id: 'claude', message: 'Claude follow up', steering: true, sessionId: 'thread-claude' })).status).toBe(200);
-    expect(calls).toEqual([['images', 'a', 1], ['close', 'b'], ['submit', 'a', 'follow up', { steering: true, sessionId: 'thread-a' }],
+    expect(calls).toEqual([['images', 'a', 1], ['close', 'b'],
+      ['submit', 'claude', '예약 메시지', { queued: true, steering: false, sessionId: 'thread-claude' }],
+      ['submit', 'a', 'follow up', { steering: true, sessionId: 'thread-a' }],
       ['submit', 'claude', 'Claude follow up', { steering: true, sessionId: 'thread-claude' }]]);
   });
 });

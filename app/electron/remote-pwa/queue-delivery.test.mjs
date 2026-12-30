@@ -7,7 +7,7 @@ function fixture() {
   let now = 10000, ready = true;
   const agent = { id: 'a', aiToolId: 'codex', runtimeStatus: 'running', status: 'done', sessionId: 'original' };
   const queue = ['첫 번째', '두 번째 C:\\첨부\\검증.png', '세 번째'].map((text, i) => ({ text, requestId: `request-${i}`, sessionId: 'original' }));
-  const inspect = vi.fn(async id => ({ id, supported: true, ready, conversationId: 'original' }));
+  const inspect = vi.fn(async id => ({ id, supported: true, ready, idleConfirmed: ready, conversationId: 'original' }));
   const gate = createQueueInputGate({ inspect, now: () => now });
   const sent = [];
   const context = { drainingQueues: false, nativePageActive: true, sessionQueues: new Map([['a', queue]]), agentMap: () => new Map([['a', agent]]),
@@ -23,6 +23,39 @@ function fixture() {
   return { context, agent, queue, sent, gate, inspect, tick: (value = 2000) => { now += value; }, ready: value => { ready = value; }, drain: () => context.drainQueues() };
 }
 describe('Remote queue source without browser automation', () => {
+  it('drains Claude reservations only when the host sees an idle, empty composer despite a stale badge', async () => {
+    const f = fixture();
+    f.agent.aiToolId = 'claude';
+    f.ready(false);
+    await f.drain();
+    expect(f.sent).toHaveLength(0);
+    f.agent.status = 'working';
+    f.context.sessionQueueErrors.set('a', 'composer-not-ready');
+    f.ready(true); f.tick(); await f.drain();
+    expect(f.sent).toEqual([{ id: 'a', text: '첫 번째', requestId: 'request-0', sessionId: 'original', quiet: true, queued: true }]);
+    f.tick(); await f.drain();
+    expect(f.sent).toHaveLength(1);
+    expect(f.queue).toHaveLength(2);
+    expect(f.context.sessionQueueErrors.size).toBe(0);
+  });
+  it('keeps a Claude reservation behind a busy badge on an older host', async () => {
+    const f = fixture(); f.agent.aiToolId = 'claude'; f.agent.status = 'working';
+    f.inspect.mockResolvedValue({ supported: false, ready: false });
+    await f.drain();
+    expect(f.sent).toHaveLength(0);
+    f.agent.status = 'done'; f.tick(); await f.drain();
+    expect(f.sent).toHaveLength(1);
+  });
+  it('waits for confirmed completion when Claude is resuming, including a prompt that changes mid-check', async () => {
+    const f = fixture(); f.agent.aiToolId = 'claude'; f.agent.status = 'working';
+    f.inspect.mockResolvedValueOnce({ supported: true, ready: true, idleConfirmed: false });
+    await f.drain(); expect(f.sent).toHaveLength(0);
+    const held = deferred(); f.inspect.mockImplementationOnce(() => held.promise);
+    f.tick(); const pending = f.drain(); await Promise.resolve();
+    f.context.blockingPrompt = () => true;
+    held.resolve({ supported: true, ready: true, idleConfirmed: true });
+    await pending; expect(f.sent).toHaveLength(0);
+  });
   it('sends three entries in order, waits through delayed startup and resumes even when a working badge is stale', async () => {
     const f = fixture(); await f.drain(); expect(f.sent.map(s => s.text)).toEqual(['첫 번째']);
     f.tick(); await f.drain(); f.tick(); await f.drain();

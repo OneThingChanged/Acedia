@@ -40,6 +40,51 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('Queued input readiness without terminal injection', () => {
+  it('binds Remote Claude reservations to an empty input and an observed, finished previous turn', async () => {
+    const f = fixture(); f.entry.aiToolId = 'claude';
+    const previous = { lifecycle: 'idle', sessionId: 'before', turn: { id: 'previous' } };
+    f.dependencies.currentQuestion.mockResolvedValue(previous);
+    const queued = { ...request, queued: true };
+    expect(await f.submit.readiness(request)).toMatchObject({ supported: true, ready: true, idleConfirmed: true });
+    const send = f.submit(queued);
+    await vi.advanceTimersByTimeAsync(PTY_SUBMIT_DELAY_MS);
+    expect(await send).toBe(true);
+    expect(await f.submit.readiness(request)).toMatchObject({ ready: false, reason: 'awaiting-turn' });
+    await expect(f.submit(queued)).rejects.toMatchObject({ outcome: 'not-sent' });
+    previous.turn = { id: 'new' }; previous.lifecycle = 'working';
+    expect(await f.submit.readiness(request)).toMatchObject({ ready: false, reason: 'working' });
+    await expect(f.submit(queued)).rejects.toMatchObject({ outcome: 'not-sent' });
+    previous.lifecycle = 'idle';
+    expect(await f.submit.readiness(request)).toMatchObject({ ready: true });
+    f.state.ready = false;
+    await expect(f.submit(queued)).rejects.toMatchObject({ outcome: 'not-sent', reason: 'composer-not-ready' });
+    expect(f.process.write.mock.calls).toEqual([[request.message], ['\r']]);
+  });
+  it('preserves local Claude typing during a slow reservation check, even when the frame is stale', async () => {
+    const f = fixture(); f.entry.aiToolId = 'claude';
+    f.dependencies.currentQuestion.mockImplementationOnce(async () => {
+      f.entry.inputRevision = 1; return { lifecycle: 'idle' };
+    });
+    await expect(f.submit({ ...request, queued: true })).rejects.toMatchObject({ outcome: 'not-sent' });
+    expect(f.process.write).not.toHaveBeenCalled();
+  });
+  it('does not treat resumed history as a newly confirmed Claude completion', async () => {
+    const f = fixture(); f.entry.aiToolId = 'claude';
+    f.dependencies.currentQuestion.mockResolvedValue({ lifecycle: 'idle', resumedHistory: true });
+    expect(await f.submit.readiness(request)).toMatchObject({ ready: true, idleConfirmed: false });
+    f.state.sessionId = null;
+    expect(await f.submit.readiness(request)).toMatchObject({ ready: false, reason: 'session-starting' });
+    expect(await f.submit({ ...request, queued: true })).toBe(false);
+    expect(f.process.write).not.toHaveBeenCalled();
+  });
+  it.each(['question', 'answer', 'draft', 'steering'])('never injects a Claude reservation during %s', async state => {
+    const f = fixture(); f.entry.aiToolId = 'claude';
+    if (state === 'question') f.state.question = { async: false };
+    if (state === 'answer') f.state.busy = true;
+    await expect(f.submit({ ...request, queued: true, replaceDraft: state === 'draft', steering: state === 'steering' }))
+      .rejects.toMatchObject({ outcome: 'not-sent' });
+    expect(f.process.write).not.toHaveBeenCalled();
+  });
   it('waits for the accepted turn and sends three messages only after each turn finishes', async () => {
     const f = fixture(); let turn = { turn: { id: 'initial' }, lifecycle: 'idle', question: null };
     f.dependencies.currentQuestion.mockImplementation(async () => turn);
