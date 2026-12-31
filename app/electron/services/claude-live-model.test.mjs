@@ -7,10 +7,10 @@ import { TrackedTerminalFilter } from './terminal-stream.mjs';
 
 const prompt = draft => `───────────────────────\r\n❯ ${draft}\r\n───────────────────────\r\n  ? for shortcuts`;
 
-function fixture() {
+function fixture(topBorder) {
   const filter = new TrackedTerminalFilter(45, 110);
   const render = text => filter.push(`\x1b[2J\x1b[H${text.replaceAll('\n', '\r\n')}`);
-  const show = draft => render(prompt(draft).replaceAll('\r\n', '\n'));
+  const show = draft => render(prompt(draft).replace(/^─+/, line => topBorder ?? line).replaceAll('\r\n', '\n'));
   let command = null;
   let model = 0;
   let effort = 1;
@@ -50,8 +50,8 @@ function fixture() {
   return { options, remember, submit, confirmed, show, hideSessionOnlyKey: () => { sessionOnlyAvailable = false; } };
 }
 
-it('changes effort without sending a model command or replacing the terminal', async () => {
-  const f = fixture();
+it.each([undefined, '──── 세션 제목 (Branch) ─'])('changes effort without replacing the terminal (%s)', async top => {
+  const f = fixture(top);
   await expect(applyClaudeLiveModel(f.options)).resolves.toEqual({ model: 'fable', effort: 'xhigh' });
   expect(f.submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: '/effort', ptyProcess: f.options.entry.process }));
   expect(f.options.entry.process.write.mock.calls).toEqual([['\x1b[C'], ['\x1b[C'], ['s']]);

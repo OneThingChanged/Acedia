@@ -7,7 +7,7 @@ tags:
   - dashboard
   - chat
 status: stable
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 stale_after: 2027-02-28
 sources:
   - id: web-services
@@ -402,6 +402,14 @@ rejection returns `outcome: "not-sent"` and `reason: "composer-not-ready"`;
 its request ID can be reused because nothing was typed. The queue preserves
 the message and offers **Check terminal** while waiting for an empty composer.
 An unknown post-paste outcome retains the existing replay protection.
+
+### Claude branch input
+
+From 1.8.2.123, the upper line of a Claude input box may include a title
+ending in `(Branch)` between horizontal rules. Acedia checks the input below
+that title. The lower line must still be a plain rule, and the Claude footer
+must be present. This applies to immediate Chat input, queued messages and
+live model commands. An Idle badge alone cannot establish input readiness.
 
 ### Queued messages and input status
 

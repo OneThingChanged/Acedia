@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createChatMessageSubmitter } from './chat-message-submission.mjs';
 import { TerminalSessionService } from './terminal-session-service.mjs';
 import { PTY_SUBMIT_DELAY_MS } from './pty-submit.mjs';
-import { deliveryComposerReady } from './session-delivery.mjs';
+import { deliveryComposerHasDraft, deliveryComposerReady } from './session-delivery.mjs';
 import { TrackedTerminalFilter } from './terminal-stream.mjs';
 
 const id = 'agent-a';
@@ -229,6 +229,42 @@ describe('host chat submission coordination', () => {
       await vi.advanceTimersByTimeAsync(PTY_SUBMIT_DELAY_MS + 50);
       expect(await sent).toBe(true);
       expect(f.process.write.mock.calls).toEqual([[request.message], ['\r']]);
+    } finally { filter.dispose(); }
+  });
+
+  it.each(['chat', 'queue'])('accepts an empty Claude branch frame from Remote %s exactly once', async mode => {
+    const f = fixture(), filter = new TrackedTerminalFilter(96, 342);
+    Object.assign(f.entry, { aiToolId: 'claude', filter });
+    const submit = createChatMessageSubmitter({ ...f.dependencies, composerReady: deliveryComposerReady });
+    try {
+      const top = '─'.repeat(233) + ' 한글 대화 제목 (Branch) ─';
+      filter.push('\x1b[93;1H' + top + '\r\n❯\u00a0\r\n' + '─'.repeat(342)
+        + '\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\x1b[94;3H');
+      expect(deliveryComposerHasDraft(f.entry)).toBe(false);
+      expect(await submit.readiness(request)).toMatchObject({ supported: true, ready: true });
+      const sent = submit({ ...request, replaceDraft: mode === 'chat', queued: mode === 'queue' });
+      await vi.advanceTimersByTimeAsync(PTY_SUBMIT_DELAY_MS + 50);
+      expect(await sent).toBe(true);
+      expect(f.process.write.mock.calls).toEqual([[request.message], ['\r']]);
+    } finally { filter.dispose(); }
+  });
+
+  it.each([
+    ['──── 제목 (Branch) ─', '❯ 기존 초안', '────', '? for shortcuts', true],
+    ['──── 제목 (Branch) ─', '❯ ', '────', 'Enter to confirm · Esc to cancel', false],
+    ['──── 제목 (Branch) ─', '❯ ', '────', '', false],
+    ['──── 제목 (Branch) ─', '❯ ', '──── 제목 (Branch) ─', '? for shortcuts', false],
+    ['──── 제목 (Branch)', '❯ ', '────', '? for shortcuts', false],
+    ['──── unrelated ─', '❯ ', '────', '? for shortcuts', false],
+  ])('rejects a draft or unverified Claude frame (%s / %s / %s / %s)', async (top, prompt, bottom, footer, draft) => {
+    const f = fixture(), filter = new TrackedTerminalFilter(12, 90);
+    Object.assign(f.entry, { aiToolId: 'claude', filter });
+    const submit = createChatMessageSubmitter({ ...f.dependencies, composerReady: deliveryComposerReady });
+    try {
+      filter.push([top, prompt, bottom, footer].join('\r\n'));
+      expect(deliveryComposerHasDraft(f.entry)).toBe(draft);
+      await expect(submit({ ...request, queued: true })).rejects.toMatchObject({ outcome: 'not-sent' });
+      expect(f.process.write).not.toHaveBeenCalled();
     } finally { filter.dispose(); }
   });
 

@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { deliveryComposerReady } from './session-delivery.mjs';
+import { deliveryComposerReady, isClaudeComposerTop } from './session-delivery.mjs';
 import { submitPtyMessage } from './pty-submit.mjs';
 
 const blocked = message => Object.assign(new Error(message), { statusCode: 409 });
@@ -105,7 +105,7 @@ export async function applyClaudeLiveModel({ entry, current, settings, ready, is
     const picker = () => readPicker(viewport(), kind);
     const draftReady = () => {
       const lines = viewport().split('\n');
-      const prompt = lines.findLastIndex((line, index) => /^\s*❯\s/.test(line) && /^─+\s*$/.test(lines[index - 1] || ''));
+      const prompt = lines.findLastIndex((line, index) => /^\s*❯\s/.test(line) && isClaudeComposerTop(lines[index - 1] || ''));
       return prompt >= 0 && lines[prompt].replace(/^\s*❯\s*/, '').trim() === command
         && /^─+\s*$/.test(lines[prompt + 1] || '');
     };

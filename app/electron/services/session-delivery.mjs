@@ -39,6 +39,12 @@ export function deliverySummary(message) {
   return line.trim().replace(/\s+/g, ' ').slice(0, 200).replace(/[\uD800-\uDBFF]$/, '');
 }
 
+// Claude embeds the conversation title in the upper rule of a branch.
+// Only this rule can carry text. The lower rule must still be uninterrupted.
+export function isClaudeComposerTop(line) {
+  return /^─+\s*$/.test(line) || /^─{3,}\s[^\r\n]*\S\s\(Branch\)\s─+\s*$/.test(line);
+}
+
 function deliveryComposerState(entry, { allowWorking = false, detectDraft = false } = {}) {
   if (entry.outputChunks?.length) return false;
   const screen = entry.filter?.viewportText?.() || '';
@@ -57,7 +63,7 @@ function deliveryComposerState(entry, { allowWorking = false, detectDraft = fals
     // Keep the cell so both encodings produce the same prompt prefix.
     const lineText = i => buffer.getLine(buffer.baseY + i)?.translateToString(false) || '';
     const separator = i => /^─+\s*$/.test(lineText(i));
-    for (let i = 1; i < rows - 1; i++) if (/^\s*❯\s/.test(lineText(i)) && separator(i - 1)) row = i;
+    for (let i = 1; i < rows - 1; i++) if (/^\s*❯\s/.test(lineText(i)) && isClaudeComposerTop(lineText(i - 1))) row = i;
     if (row < 0 || (!detectDraft && !separator(row + 1))) return false;
     end = row;
     while (end + 1 < rows && !separator(end + 1)) end++;
