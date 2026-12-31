@@ -20,7 +20,7 @@ export function normalizeChildSessionVisibility(value) {
 
 // Use the current editable parent, never the session that originally created it.
 // Invalid, archived and cross-project parents leave a session at the root.
-export function buildSessionFamilies(visible, all, { includeDescendants = false, showInactiveChildren = null, isChildVisible = () => true } = {}) {
+export function buildSessionFamilies(visible, all, { includeDescendants = false, showInactiveChildren = null, isChildVisible = () => true, prioritizeMatches = false } = {}) {
   const catalog = new Map(all.filter(agent => agent?.id && !agent.sidebarArchived).map(agent => [agent.id, agent]));
   const parentById = new Map();
   for (const agent of catalog.values()) {
@@ -67,14 +67,15 @@ export function buildSessionFamilies(visible, all, { includeDescendants = false,
       for (const child of descendants.get(id) || []) { included.add(child.id); candidates.add(child.id); pending.push(child.id); }
     }
   }
-  const shown = new Set([...candidates].filter(id => !parentById.has(id) || isChildVisible(catalog.get(id))));
-  // Retain the parent chain of visible work; hiding an idle intermediary must
-  // never remove a working grandchild or change its stored relationship.
-  for (const id of [...shown]) {
-    let parent = parentById.get(id);
-    while (parent && !shown.has(parent)) { shown.add(parent); parent = parentById.get(parent); }
+  // Keep the full parent chain, even for hidden intermediaries. In search,
+  // the first matching descendant determines the order of its entire branch.
+  const shown = new Set();
+  for (const id of candidates) {
+    if (parentById.has(id) && !isChildVisible(catalog.get(id))) continue;
+    for (let current = id; current && !shown.has(current); current = parentById.get(current)) shown.add(current);
   }
-  const agents = [...catalog.values()].filter(agent => shown.has(agent.id));
+  const agents = prioritizeMatches ? [...shown].map(id => catalog.get(id))
+    : [...catalog.values()].filter(agent => shown.has(agent.id));
   const roots = [], children = new Map();
   for (const agent of agents) {
     const parent = parentById.get(agent.id);

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { expect, it, vi } from 'vitest';
 import { buildSessionFamilies, normalizeChildSessionVisibility } from './session-tree.js';
+import { searchText } from './workspace-ui.js';
 import { matchesSessionWorkFilter, sessionFilterCounts, childSessionVisibilityState } from '../shared/session-state.mjs';
 import { remoteAgentStatus, remoteAgentView } from '../../src/lib/remoteSessionProjection.ts';
 
@@ -52,14 +53,17 @@ function fixture(visibility = { idle: false, stopped: false, sleeping: false }) 
   for (const key of ['idle', 'stopped', 'sleeping']) {
     const button = make('button', '', key); button.dataset.childVisibility = key; ui.childSessionVisibility.append(button);
   }
-  ui.searchInput = { value: '' };
+  ui.searchInput = make('input');
+  ui.openSearchResult = make('button');
+  ui.relatedSearchResults = make('button');
   const stored = new Map(), storage = { getItem: key => stored.get(key) ?? null, setItem: vi.fn((key, value) => stored.set(key, value)) };
   const context = vm.createContext({ ui, make, buildSessionFamilies, normalizeChildSessionVisibility, childSessionVisibilityState, sessionFilterCounts, matchesSessionWorkFilter, text: value => String(value || ''),
     childSessionVisibility: normalizeChildSessionVisibility(visibility), CHILD_SESSION_VISIBILITY_KEY: 'multiagent.remote.childSessionVisibility.v1',
     t: (value, values = []) => value.replace(/\{(\d+)\}/g, (_, index) => String(values[index])), getLanguage: () => 'ko',
     sessionModelEditor: { update() {} }, navigationAgents: catalog, accountPoolView: { view: () => 'history' },
     sessionRows: new Map(), rowState: new WeakMap(), favoriteIds: new Set(), pendingFavorites: new Set(), toggleSessionFavorite: vi.fn(),
-    searchText: value => String(value ?? '').toLowerCase(), matchesQuery: (a, query) => !query || a.name.toLowerCase().includes(query),
+    searchText, toolName: agent => agent.aiToolId, includeRelatedSessions: false,
+    projectMap: () => new Map(context.remoteState.view.projects.map(project => [project.id, project])),
     screenGroups: () => [], agentMap: () => new Map(catalog().map(a => [a.id, a])), projectName: () => 'RnDHub',
     remoteState: { view: { projects: [{ id: 'p', name: 'RnDHub' }] } }, activeFilter: 'active', selection: { type: 'session', id: 'worker' },
     sessionFamilyRevealKey: '', sessionFamilyTrailKey: '', sessionNavigationStructureKey: '', projectFolds: new Set(), sessionFamilyFolds: new Set(),
@@ -69,8 +73,10 @@ function fixture(visibility = { idle: false, stopped: false, sleeping: false }) 
     STATUS: { sleeping: { label: 'Sleeping' }, working: { label: 'Working' }, idle: { label: 'Idle' }, offline: { label: 'Offline' } },
     document: { createDocumentFragment: () => make('fragment'), getElementById: id => ui[id] }, localStorage: storage,
   });
-  vm.runInContext(['loadChildSessionVisibility', 'isChildSessionVisible', 'syncChildSessionVisibility', 'bindChildSessionVisibility', 'sessionFamilyAncestors', 'renderSessionFamilyTrail', 'visibleAgents', 'syncUsageNavigation', 'renderNavigation'].map(implementation).join('\n'), context);
+  vm.runInContext(['loadChildSessionVisibility', 'isChildSessionVisible', 'syncChildSessionVisibility', 'bindChildSessionVisibility', 'sessionFamilyAncestors', 'renderSessionFamilyTrail',
+    'matchesSessionMetadata', 'sessionSearch', 'bindSessionSearch', 'syncUsageNavigation', 'renderNavigation'].map(implementation).join('\n'), context);
   context.bindChildSessionVisibility();
+  context.bindSessionSearch();
   return { all, ui, context, stored, storage };
 }
 
@@ -111,6 +117,90 @@ it('toggles idle, stopped and sleeping children independently and persists the l
   expect(context.selection.id).toBe('worker'); expect(context.selectSession).not.toHaveBeenCalled(); expect(context.closeRemoteSession).not.toHaveBeenCalled();
   click('sleeping'); expect(ids()).toContain('sibling'); expect(ids()).not.toContain('idle'); expect(ids()).not.toContain('stopped');
   expect(buttons[2].getAttribute('aria-pressed')).toBe('true');
+});
+
+it('finds the Webcanvas session when all 29 sessions share the project and folder', () => {
+  const { all, ui, context } = fixture();
+  const project = { id: 'p', name: 'WebCanvas', folder: 'G:\\Projects\\WebCanvas' };
+  context.remoteState.view.projects = [project];
+  context.projectName = () => project.name;
+  context.activeFilter = 'all';
+  all.length = 0;
+  for (let i = 0; i < 29; i++) all.push({
+    id: 'agent-' + i, name: ['FastLogin', 'Plugin', 'Webcanvas'][i] || 'Task ' + i,
+    folder: project.folder, projectId: 'p', aiToolId: 'claude', status: 'idle', runtimeStatus: 'idle', deferredStart: true, resumeEligible: true,
+  });
+  const ids = () => ui.sessionList.querySelectorAll('.session-row').map(row => row.dataset.agentId);
+  ui.searchInput.value = 'webcanvas';
+  context.renderNavigation();
+  expect(ids()).toEqual(['agent-2']);
+  expect(ui.visibleSessionCount.textContent).toBe('1');
+  expect(context.selectSession).not.toHaveBeenCalled();
+  expect(ui.openSearchResult.textContent).toContain('Webcanvas');
+  expect(ui.relatedSearchResults.hidden).toBe(false);
+  expect(ui.relatedSearchResults.textContent).toContain('28');
+  ui.relatedSearchResults.listeners.click();
+  expect(ids()).toHaveLength(29);
+  expect(ids()[0]).toBe('agent-2');
+  expect(ui.relatedSearchResults.getAttribute('aria-expanded')).toBe('true');
+  ui.openSearchResult.listeners.click();
+  expect(context.selectSession).toHaveBeenCalledWith('agent-2');
+  expect(all[2].deferredStart).toBe(true);
+  ui.searchInput.value = '  WebCAN  ';
+  ui.searchInput.listeners.input();
+  expect(ids()).toEqual(['agent-2']);
+  ui.searchInput.value = 'g:/projects/webcanvas/';
+  ui.searchInput.listeners.input();
+  expect(ids()).toHaveLength(29);
+  expect(ui.relatedSearchResults.hidden).toBe(true);
+});
+
+it('ranks the exact child above partial names in earlier projects, keeping its parent for context only', () => {
+  const { all, ui, context } = fixture();
+  context.activeFilter = 'all';
+  context.remoteState.view.projects.unshift({ id: 'other', name: 'A' });
+  all.unshift({ ...all[0], id: 'partial', name: 'A 몬스터', projectId: 'other' },
+    { ...all[0], id: 'prefix', name: '몬스터 프로젝트', projectId: 'other' });
+  all.push({ ...all[0], id: 'exact', name: '몬스터', projectId: 'p', sessionHierarchy: { parentId: 'manager' } });
+  ui.searchInput.value = '몬스터';
+  ui.searchInput.listeners.input();
+  expect(ui.sessionList.querySelectorAll('.session-row').map(row => row.dataset.agentId))
+    .toEqual(['manager', 'exact', 'middle', 'worker', 'prefix', 'partial']);
+  expect(ui.visibleSessionCount.textContent).toBe('4');
+  expect(ui.sessionList.querySelectorAll('.search-ancestor')).toHaveLength(2);
+  const sendKey = props => ui.searchInput.listeners.keydown({ key: 'Enter', preventDefault: vi.fn(), ...props });
+  sendKey({ isComposing: true });
+  sendKey({ keyCode: 229 });
+  sendKey({ key: 'ArrowDown' });
+  sendKey({ repeat: true });
+  expect(context.selectSession).not.toHaveBeenCalled();
+  sendKey();
+  expect(context.selectSession).toHaveBeenCalledWith('exact');
+  for (const value of ['unknown-name', '']) {
+    ui.searchInput.value = value;
+    ui.searchInput.listeners.input();
+    expect(ui.openSearchResult.hidden).toBe(true);
+    sendKey();
+  }
+  expect(context.selectSession).toHaveBeenCalledOnce();
+});
+
+it('keeps metadata-only project searches and restricts expansion to the chosen filter', () => {
+  const { ui, context } = fixture();
+  context.activeFilter = 'favorites';
+  context.favoriteIds.add('worker');
+  context.favoriteIds.add('manager');
+  ui.searchInput.value = 'RnDHub';
+  ui.searchInput.listeners.input();
+  expect(ui.visibleSessionCount.textContent).toBe('1');
+  ui.relatedSearchResults.listeners.click();
+  expect(ui.visibleSessionCount.textContent).toBe('2');
+  ui.relatedSearchResults.listeners.click();
+  expect(ui.visibleSessionCount.textContent).toBe('1');
+  context.favoriteIds.delete('manager');
+  context.renderNavigation();
+  expect(ui.relatedSearchResults.hidden).toBe(true);
+  expect(ui.openSearchResult.dataset.agentId).toBe('worker');
 });
 
 it('searches within the selected filter and follows runtime changes', () => {

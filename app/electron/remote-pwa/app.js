@@ -65,6 +65,8 @@ const ui = {
   accountsButton: $("#accountsButton"),
   usageProviderCount: $("#usageProviderCount"),
   searchInput: $("#searchInput"),
+  openSearchResult: $("#openSearchResult"),
+  relatedSearchResults: $("#relatedSearchResults"),
   screensSection: $("#screensSection"),
   screenCount: $("#screenCount"),
   screenList: $("#screenList"),
@@ -355,6 +357,7 @@ function loadSessionFilter(url) {
   try { return normalizeSessionFilter(localStorage.getItem(SESSION_FILTER_KEY)); } catch { return "all"; }
 }
 let activeFilter = loadSessionFilter(initialUrl);
+let includeRelatedSessions = false;
 function selectionFromUrl(url) {
   if (url.searchParams.get('tasks') === '1') return { type: 'tasks', id: null };
   if (url.searchParams.get("hosting") === "1") return { type: "hosting", id: null };
@@ -829,12 +832,11 @@ function sortedAgents() {
   });
 }
 
-function matchesQuery(agent, query) {
-  if (!query) return true;
+function matchesSessionMetadata(agent, query) {
   const project = projectMap().get(agent.projectId);
   const folder = remoteState.view?.projectFolders?.find((item) => item.id === project?.projectFolderId);
-  return [agent.name, agent.id, projectName(agent), agent.folder, project?.folder, folder?.name, toolName(agent), agent.hook?.prompt]
-    .some((value) => searchText(value).includes(searchText(query)));
+  return [agent.id, projectName(agent), agent.folder, project?.folder, folder?.name, toolName(agent), agent.hook?.prompt]
+    .some(value => searchText(value).includes(query));
 }
 
 function navigationAgents() {
@@ -870,11 +872,49 @@ function renderSessionFamilyTrail(agent) {
   ui.detailFamily.replaceChildren(fragment);
 }
 
-function visibleAgents(catalog = navigationAgents()) {
-  const query = ui.searchInput.value.trim().toLowerCase();
-  return catalog.filter((agent) => {
-    const included = activeFilter === 'favorites' ? favoriteIds.has(agent.id) : matchesSessionWorkFilter(agent, activeFilter);
-    return included && matchesQuery(agent, query);
+function sessionSearch(catalog = navigationAgents()) {
+  const query = searchText(ui.searchInput.value.trim());
+  const eligible = catalog.filter(agent => activeFilter === 'favorites'
+    ? favoriteIds.has(agent.id) : matchesSessionWorkFilter(agent, activeFilter));
+  if (!query) return { query, visible: eligible, relatedCount: 0 };
+
+  // Project names and paths are often shared by every session in a project.
+  const exact = [], prefixes = [], partial = [], related = [];
+  for (const agent of eligible) {
+    const name = searchText(text(agent.name || agent.id));
+    if (name === query || searchText(agent.id) === query) exact.push(agent);
+    else if (name.startsWith(query)) prefixes.push(agent);
+    else if (name.includes(query)) partial.push(agent);
+    else if (matchesSessionMetadata(agent, query)) related.push(agent);
+  }
+  const direct = [...exact, ...prefixes, ...partial];
+  if (!direct.length) return { query, visible: related, relatedCount: 0 };
+  return { query, visible: includeRelatedSessions ? direct.concat(related) : direct, relatedCount: related.length };
+}
+
+function bindSessionSearch() {
+  const refresh = () => {
+    renderNavigation();
+    if (selection.type === 'monitor') renderMonitor();
+  };
+  ui.searchInput.addEventListener('input', () => {
+    includeRelatedSessions = false;
+    refresh();
+  });
+  ui.relatedSearchResults.addEventListener('click', () => {
+    includeRelatedSessions = !includeRelatedSessions;
+    refresh();
+  });
+  const openResult = () => {
+    const id = ui.openSearchResult.dataset.agentId;
+    if (id) selectSession(id);
+  };
+  ui.openSearchResult.addEventListener('click', openResult);
+  ui.searchInput.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.repeat
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !ui.openSearchResult.dataset.agentId) return;
+    event.preventDefault();
+    openResult();
   });
 }
 
@@ -948,7 +988,9 @@ function updateUrl({ push = false } = {}) {
 }
 
 function setActiveFilter(filter, { updateHistory = true, push = false } = {}) {
-  activeFilter = normalizeSessionFilter(filter);
+  const next = normalizeSessionFilter(filter);
+  if (activeFilter !== next) includeRelatedSessions = false;
+  activeFilter = next;
   try { localStorage.setItem(SESSION_FILTER_KEY, activeFilter); } catch {}
   for (const button of ui.filters.querySelectorAll("[data-filter]")) {
     const selected = button.dataset.filter === activeFilter;
@@ -1011,16 +1053,25 @@ function renderNavigation() {
       : filter === "favorites" ? t("즐겨찾기") : filter === "active" ? getLanguage() === "ko" ? "Active" : t("활성") : t("Sleeping");
     button.setAttribute("aria-label", t("{0} · {1}개 세션", [button.querySelector(".session-filter-label").textContent, counts[filter]]));
   }
-  const query = ui.searchInput.value.trim().toLowerCase();
+  const { query, visible, relatedCount } = sessionSearch(catalog);
+  const matchIds = query ? new Set(visible.map(agent => agent.id)) : null;
+  const first = query && visible[0];
+  ui.openSearchResult.hidden = !first;
+  ui.openSearchResult.dataset.agentId = first ? first.id : '';
+  ui.openSearchResult.textContent = first ? '↵ ' + (first.name || first.id) : '';
+  ui.openSearchResult.title = first ? t('세션 열기') + ' · ' + projectName(first) + ' · ' + (first.name || first.id) : '';
+  ui.openSearchResult.setAttribute('aria-label', ui.openSearchResult.title);
+  ui.relatedSearchResults.hidden = !relatedCount;
+  ui.relatedSearchResults.setAttribute('aria-expanded', String(includeRelatedSessions && !!relatedCount));
+  ui.relatedSearchResults.textContent = includeRelatedSessions ? t('세션 이름만 보기') : t('관련 세션 {0}개 더 보기', [relatedCount]);
   const groups = screenGroups();
   const screens = groups.filter((screen) => {
     if (!query) return true;
-    const members = screen.memberIds.map((id) => byId.get(id)).filter(Boolean);
     return `screen ${screen.number} ${screen.label}`.toLowerCase().includes(query)
-      || members.some((agent) => matchesQuery(agent, query));
+      || screen.memberIds.some(id => matchIds.has(id));
   });
-  ui.screenCount.textContent = String(groups.length);
-  if (ui.screensSection) ui.screensSection.hidden = ui.appShell.classList.contains('touch-workspace') || groups.length === 0;
+  ui.screenCount.textContent = String(screens.length);
+  if (ui.screensSection) ui.screensSection.hidden = ui.appShell.classList.contains('touch-workspace') || screens.length === 0;
   const screenFragment = document.createDocumentFragment();
   for (const screen of screens) {
     const button = make("button", "screen-row");
@@ -1037,11 +1088,10 @@ function renderNavigation() {
   if (screens.length === 0) screenFragment.appendChild(make("p", "empty-state", query ? t("검색된 Screen이 없습니다.") : t("분할 Screen이 없습니다.")));
   ui.screenList.replaceChildren(screenFragment);
 
-  const visible = visibleAgents(catalog);
-  const families = activeFilter === 'favorites' ? buildSessionFamilies(visible, visible)
-    : buildSessionFamilies(visible, catalog, { includeDescendants: activeFilter === 'active' && !query,
+  const families = buildSessionFamilies(visible, activeFilter === 'favorites' ? visible : catalog,
+    { prioritizeMatches: !!query, includeDescendants: activeFilter === 'active' && !query,
       showInactiveChildren: true, isChildVisible: agent => !!query
-        || (activeFilter === 'active' && matchesSessionWorkFilter(agent, 'active')) || isChildSessionVisible(agent) });
+        || activeFilter === 'favorites' || (activeFilter === 'active' && matchesSessionWorkFilter(agent, 'active')) || isChildSessionVisible(agent) });
   const agents = families.agents;
   const selected = selection.type === 'session' ? catalog.find(agent => agent.id === selection.id) : null;
   const ancestors = [];
@@ -1056,19 +1106,22 @@ function renderNavigation() {
       try { localStorage.setItem('multiagent.remote.projectFolds.v1', JSON.stringify([...projectFolds])); } catch {}
     }
   }
-  ui.visibleSessionCount.textContent = String(agents.length);
+  const counted = query ? visible : agents;
+  ui.visibleSessionCount.textContent = String(counted.length);
   const memberships = new Map();
   for (const screen of groups) for (const id of screen.memberIds) memberships.set(id, screen);
-  const projects = new Map((remoteState.view?.projects || []).map(project => [project.id, project]));
-  for (const agent of agents) if (!projects.has(agent.projectId)) projects.set(agent.projectId, { id: agent.projectId, name: projectName(agent) });
+  const projects = query ? new Map() : new Map(projectMap());
+  for (const agent of counted) {
+    if (!projects.has(agent.projectId)) projects.set(agent.projectId, projectMap().get(agent.projectId) || { id: agent.projectId, name: projectName(agent) });
+  }
   const structureKey = JSON.stringify([getLanguage(), agents.map(agent => [agent.id, agent.name, agent.projectId, agent.aiToolId, families.parentById.get(agent.id)]), [...projectFolds], [...sessionFamilyFolds], query,
-    [...projects.values()].map(project => [project.id, project.name]), [...memberships].map(([id, screen]) => [id, screen.number])]);
+    matchIds && [...matchIds], [...projects.values()].map(project => [project.id, project.name]), [...memberships].map(([id, screen]) => [id, screen.number])]);
   if (structureKey !== sessionNavigationStructureKey) {
     sessionNavigationStructureKey = structureKey;
     const fragment = document.createDocumentFragment();
     sessionRows.clear();
     const sizes = new Map(), roots = new Map();
-    for (const { projectId } of agents) sizes.set(projectId, (sizes.get(projectId) || 0) + 1);
+    for (const { projectId } of counted) sizes.set(projectId, (sizes.get(projectId) || 0) + 1);
     for (const root of families.roots) {
       if (!roots.has(root.projectId)) roots.set(root.projectId, []);
       roots.get(root.projectId).push(root);
@@ -1079,6 +1132,7 @@ function renderNavigation() {
       const expanded = !!query || !projectFolds.has(project.id);
       const heading = make('button', 'project-label project-toggle', (expanded ? '▾ ' : '▸ ') + (project.name || t('기타')) + ' · ' + size);
       heading.type = 'button'; heading.dataset.projectId = project.id; heading.setAttribute('aria-expanded', String(expanded));
+      heading.disabled = !!query;
       heading.addEventListener('click', () => { projectFolds.has(project.id) ? projectFolds.delete(project.id) : projectFolds.add(project.id); try { localStorage.setItem('multiagent.remote.projectFolds.v1', JSON.stringify([...projectFolds])); } catch {} sessionNavigationStructureKey = ''; renderNavigation(); });
       fragment.append(heading);
       if (!expanded) continue;
@@ -1087,6 +1141,7 @@ function renderNavigation() {
         const children = families.children.get(agent.id) || [];
         const expanded = !!query || !sessionFamilyFolds.has(agent.id);
         const row = make('div', 'session-row'); row.dataset.agentId = agent.id;
+        if (matchIds && !matchIds.has(agent.id)) row.classList.add('search-ancestor');
         sessionRows.set(agent.id, row);
         const copy = make('span', 'session-copy'), metadata = make('span', 'session-meta');
         row.dataset.depth = String(depth);
@@ -1201,7 +1256,7 @@ function renderMonitor() {
   ui.monitorBoard.dataset.filtered = ["all", "active", "favorites"].includes(activeFilter) ? "false" : "true";
   const fragment = document.createDocumentFragment();
   const lanes = new Map(statuses.map(status => [status, []]));
-  for (const agent of visibleAgents(sortedAgents().filter(a => !a.sidebarArchived))) {
+  for (const agent of sessionSearch(sortedAgents().filter(a => !a.sidebarArchived)).visible) {
     lanes.get(displayStatusOf(agent))?.push(agent);
   }
   for (const [status, agents] of lanes) {
@@ -4921,7 +4976,7 @@ document.addEventListener('click', async event => {
   catch { showToast(t('복사하지 못했습니다.')); }
 });
 ui.chatButton.addEventListener('click', () => {
-  const id = agentMap().has(lastViewedSessionId) ? lastViewedSessionId : visibleAgents()[0]?.id;
+  const id = agentMap().has(lastViewedSessionId) ? lastViewedSessionId : sessionSearch().visible[0]?.id;
   if (id) selectSession(id); else { selectMonitor(); closeSidebar(); }
 });
 ui.sessionDocumentsButton.addEventListener('click', () => selectDocuments(selectedAgent()?.projectId));
@@ -4944,12 +4999,10 @@ ui.filters.addEventListener("click", (event) => {
   renderNavigation();
   if (selection.type === "monitor") renderMonitor();
 });
-ui.searchInput.addEventListener("input", () => {
-  renderNavigation();
-  if (selection.type === "monitor") renderMonitor();
-});
+bindSessionSearch();
 ui.resetSessionFilter.addEventListener("click", () => {
   ui.searchInput.value = "";
+  includeRelatedSessions = false;
   childSessionVisibility = normalizeChildSessionVisibility(null);
   try { localStorage.setItem(CHILD_SESSION_VISIBILITY_KEY, JSON.stringify(childSessionVisibility)); } catch {}
   setActiveFilter("all", { push: true });

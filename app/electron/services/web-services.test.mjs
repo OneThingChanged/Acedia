@@ -340,6 +340,9 @@ describe("Electron dashboard server", () => {
     expect(engine.status).toBe(200);
     expect((await engine.text()).length).toBeGreaterThan(100000);
     expect(pageBody).toContain("Acedia Remote");
+    expect(pageBody).toContain('id="openSearchResult"');
+    expect(pageBody).toContain('id="relatedSearchResults"');
+    expect(appScriptBody).toContain('bindSessionSearch();');
     expect(pageBody).toContain("/manifest.webmanifest");
     expect(pageBody).toContain("Remote Monitor");
     expect(pageBody).toContain("interactive-widget=resizes-content");
@@ -518,7 +521,7 @@ describe("Electron dashboard server", () => {
     expect(manifestBody.display).toBe("standalone");
     expect(worker.headers.get("service-worker-allowed")).toBe("/");
     expect(workerBody).toContain("notificationclick");
-    expect(workerBody).toContain('multiagent-remote-v154');
+    expect(workerBody).toContain('multiagent-remote-v155');
     expect(pageBody).toContain('id="childSessionVisibility"');
     for (const status of ['idle', 'stopped', 'sleeping']) expect(pageBody).toContain(`data-child-visibility="${status}"`);
     for (const asset of ['session-notes.js', 'session-notes.css', 'session-notes-client.js']) expect(workerBody).toContain(`/pwa/${asset}`);

@@ -129,6 +129,20 @@ authentication. The desktop counterpart is [Desktop chat view](chat-view.md).
 
 ## Session and content surface
 
+### Finding a session in Remote and Dashboard
+
+Search stays within the selected session filter. Exact names and full session IDs
+come first, followed by names that start with or contain the query. When names
+match, use **Show related sessions** to include other hits from the project,
+path, folder, tool, prompt or partial ID. If only those fields match, the
+results appear immediately. Changing the query or filter resets the expansion.
+
+For example, searching for **webcanvas** in a project named WebCanvas puts the
+matching session first. Its parent chain stays visible for context and only
+matches count toward the total. Press **Enter** or tap the **↵** result below
+the search box to open it. Opening a sleeping session leaves it asleep until
+you choose **Activate**.
+
 ### Answer-needed question cards
 
 Desktop Chat, Dashboard and Remote show an **Answer needed / 답변 대기 중**

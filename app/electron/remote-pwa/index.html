@@ -102,8 +102,12 @@
         </details>
         <label class="search-box">
           <span aria-hidden="true">⌕</span>
-          <input id="searchInput" type="search" placeholder="세션 · 프로젝트 · 경로 검색" autocomplete="off">
+          <input id="searchInput" type="search" placeholder="세션 · 프로젝트 · 경로 검색" autocomplete="off" enterkeyhint="go" aria-controls="sessionList">
         </label>
+        <div class="session-search-actions">
+          <button id="openSearchResult" type="button" hidden></button>
+          <button id="relatedSearchResults" type="button" aria-expanded="false" aria-controls="sessionList" hidden></button>
+        </div>
 
         <section class="nav-section" id="screensSection">
           <div class="nav-heading"><span>SCREENS</span><b id="screenCount">0</b></div>
