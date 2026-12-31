@@ -45,6 +45,18 @@ export function isClaudeComposerTop(line) {
   return /^─+\s*$/.test(line) || /^─{3,}\s[^\r\n]*\S\s\(Branch\)\s─+\s*$/.test(line);
 }
 
+function hasClaudeComposerFooter(lineText, start, rows) {
+  // Custom status lines (including wrapped tool lists) precede Ink's controls.
+  // Follow this frame's contiguous status block, never a later prompt or panel.
+  for (let i = start; i < rows; i++) {
+    const line = lineText(i).trim();
+    if (!line || /^(?:─{3,}|❯|›)/.test(line)) return false;
+    if (/^\? for shortcuts\b/i.test(line) || /^⏵⏵\s+(?:bypass permissions|auto mode|accept edits) on$/i.test(line)) return true;
+    if (/^shift\+tab to cycle\b|(?:^|\s)\(shift\+tab to cycle\)(?:\s|$)/i.test(line)) return true;
+  }
+  return false;
+}
+
 function deliveryComposerState(entry, { allowWorking = false, detectDraft = false } = {}) {
   if (entry.outputChunks?.length) return 'output-pending';
   const screen = entry.filter?.viewportText?.() || '';
@@ -71,9 +83,7 @@ function deliveryComposerState(entry, { allowWorking = false, detectDraft = fals
     end = row;
     while (end + 1 < rows && !separator(end + 1)) end++;
     if (end + 1 >= rows) return 'input-boundary-missing';
-    const footer = Array.from({ length: Math.min(4, rows - end - 2) }, (_, i) => lineText(end + 2 + i)).join('\n');
-    const compactMode = /^\s*⏵⏵\s+(?:bypass permissions|auto mode|accept edits) on\s*$/i.test(footer);
-    if (!compactMode && !/shift\+tab to cycle|^\s*\? for shortcuts/m.test(footer)) return 'footer-unrecognized';
+    if (!hasClaudeComposerFooter(lineText, end + 2, rows)) return 'footer-unrecognized';
   }
   if (!claude && buffer) {
     const line = i => buffer.getLine(buffer.baseY + i);

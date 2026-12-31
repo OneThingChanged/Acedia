@@ -217,6 +217,7 @@ describe('host chat submission coordination', () => {
   it.each([
     ['cursor move instead of a printed space', '❯\x1b[C', '⏵⏵ bypass permissions on (shift+tab to cycle)'],
     ['compact mode footer', '❯ ', '⏵⏵ bypass permissions on'],
+    ['multiline status before the controls', '❯ ', '[Opus]\r\nContext 5%\r\n3 MCPs\r\n✓ ToolSearch\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle)'],
     ['cursor parked after the prompt marker', '❯ ', '? for shortcuts\x1b[2;2H'],
   ])('submits a Remote Claude chat once with %s', async (_, prompt, footer) => {
     const f = fixture(), filter = new TrackedTerminalFilter(12, 90);

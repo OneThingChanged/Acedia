@@ -34,7 +34,10 @@ export async function handleInbox(mailbox, agentId, action, body, cutoff) {
   const rows = eligibleInbox(mailbox, agentId, context, cutoff);
   if (action === 'inbox-list') {
     if (Object.keys(body).some(k => !['after', 'limit'].includes(k))) fail('Invalid inbox options');
-    return preview(rows, body);
+    // The session banner includes work that this conversation cannot batch.
+    // Report only its counts, never metadata or previews of excluded records.
+    const { count, held } = mailbox.queueSummary(agentId);
+    return { ...preview(rows, body), sessionQueue: { count, held } };
   }
   const ids = body.sequences;
   if (Object.keys(body).length !== 1 || !Array.isArray(ids) || !ids.length || ids.length > 20 ||

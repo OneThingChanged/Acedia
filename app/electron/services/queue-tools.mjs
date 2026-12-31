@@ -22,7 +22,7 @@ function inboxTool(action, description, properties, required) {
     inputSchema: { type: 'object', properties, required, additionalProperties: false } };
 }
 export const inboxTools = [
-  inboxTool('list', 'Preview this conversation’s waiting handoffs grouped by sender. Page with nextAfter. No read receipts.',
+  inboxTool('list', 'Preview incoming handoffs grouped by sender. total counts only items eligible for batch reading in this conversation. sessionQueue.count matches the session banner, including sessionQueue.held. If total is zero but count is positive, report pending work, not an empty queue. Page with nextAfter. No read receipts.',
     { after: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, []),
   inboxTool('read_batch', 'Fetch exact queued originals by sequence without marking read. Up to 20 and 128 KiB. Review before acknowledging.',
     { sequences }, ['sequences']),

@@ -12,6 +12,33 @@ import { PTY_DRAFT_TIMEOUT_MS, submitPtyMessage } from './pty-submit.mjs';
 
 const cleanups = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
+it('recognizes Claude controls below a tall status block only in the current input frame', () => {
+  const filter = new TrackedTerminalFilter(30, 60);
+  cleanups.push(() => filter.dispose());
+  const entry = { aiToolId: 'claude', filter };
+  const controls = '  ⏵⏵ bypass permissions on (shift+tab to cycle)';
+  const check = (tail, ready, draft = '') => {
+    const rows = ['──────', '❯ ' + draft, '──────', '[Opus] | project', 'Context 5%', '3 MCPs | 10 hooks',
+      '✓ ToolSearch', '✓ ' + 'tool result '.repeat(12), ...tail];
+    filter.push('\x1b[2J\x1b[H' + rows.join('\r\n') + '\x1b[30;1H');
+    expect(deliveryComposerReady(entry)).toBe(ready);
+    expect(deliveryComposerHasDraft(entry)).toBe(!!draft);
+  };
+  check([controls], true);
+  check(['  ? for shortcuts'], true);
+  check(['  ⏵⏵ accept edits on'], true);
+  check([controls], false, '작성 중');
+  check([controls], false, '첫 줄\r\n둘째 줄');
+  check([], false);
+  check(['Enter to confirm · Esc to cancel', controls], false);
+  check(['esc to interrupt', controls], false);
+  check(['Waiting for 1 background agent', controls], false);
+  check(['──────', controls], false);
+  check(['❯ another prompt', controls], false);
+  check(['', controls], false);
+  check(['A tool mentioned shift+tab to cycle in its output'], false);
+});
+
 it('allows a saved sender without a terminal only for internal mailbox delivery', async () => {
   const f = fixture();
   delete f.contexts.caller.entry;

@@ -197,7 +197,18 @@ coordinator의 같은 새 세션 정책을 사용한다. Cline·Shell 등 미지
 저장값과 실제 실행 인수를 확인한다. 작업 payload는 fixture가 직접 전달하며, 전체 작업 실행·모델
 검증·결과 회수의 실서비스 검사를 대체하지 않는다. 기존 OFF 세션·CLI·포커스 보존도 검사한다.
 
-## Claude 세션 재시작 중 메시지 확인 (1.8.2.125)
+## Claude 세션의 수신 대기와 재시작 확인 (1.8.2.126)
+
+수신 세션의 `acedia_inbox_list`는 상단 수신 대기열과 같은 전체 건수
+(`sessionQueue.count`)와 그중 보류된 건수(`sessionQueue.held`)를 제공한다.
+`total`과 `groups`에는 현재 대화에서 일괄로 읽을 수 있는 건만 들어간다.
+예를 들어 전달을 시도 중인 건은 전체 수에 포함돼도 목록에는 없을 수 있다.
+조회만으로 읽음 상태는 바뀌지 않는다. `acedia_session_queue_list`는 발신함 기준이다.
+
+Claude의 모델·사용량·도구 내역이 여러 줄로 늘어나면 입력 모드 안내가 다섯째 줄
+이하에 표시될 수 있다. Acedia는 입력창 아래 이어진 상태 표시에서 안내를 찾는다.
+작성 중인 글이 있으면 기본 자동 전달은 `composer-draft`로 대기한다. 사용자가
+입력을 마치고 세션이 다시 준비되면 기존 요청을 재확인한다.
 
 1. 발신 세션에서 `acedia_session_queue_list`로 아직 대기하는 요청을 확인한다.
    목록에서 빠지면 `acedia_session_message_receive`에 `direction: "outbox"`와

@@ -547,7 +547,16 @@ it('Claude to Claude: a restarting A does not block B, reorder the queue or dupl
   expect(writes.map(body => body.requestKey)).toEqual([completed, ...work].map(item => 'text_' + item.messageId.replaceAll('-', '')));
 });
 
-it('Claude to Claude: sends one terminal envelope, attaches the original text and requires a matching assistant turn', async () => {
+it.each([
+  ['branch', '──── Motion (Branch) ───────', '⏵⏵ auto mode on (shift+tab to cycle)'],
+  ['multiline status', '───────────────────────────', [
+    '  [Opus 5.6] | Motion_C | 1m',
+    '  Context 5% | Usage Weekly 7%',
+    '  1 CLAUDE.md | 3 MCPs | 10 hooks',
+    '  ✓ ToolSearch x1 | ✓ acedia_inbox_list x1 | ✓ acedia_session_queue_list x1 | ✓ CronList x1',
+    '  ⏵⏵ bypass permissions on (shift+tab to cycle)',
+  ].join('\r\n')],
+])('Claude to Claude: sends one terminal envelope, attaches the original text and requires a matching assistant turn (%s)', async (_, top, footer) => {
   const f = fixture(), filter = new TrackedTerminalFilter(12, 90);
   cleanups.push(() => { f.service.close(); filter.dispose(); });
   f.agents[0].aiToolId = f.agents[1].aiToolId = 'claude';
@@ -571,8 +580,8 @@ it('Claude to Claude: sends one terminal envelope, attaches the original text an
   f.service.prepare = (id, opts) => readiness.waitForReady(id, opts.waitMs, opts.context);
   f.service.notify = (agentId, body) => deliveries.handle({ action: 'send', agentId, body, mailboxNotification: true, freshSession: true, retryNotSent: true });
   f.service.receipt = (agentId, requestKey) => deliveries.handle({ action: 'delivery', agentId, body: { requestKey, waitMs: 0 } });
-  const paint = draft => filter.push('\x1b[2J\x1b[H──── Motion (Branch) ───────\r\n❯ ' + draft +
-    '\r\n───────────────────────────\r\n⏵⏵ auto mode on (shift+tab to cycle)\x1b[12;80H');
+  const paint = draft => filter.push('\x1b[2J\x1b[H' + top + '\r\n❯ ' + draft +
+    '\r\n───────────────────────────\r\n' + footer + '\x1b[12;80H');
   const msg = { sessionId: 'receiver', requestKey: 'original', message: text, waitMs: 0 };
   paint('');
   const saved = await f.call('message-send', msg);
@@ -582,9 +591,11 @@ it('Claude to Claude: sends one terminal envelope, attaches the original text an
   await f.service.wake('receiver', [0]);
   expect(f.service.queueSummary('receiver').reason).toBe('question-pending');
   transcript.question = null;
-  paint('existing draft');
+  paint('대기열 확인해봐');
   await f.service.wake('receiver', [0]);
   expect(f.service.queueSummary('receiver').reason).toBe('composer-draft');
+  expect(await f.call('inbox-list', {}, 'receiver')).toMatchObject({ total: 1, sessionQueue: { count: 1, held: 0 } });
+  expect(f.service.findRecord(saved.messageId).readAt).toBeFalsy();
   expect(writes).toEqual([]);
   paint('');
   await Promise.all([f.service.wake('receiver', [0]), f.service.wake('receiver', [0])]);
@@ -858,7 +869,10 @@ it('excludes held, expired, in-flight and mismatched conversations from batch re
   b.createdAt -= 86400000;
   c.pinConversationId = 'another';
   f.service.inflight.set(d.messageId, Promise.resolve());
-  expect((await f.call('inbox-list', {}, 'receiver')).total).toBe(0);
+  const inbox = await f.call('inbox-list', {}, 'receiver');
+  expect(inbox).toMatchObject({ total: 0, groups: [] });
+  expect(inbox.sessionQueue).toEqual({ count: 4, held: 1 });
+  expect(JSON.stringify(inbox)).not.toContain(c.messageId);
   await expect(f.call('inbox-read-batch', { sequences: [1, 2, 3, 4] }, 'receiver')).rejects.toThrow();
 });
 
