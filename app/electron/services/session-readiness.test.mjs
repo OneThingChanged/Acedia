@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { SessionReadiness } from './session-readiness.mjs';
+import { TrackedTerminalFilter } from './terminal-stream.mjs';
 
 function fixture() {
   let time = 0, available = false;
@@ -17,6 +18,31 @@ it('waits for a pristine first composer instead of requiring a transcript or con
   expect(await f.service.handle({ sessionId: 'new', waitMs: 1000 })).toMatchObject({ phase: 'ready', ready: true, firstMessageReady: true, conversationId: null });
   expect(f.options.wait).toHaveBeenCalledOnce();
 });
+it('explains a blocked Claude composer using codes without exposing terminal contents or overriding runtime gates', async () => {
+  const f = fixture(), filter = new TrackedTerminalFilter(12, 80);
+  Object.assign(f.entry, { aiToolId: 'claude', filter, resumeContext: { sessionId: 'original' } });
+  f.target.conversationId = 'original';
+  f.read.mockResolvedValue({ sessionId: 'original', lifecycle: 'idle' });
+  f.ready.mockReturnValue(false);
+  const check = async (screen, inputCheck) => {
+    filter.push('\x1b[2J\x1b[Hprivate-data\r\n' + screen + '\x1b[12;80H');
+    const result = await f.service.handle({ sessionId: 'target' });
+    expect(result).toMatchObject({ ready: false, reason: 'composer-or-runtime-not-ready', inputCheck });
+    expect(JSON.stringify(result)).not.toContain('private-data');
+  };
+  try {
+    await check('no frame', 'prompt-frame-missing');
+    await check('─────\r\n❯ \r\n─────\r\nunknown status', 'footer-unrecognized');
+    await check('─────\r\n❯ \r\n─────\r\n? for shortcuts', 'frame-ready');
+    await check('─────\r\n❯ private-data\r\n─────\r\n? for shortcuts', 'draft');
+    await check('Waiting for 1 background agent', 'background-wait');
+    await check('Enter to select', 'selection-pending');
+    await check('esc to interrupt', 'busy-indicator');
+    f.entry.outputChunks = ['private-data'];
+    await check('', 'output-pending');
+  } finally { filter.dispose(); }
+});
+
 it('reports folder trust and hook review separately without approving or typing', async () => {
   const f = fixture();
   f.entry.filter.viewportText = () => 'Folder access\nC:/fixture\nTrust this folder?\n› 1. Trust and continue\n  2. Quit\nenter continue · esc quit';

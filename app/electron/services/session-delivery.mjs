@@ -46,13 +46,15 @@ export function isClaudeComposerTop(line) {
 }
 
 function deliveryComposerState(entry, { allowWorking = false, detectDraft = false } = {}) {
-  if (entry.outputChunks?.length) return false;
+  if (entry.outputChunks?.length) return 'output-pending';
   const screen = entry.filter?.viewportText?.() || '';
   const claude = entry.aiToolId === 'claude';
-  if (parseTerminalStartupPrompt(screen, claude ? 'claude' : 'codex')) return false;
-  if (!allowWorking && /esc to interrupt|Queued follow-up inputs|shift\+.*answer/i.test(screen)) return false;
-  if (claude && /waiting for .*background|Enter to (?:select|confirm)|Esc to cancel/i.test(screen)) return false;
+  if (parseTerminalStartupPrompt(screen, claude ? 'claude' : 'codex')) return 'startup-prompt';
+  if (!allowWorking && /esc to interrupt|Queued follow-up inputs|shift\+.*answer/i.test(screen)) return 'busy-indicator';
+  if (claude && /waiting for .*background/i.test(screen)) return 'background-wait';
+  if (claude && /Enter to (?:select|confirm)|Esc to cancel/i.test(screen)) return 'selection-pending';
   const buffer = entry.filter?.shadow?.buffer.active;
+  if (!buffer) return 'terminal-unavailable';
   let row = buffer?.cursorY, end = row;
   if (claude && buffer) {
     // Ink parks the hardware cursor on the status row. Its empty framed input
@@ -64,13 +66,14 @@ function deliveryComposerState(entry, { allowWorking = false, detectDraft = fals
     const lineText = i => buffer.getLine(buffer.baseY + i)?.translateToString(false) || '';
     const separator = i => /^─+\s*$/.test(lineText(i));
     for (let i = 1; i < rows - 1; i++) if (/^\s*❯\s/.test(lineText(i)) && isClaudeComposerTop(lineText(i - 1))) row = i;
-    if (row < 0 || (!detectDraft && !separator(row + 1))) return false;
+    if (row < 0) return 'prompt-frame-missing';
+    if (!detectDraft && !separator(row + 1)) return 'input-boundary-missing';
     end = row;
     while (end + 1 < rows && !separator(end + 1)) end++;
-    if (end + 1 >= rows) return false;
+    if (end + 1 >= rows) return 'input-boundary-missing';
     const footer = Array.from({ length: Math.min(4, rows - end - 2) }, (_, i) => lineText(end + 2 + i)).join('\n');
     const compactMode = /^\s*⏵⏵\s+(?:bypass permissions|auto mode|accept edits) on\s*$/i.test(footer);
-    if (!compactMode && !/shift\+tab to cycle|^\s*\? for shortcuts/m.test(footer)) return false;
+    if (!compactMode && !/shift\+tab to cycle|^\s*\? for shortcuts/m.test(footer)) return 'footer-unrecognized';
   }
   if (!claude && buffer) {
     const line = i => buffer.getLine(buffer.baseY + i);
@@ -85,7 +88,7 @@ function deliveryComposerState(entry, { allowWorking = false, detectDraft = fals
     if (first > 0 && border(first - 1) && /^\s*›\s/.test(textAt(first))) {
       while (last + 1 < entry.filter.shadow.rows && !border(last + 1)) last++;
       if (last + 1 < entry.filter.shadow.rows) {
-        if (!detectDraft && first !== last) return false;
+        if (!detectDraft && first !== last) return 'multiline-input';
         row = first;
         end = last;
       }
@@ -94,10 +97,10 @@ function deliveryComposerState(entry, { allowWorking = false, detectDraft = fals
   const line = buffer?.getLine(buffer.baseY + row);
   const text = line?.translateToString(!claude) || '';
   const prefix = text.match(claude ? /^\s*❯\s/ : /^\s*›\s/);
-  if (!prefix) return false;
+  if (!prefix) return 'prompt-missing';
   const beforeBlank = claude && buffer.cursorX === prefix[0].length - 1 && !text.slice(prefix[0].length).trim();
-  if (!detectDraft && (!claude || row === buffer.cursorY) && buffer.cursorX !== prefix[0].length && !beforeBlank) return false;
-  if (detectDraft && /Enter to (?:select|confirm|accept)|Esc to cancel|reverse[- ]search|search (?:command )?history/i.test(screen)) return false;
+  if (!detectDraft && (!claude || row === buffer.cursorY) && buffer.cursorX !== prefix[0].length && !beforeBlank) return 'cursor-position';
+  if (detectDraft && /Enter to (?:select|confirm|accept)|Esc to cancel|reverse[- ]search|search (?:command )?history/i.test(screen)) return 'selection-pending';
   // An empty Codex composer displays a dim/gray placeholder. Reject an
   // existing draft even when the user has moved its caret back to the start.
   for (let y = row; y <= end; y++) {
@@ -118,6 +121,15 @@ export function deliveryComposerReady(entry, options) {
 
 export function deliveryComposerHasDraft(entry) {
   return deliveryComposerState(entry, { detectDraft: true }) === 'draft';
+}
+
+// Diagnostics are codes only. Never expose viewport text or authorize input
+// based on this second observation of a possibly repainting terminal.
+export function claudeInputCheck(entry) {
+  const state = deliveryComposerState(entry);
+  if (state === 'ready') return 'frame-ready';
+  if ((state === 'cursor-position' || state === 'input-boundary-missing') && deliveryComposerHasDraft(entry)) return 'draft';
+  return state;
 }
 
 export async function clearDeliveryDraft(entry, { isCurrent, ready, onClear = () => {},

@@ -182,7 +182,7 @@ const tools = [
   },
   {
     name: 'acedia_session_status',
-    description: 'Read local Codex/Claude readiness by stable Acedia sessionId before its first native conversation/transcript exists. Reports active, nullable conversationId, phase, reason, ready and firstMessageReady. Distinguishes folder-trust, hook-review, startup, questions/authentication, working and offline. waitMs waits up to 10000 ms only for a pristine launch. Never starts/restarts, sends, approves or activates a window. A ready first composer can receive session_message_send; actual task start requires its exact receipt.',
+    description: 'Read local Codex/Claude readiness by stable Acedia sessionId before its first native conversation/transcript exists. Reports active, nullable conversationId, phase, reason, ready and firstMessageReady. Blocked or initializing Claude sessions also report inputCheck, a diagnostic code without terminal text. Only ready permits delivery. Distinguishes folder-trust, hook-review, startup, questions/authentication, working and offline. waitMs waits up to 10000 ms only for a pristine launch. Never starts/restarts, sends, approves or activates a window. A ready first composer can receive session_message_send; actual task start requires its exact receipt.',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string', minLength: 1, maxLength: 256 }, waitMs: { type: 'integer', minimum: 0, maximum: 10000, default: 0 } }, required: ['sessionId'], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },

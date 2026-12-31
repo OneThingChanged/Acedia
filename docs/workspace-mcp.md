@@ -3,7 +3,7 @@ type: Integration
 title: Acedia 프로젝트·세션 MCP
 description: 기존 MCP 연결에서 프로젝트·세션과 조직도를 관리하고, UTF-8 전용 수신함·한글 메시지·답장·읽음 확인과 Codex 작업 전달을 지원한다.
 status: stable
-last_updated: 2026-11-29
+last_updated: 2026-12-31
 sources:
   - resource: ../app/electron/services/workspace-management.mjs
   - resource: ../app/electron/services/workspace-management.test.mjs
@@ -196,6 +196,26 @@ coordinator의 같은 새 세션 정책을 사용한다. Cline·Shell 등 미지
 임시 프로필·모의 CLI에서 프로젝트 첫 세션·추가 API 세션·작업 세션 factory payload의
 저장값과 실제 실행 인수를 확인한다. 작업 payload는 fixture가 직접 전달하며, 전체 작업 실행·모델
 검증·결과 회수의 실서비스 검사를 대체하지 않는다. 기존 OFF 세션·CLI·포커스 보존도 검사한다.
+
+## Claude 세션 재시작 중 메시지 확인 (1.8.2.125)
+
+1. 발신 세션에서 `acedia_session_queue_list`로 아직 대기하는 요청을 확인한다.
+   목록에서 빠지면 `acedia_session_message_receive`에 `direction: "outbox"`와
+   원래 `messageId`를 넣어 `delivery.status`, `delivery.reason`, `readAt`을 확인한다.
+   목록에서 사라진 것만으로 전달이나 삭제 여부를 알 수 없다.
+2. 수신 Claude가 재시작할 때 전송 전에 확인하던 대화 ID가 일시적으로 비거나 터미널이
+   교체되면 기존 요청을 `conversation-restoring` 또는 `target-offline`으로 대기시킨다.
+   기존 대화 ID로 돌아온 뒤 입력 가능 여부를 다시 확인한다. 대화나 도구가 바뀌면
+   자동 전달을 중단한다. 대화 ID를 아직 확인한 적이 없는 새 세션의 요청은 다른 실행으로
+   옮기지 않는다. 기존 24시간 대기 만료 기준은 유지한다.
+3. `acedia_session_status`의 `phase`가 `starting`이나 `blocked`인 로컬 Claude 세션은
+   `reason`과 함께 `inputCheck`를 확인한다. `prompt-frame-missing`은 입력창을 찾지 못한 경우,
+   `footer-unrecognized`는 하단 상태 표시를 확인하지 못한 경우, `draft`는 작성 중인 입력이
+   있는 경우다. `frame-ready`도 입력창 모양만 확인한 상태라서 실제 준비 여부는 `ready`로 판단한다.
+   이 진단 필드에는 터미널 원문이 들어가지 않는다.
+4. `sent`는 입력 전송, `received`는 수신 확인, `started`는 응답 시작을 뜻한다.
+   결과가 `unconfirmed`이면 새 키로 다시 보내지 않는다. 반복 재시작이나 초안 지우기도
+   복구 절차에 포함되지 않는다.
 
 ## 한글 원문 전송·수신 API (2026-10-27, 1.8.1.96)
 

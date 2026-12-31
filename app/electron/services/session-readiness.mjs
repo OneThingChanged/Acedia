@@ -1,5 +1,6 @@
 import { qwenComposer } from './qwen-handoff.mjs';
 import { startupPrompt } from './startup-automation.mjs';
+import { claudeInputCheck } from './session-delivery.mjs';
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -97,6 +98,13 @@ export class SessionReadiness {
       || (body.waitMs !== undefined && (!Number.isInteger(body.waitMs) || body.waitMs < 0 || body.waitMs > 10000))) {
       throw fail('sessionId와 0~10000 범위의 waitMs를 지정하세요.');
     }
-    return this.waitForReady(body.sessionId.trim(), body.waitMs || 0);
+    const id = body.sessionId.trim();
+    const pinned = this.context(id);
+    const status = await this.waitForReady(id, body.waitMs || 0, pinned);
+    if (pinned?.entry?.aiToolId === 'claude' && ['starting', 'blocked'].includes(status.phase)
+      && this.context(id)?.entry === pinned.entry) {
+      return { ...status, inputCheck: claudeInputCheck(pinned.entry) };
+    }
+    return status;
   }
 }

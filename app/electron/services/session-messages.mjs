@@ -446,7 +446,9 @@ export class SessionMessages {
       if (this.closed) return;
       context = this.context(record.targetId);
       if (!result?.active || !context?.entry) throw Error('target-start-not-confirmed');
-      if (!matches(context)) throw Error('session-or-conversation-changed');
+      if (!matches(context) && !(context.conversationId == null && this.#canAwaitClaude(record, context))) {
+        throw Error('session-or-conversation-changed');
+      }
       record.pinStartedAt = Number.isFinite(context.entry.startedAt) ? context.entry.startedAt : null;
       record.activation = { status: 'started', at: this.now(), started: result.started === true, background: true };
       this.#state(record, { status: 'queued', reason: 'startup-pending' });
@@ -455,6 +457,18 @@ export class SessionMessages {
       record.activation = { ...record.activation, status: 'failed' };
       this.#state(record, { status: 'notification-error', reason: String(error.message || error).slice(0, 1000), nothingSent: true });
     }
+  }
+  // A resumed Claude PTY can appear before its conversation ID. Only a
+  // previously pinned conversation can wait across generations. This never
+  // authorizes writing input or transferring an earlier draft-clear request.
+  #canAwaitClaude(record, current) {
+    if (record.pinProvider !== 'claude' || !record.pinConversationId) return false;
+    const agent = this.sessionFor(record.targetId);
+    const entry = current?.entry;
+    const conversation = current?.conversationId ?? entry?.resumeContext?.sessionId;
+    return agent?.aiToolId === 'claude' && !agent.sshHostId
+      && (!entry || entry.aiToolId === 'claude' && !entry.ssh)
+      && (conversation == null || conversation === record.pinConversationId);
   }
   async #notify(record, waitMs, replaceDraft) {
     if (this.closed || this.unavailable) return;
@@ -473,6 +487,9 @@ export class SessionMessages {
     if (record.readAt) { this.#state(record, { status: 'inbox', reason: 'already-read' }); return; }
     const context = this.context(record.targetId);
     if (!context?.entry) { this.#queue(record, 'target-offline'); return; }
+    if (context.conversationId == null && this.#canAwaitClaude(record, context)) {
+      this.#queue(record, 'conversation-restoring'); return;
+    }
     if (context.entry.ssh || context.entry.aiToolId !== record.pinProvider || record.pinConversationId && context.conversationId !== record.pinConversationId
       || !record.pinConversationId && record.pinStartedAt !== null && context.entry.startedAt !== record.pinStartedAt) {
       this.#state(record, { status: 'notification-error', reason: 'session-or-conversation-changed', nothingSent: true }); return;
@@ -485,14 +502,21 @@ export class SessionMessages {
     try {
       if (this.prepare) {
         const deadline = performance.now() + waitMs;
-        const status = await this.prepare(record.targetId, { waitMs, context, ...(record.transport ? { transport: record.transport } : {}) });
+        let status, preparationError;
+        try {
+          status = await this.prepare(record.targetId, { waitMs, context, ...(record.transport ? { transport: record.transport } : {}) });
+        } catch (error) { preparationError = error; }
         if (this.closed) return;
         if (record.readAt) { this.#state(record, { status: 'inbox', reason: 'already-read' }); return; }
         current = this.context(record.targetId);
         if (current?.entry !== context.entry || context.conversationId && current.conversationId !== context.conversationId
           || !context.conversationId && current?.conversationId && !status?.firstMessageReady) {
+          if (this.#canAwaitClaude(record, current)) {
+            this.#queue(record, current?.entry ? 'conversation-restoring' : 'target-offline'); return;
+          }
           this.#state(record, { status: 'notification-error', reason: 'session-or-conversation-changed', nothingSent: true }); return;
         }
+        if (preparationError) throw preparationError;
         clearDraft = !record.transport && record.pinProvider !== 'qwen' && replaceDraft && status?.reason === 'composer-draft';
         if (clearDraft && current.entry.lastInputAt !== inputAt) { this.#queue(record, 'input-changed'); return; }
         if (!status?.ready && !clearDraft) {

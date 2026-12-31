@@ -52,6 +52,32 @@ it.each(['codex', 'claude'])('saves before starting an existing %s, waits for re
   await expect(f.send({ startIfOffline: false })).rejects.toMatchObject({ statusCode: 409 });
 });
 
+it.each(['saved-conversation', 'different'])('Claude to Claude: does not lose the pin when startup publishes its ID late (%s)', async finalId => {
+  const f = fixture('claude');
+  f.caller.aiToolId = 'claude';
+  f.activate.mockImplementation(async () => {
+    f.state.entry = { aiToolId: 'claude', startedAt: 1000 };
+    f.state.conversation = null;
+    return { active: true, restarted: true };
+  });
+  const saved = await f.send({ expectedConversationId: 'saved-conversation' });
+  expect(saved.delivery).toMatchObject({ status: 'queued', reason: 'conversation-restoring' });
+  f.service.close();
+  const restored = f.open();
+  f.state.ready = true;
+  await restored.wake('target', [0]);
+  expect(f.notify).not.toHaveBeenCalled();
+  f.state.conversation = finalId;
+  await restored.wake('target', [0]);
+  expect(f.activate).toHaveBeenCalledOnce();
+  if (finalId === 'saved-conversation') {
+    expect(f.notify).toHaveBeenCalledExactlyOnceWith('caller', expect.objectContaining({ expectedConversationId: finalId }));
+  } else {
+    expect(f.notify).not.toHaveBeenCalled();
+    expect(restored.findRecord(saved.messageId).delivery).toMatchObject({ status: 'notification-error', nothingSent: true });
+  }
+});
+
 it('does not activate without explicit opt-in, for store-only messages, or for unsupported targets', async () => {
   const f = fixture();
   await expect(f.send({ startIfOffline: false })).rejects.toMatchObject({ statusCode: 409 });

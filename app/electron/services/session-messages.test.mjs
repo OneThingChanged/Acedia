@@ -6,7 +6,9 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ATTACHED_BODY_MAX_CHARS, SessionMessages, attachedMessageContext, sessionMessageNotification, sessionMessageText } from './session-messages.mjs';
-import { SessionDeliveries } from './session-delivery.mjs';
+import { SessionDeliveries, claudeDeliveryEvidence, deliveryComposerReady, deliveryComposerHasDraft } from './session-delivery.mjs';
+import { TrackedTerminalFilter } from './terminal-stream.mjs';
+import { submitPtyMessage } from './pty-submit.mjs';
 import { SessionReadiness } from './session-readiness.mjs';
 import { WorkspaceManagement } from './workspace-management.mjs';
 import { HookService } from './hook-service.mjs';
@@ -442,6 +444,164 @@ it('bounds automatic non-input retries and resumes only on an explicit same-key 
   await f.call('message-send', body); await f.call('message-send', body);
   expect(f.notify).toHaveBeenCalledTimes(6); expect(f.service.records).toHaveLength(1);
 });
+it.each(['offline', 'missing-id', 'same-id', 'changed-id', 'changed-provider'])(
+  'Claude to Claude: rechecks an unsent handoff when restart overlaps readiness (%s)', async change => {
+    const f = fixture();
+    f.agents[0].aiToolId = f.agents[1].aiToolId = 'claude';
+    const replacement = { aiToolId: change === 'changed-provider' ? 'codex' : 'claude', startedAt: 2 };
+    let receiver = { entry: { aiToolId: 'claude', startedAt: 1 }, conversationId: 'original' };
+    f.service.context = () => receiver;
+    const read = vi.fn(async () => ({ sessionId: 'original', lifecycle: 'idle' }));
+    read.mockImplementationOnce(async () => {
+      receiver = change === 'offline' ? null : { entry: replacement,
+        conversationId: change === 'missing-id' ? null : change === 'changed-id' ? 'different' : 'original' };
+      return { sessionId: 'original', lifecycle: 'idle' };
+    });
+    const readiness = new SessionReadiness({ context: f.service.context, read, freshRead: () => null, ready: () => true });
+    f.service.prepare = (id, opts) => readiness.waitForReady(id, opts.waitMs, opts.context);
+    const msg = { sessionId: 'receiver', expectedConversationId: 'original', requestKey: 'restart', message: text, waitMs: 0 };
+    const saved = await f.call('message-send', msg);
+    expect(f.notify).not.toHaveBeenCalled();
+    if (change === 'changed-id' || change === 'changed-provider') {
+      expect(saved.delivery).toMatchObject({ status: 'notification-error', nothingSent: true });
+      await f.service.wake('receiver', [0]);
+      expect(f.notify).not.toHaveBeenCalled();
+      return;
+    }
+    expect(saved.delivery.status).toBe('queued');
+    const list = await f.call('queue-list', { sessionId: 'receiver' });
+    expect(list.messages.map(row => row.messageId)).toEqual([saved.messageId]);
+    receiver = { entry: replacement, conversationId: null };
+    await f.service.wake('receiver', [0]);
+    expect(f.service.queueSummary('receiver').count).toBe(1);
+    expect(f.notify).not.toHaveBeenCalled();
+    receiver.conversationId = 'original';
+    await Promise.all([f.service.wake('receiver', [0]), f.service.retryQueued(saved.messageId), f.service.poll()]);
+    expect((await f.call('message-send', msg)).messageId).toBe(saved.messageId);
+    expect(f.notify).toHaveBeenCalledExactlyOnceWith('sender', expect.objectContaining({
+      expectedConversationId: 'original', message: expect.stringContaining(saved.messageId),
+    }));
+  });
+
+it('Claude to Claude: never transfers a draft-clear request across a restart or replays uncertain writes', async () => {
+  const f = fixture();
+  f.agents[0].aiToolId = f.agents[1].aiToolId = 'claude';
+  let entry = { aiToolId: 'claude', startedAt: 1 };
+  f.service.context = () => ({ entry, conversationId: 'original' });
+  f.service.prepare = vi.fn().mockImplementationOnce(async () => {
+    entry = { aiToolId: 'claude', startedAt: 2 };
+    return { ready: false, reason: 'composer-draft' };
+  }).mockResolvedValueOnce({ ready: false, reason: 'composer-draft' }).mockResolvedValue({ ready: true });
+  const msg = { sessionId: 'receiver', requestKey: 'draft-restart', message: text, waitMs: 0 };
+  const saved = await f.call('message-send', { ...msg, replaceDraft: true });
+  expect(saved.delivery).toMatchObject({ status: 'queued', reason: 'conversation-restoring' });
+  await f.service.wake('receiver', [0]);
+  expect(f.service.queueSummary('receiver').reason).toBe('composer-draft');
+  expect(f.notify).not.toHaveBeenCalled();
+  f.notify.mockRejectedValueOnce(Error('write outcome unknown'));
+  await f.service.wake('receiver', [0]);
+  expect(f.notify.mock.calls[0][1]).not.toHaveProperty('replaceDraft');
+  expect(f.service.findRecord(saved.messageId).delivery.status).toBe('unconfirmed');
+  entry = { aiToolId: 'claude', startedAt: 3 };
+  await f.service.poll();
+  await f.call('message-send', msg);
+  expect(f.notify).toHaveBeenCalledOnce();
+});
+
+it('Claude to Claude: a restarting A does not block B, reorder the queue or duplicate parallel sends', async () => {
+  const f = fixture();
+  cleanups.push(() => f.service.close());
+  const [a, b] = ['receiver', 'other'];
+  const entries = new Map(f.agents.map(agent => {
+    agent.aiToolId = 'claude';
+    return [agent.id, { aiToolId: 'claude', startedAt: 1 }];
+  }));
+  f.service.context = id => ({ entry: entries.get(id), conversationId: 'conversation-' + id });
+  f.service.receipt = async () => null;
+  const paused = Promise.withResolvers(), resume = Promise.withResolvers();
+  let first = true;
+  f.service.prepare = async id => {
+    if (id === a && first) {
+      first = false;
+      paused.resolve();
+      await resume.promise;
+    }
+    return { ready: true };
+  };
+  const send = (sessionId, n) => f.call('message-send', { sessionId, message: text + n, requestKey: sessionId + n, waitMs: 0 });
+  const head = send(a, 0);
+  await paused.promise;
+  const tail = await Promise.all(Array.from({ length: 15 }, (_, i) => send(a, i + 1)));
+  const completed = await send(b, 0);
+  expect(completed.delivery.status).toBe('started');
+  entries.set(a, { aiToolId: 'claude', startedAt: 2 });
+  resume.resolve();
+  const work = [await head, ...tail];
+  expect(f.service.queueSummary(a).count).toBe(work.length);
+  for (const [i, item] of work.entries()) {
+    await Promise.all([f.service.wake(a, [0]), f.service.poll(), f.service.retryQueued(item.messageId), send(a, i)]);
+  }
+  expect(f.service.queueSummary(a).count).toBe(0);
+  const writes = f.notify.mock.calls.map(([, body]) => body);
+  expect(writes.map(body => body.sessionId)).toEqual([b, ...work.map(() => a)]);
+  expect(writes.map(body => body.requestKey)).toEqual([completed, ...work].map(item => 'text_' + item.messageId.replaceAll('-', '')));
+});
+
+it('Claude to Claude: sends one terminal envelope, attaches the original text and requires a matching assistant turn', async () => {
+  const f = fixture(), filter = new TrackedTerminalFilter(12, 90);
+  cleanups.push(() => { f.service.close(); filter.dispose(); });
+  f.agents[0].aiToolId = f.agents[1].aiToolId = 'claude';
+  const sender = { name: 'Animation_Worker', entry: { aiToolId: 'claude' }, conversationId: 'worker' };
+  const receiver = { entry: { aiToolId: 'claude', startedAt: 1, filter, resumeContext: { sessionId: 'target' } }, conversationId: 'target' };
+  const context = id => id === 'sender' ? sender : receiver;
+  const transcript = { sessionId: 'target', lifecycle: 'working', turn: { id: 'prior' } };
+  const read = async () => transcript;
+  const ready = ({ entry }, opts) => !!opts?.resumedSession &&
+    (deliveryComposerReady(entry) || opts.allowDraft && deliveryComposerHasDraft(entry));
+  const readiness = new SessionReadiness({ context, read, freshRead: () => null, ready });
+  const writes = [];
+  let clock = 1000;
+  const deliveries = new SessionDeliveries({ file: path.join(f.root, 'deliveries.json'), context, read, ready, now: () => clock,
+    publish: value => f.service.applyReceipt(value),
+    submit: (_id, _entry, message, isCurrent) => submitPtyMessage({ ptyProcess: { write: chunk => writes.push(chunk) },
+      message, isCurrent, now: () => clock, wait: async ms => { clock += ms; } }) });
+  cleanups.push(() => deliveries.dispose());
+  f.service.context = context;
+  f.service.now = () => clock;
+  f.service.prepare = (id, opts) => readiness.waitForReady(id, opts.waitMs, opts.context);
+  f.service.notify = (agentId, body) => deliveries.handle({ action: 'send', agentId, body, mailboxNotification: true, freshSession: true, retryNotSent: true });
+  f.service.receipt = (agentId, requestKey) => deliveries.handle({ action: 'delivery', agentId, body: { requestKey, waitMs: 0 } });
+  const paint = draft => filter.push('\x1b[2J\x1b[H──── Motion (Branch) ───────\r\n❯ ' + draft +
+    '\r\n───────────────────────────\r\n⏵⏵ auto mode on (shift+tab to cycle)\x1b[12;80H');
+  const msg = { sessionId: 'receiver', requestKey: 'original', message: text, waitMs: 0 };
+  paint('');
+  const saved = await f.call('message-send', msg);
+  expect(saved.delivery.reason).toBe('turn-working');
+  transcript.lifecycle = 'idle';
+  transcript.question = { id: 'approval' };
+  await f.service.wake('receiver', [0]);
+  expect(f.service.queueSummary('receiver').reason).toBe('question-pending');
+  transcript.question = null;
+  paint('existing draft');
+  await f.service.wake('receiver', [0]);
+  expect(f.service.queueSummary('receiver').reason).toBe('composer-draft');
+  expect(writes).toEqual([]);
+  paint('');
+  await Promise.all([f.service.wake('receiver', [0]), f.service.wake('receiver', [0])]);
+  expect(writes).toEqual([expect.stringContaining(saved.messageId), '\r']);
+  expect(f.service.findRecord(saved.messageId).delivery.status).toBe('sent');
+  const receipt = deliveries.hookReceipt('receiver', writes[0], { conversationId: 'target' });
+  expect(receipt.status).toBe('received');
+  expect(f.service.attachment('receiver', receipt.requestKey, 'target')).toMatchObject({ messageId: saved.messageId, message: text });
+  const user = { uuid: 'u1', type: 'user', timestamp: new Date(clock).toISOString(), message: { role: 'user', content: writes[0] } };
+  const assistant = { uuid: 'a1', parentUuid: 'u1', type: 'assistant', timestamp: new Date(clock + 10).toISOString(),
+    message: { role: 'assistant', id: 'reply' } };
+  const started = claudeDeliveryEvidence([user, assistant].map(row => JSON.stringify(row)).join('\n'));
+  deliveries.observe('receiver', receiver.entry, { ...transcript, deliveries: started.receipts });
+  expect((await f.call('message-send', msg)).delivery.status).toBe('started');
+  expect(writes).toHaveLength(2);
+});
+
 it('does not bypass drafts or questions and cancels a queued message if its pinned conversation changes', async () => {
   const f = fixture(), entry = { aiToolId: 'codex', startedAt: 1 }; let clock = 1000, conversationId = 'conversation';
   f.service.context = () => ({ entry, conversationId }); f.service.now = () => clock;

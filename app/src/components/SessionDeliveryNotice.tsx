@@ -56,6 +56,9 @@ function InboxQueue({ agentId }: { agentId: string }) {
   };
   const reasons: Record<string, string> = {
     'turn-working': text('작업 중', 'Working'), 'target-offline': text('수신 세션 꺼짐', 'Receiver offline'),
+    'conversation-restoring': text('같은 대화 복원 대기', 'Waiting for the same conversation to resume'),
+    'composer-or-runtime-not-ready': text('터미널 입력 준비 대기', 'Waiting for terminal input readiness'),
+    'transcript-unavailable': text('대화 기록 확인 대기', 'Waiting for conversation history'),
     'question-pending': text('답변 대기', 'Question pending'), 'composer-draft': text('입력 중', 'Draft present'),
     'queued': text('전달 대기', 'Waiting'), 'sent': text('수신 확인 중', 'Awaiting receipt'),
     'received': text('작업 시작 대기', 'Awaiting start'),

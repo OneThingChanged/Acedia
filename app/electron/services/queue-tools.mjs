@@ -6,7 +6,7 @@ function tool(action, description, properties, required = Object.keys(properties
     inputSchema: { type: 'object', properties, required, additionalProperties: false } };
 }
 export const queueTools = [
-  tool('list', 'Preview your own unread queued outgoing messages and waiting reasons. Optionally filter by destination sessionId. Page with nextAfter. No read receipts.',
+  tool('list', 'Preview your own unread queued outgoing messages and waiting reasons. Optionally filter by destination sessionId. Page with nextAfter. No read receipts. Leaving the queue does not prove delivery or deletion. Check acedia_session_message_receive with direction "outbox" and the original messageId before considering any retry. Never duplicate a potentially sent request.',
     { sessionId: id, after: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, []),
   tool('cancel', 'Cancel one of your own waiting messages by messageId when authorized. Erases the queued text. Cannot interrupt delivery.', { messageId: id }),
   tool('clear', 'When explicitly authorized, erase your own waiting messages to one destination up to and including through from queue_list. Includes earlier pages. Skips in-flight messages.',
