@@ -93,14 +93,17 @@ void app.whenReady().then(async () => {
               const box=id=>document.querySelector(id).getBoundingClientRect();
               return {editor:box('#messageInput').width,composer:box('#composerForm').width,
                 height:box('#composerForm').height,header:box('.session-head').height,
-                attach:box('#attachmentButton').width,send:box('#sendButton').width,
-                sameRow:Math.abs(box('#messageInput').bottom-box('#sendButton').bottom)<2,
+                stacked:box('#messageInput').bottom<=box('.composer-toolbar').top,
+                controls:['#attachmentButton','#voiceButton','#voiceSettings','#sendButton'].every(id=>
+                  box(id).width>=44 && box(id).height>=44 && Math.abs(box(id).bottom-box('#sendButton').bottom)<2),
                 nav:box('.mobile-nav').height,
                 more:box('#sessionToolsToggle').width,mode:box('#sessionMode').width,
                 chat:box('#chatView').height,overflow:document.documentElement.scrollWidth>innerWidth+1,
                 actions:getComputedStyle(document.querySelector('#sessionTools')).display};
             })()`);
-            assert(!layout.overflow && layout.sameRow && layout.editor + layout.attach + layout.send >= layout.composer - 18 && layout.height <= 60 && layout.header <= 54 && layout.nav <= 46 && layout.chat >= 350 && layout.more >= 44 && layout.actions === 'none', `Phone layout ${phoneWidth}px: ${JSON.stringify(layout)}`);
+            assert(!layout.overflow && layout.stacked && layout.controls && layout.editor >= layout.composer - 18 && layout.height <= 110
+              && layout.header <= 54 && layout.nav <= 46 && layout.chat >= 350 && layout.more >= 44 && layout.actions === 'none',
+              `Phone layout ${phoneWidth}px: ${JSON.stringify(layout)}`);
           }
           win.setContentSize(390, 820); await pause(250);
           await evaluate(win, "document.querySelector('#sessionToolsToggle').click()");
@@ -118,13 +121,19 @@ void app.whenReady().then(async () => {
           // viewport stays fixed. This does not claim physical keyboard QA.
           await evaluate(win, `(() => {
             window.fixtureViewportHeight=820;
+            document.documentElement.style.setProperty('--native-safe-area-bottom', '48px');
             Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>window.fixtureViewportHeight});
             document.querySelector('#messageInput').focus();visualViewport.dispatchEvent(new Event('resize'));
           })()`); await pause(100);
           await evaluate(win, "window.fixtureViewportHeight=450;visualViewport.dispatchEvent(new Event('resize'))"); await pause(250);
-          assert(await evaluate(win, "document.documentElement.classList.contains('keyboard-visible') && getComputedStyle(document.querySelector('#sessionMode')).display==='none' && document.querySelector('#composerForm').getBoundingClientRect().bottom<=451 && document.querySelector('#chatView').clientHeight>=150"), 'Keyboard obscured the editor or conversation');
+          assert(await evaluate(win, `(() => {
+            const bottom=document.querySelector('#composerForm').getBoundingClientRect().bottom;
+            return document.documentElement.classList.contains('keyboard-visible')
+              && getComputedStyle(document.querySelector('#sessionMode')).display==='none'
+              && bottom>=438 && bottom<=451 && document.querySelector('#chatView').clientHeight>=150;
+          })()`), 'Keyboard obscured the editor or left a second navigation gap');
           await capture(win, `workspace-${kind}-390-mobile-keyboard`);
-          await evaluate(win, "delete visualViewport.height;document.querySelector('#messageInput').blur();visualViewport.dispatchEvent(new Event('resize'))"); await pause(250);
+          await evaluate(win, "delete visualViewport.height; document.documentElement.style.removeProperty('--native-safe-area-bottom');document.querySelector('#messageInput').blur();visualViewport.dispatchEvent(new Event('resize'))"); await pause(250);
           assert(await evaluate(win, "!document.documentElement.classList.contains('keyboard-visible') && getComputedStyle(document.querySelector('#sessionMode')).display==='none' && document.querySelector('.app-shell').dataset.sessionMode==='chat'"), 'Mobile did not remain chat-only after keyboard dismissal');
           win.setContentSize(390, 900); await pause(250);
           console.log(`MOBILE_WORKSPACE_UX_OK ${kind} 320/360/390/430px, More, keyboard`);

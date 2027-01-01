@@ -132,11 +132,14 @@ function usageHistorySelection(selection, now) {
   const month = Number.isInteger(Number(selection?.month))
     ? Number(selection.month)
     : current.getMonth() + 1;
+  // The first days of January can still be ISO week 53 of the previous year.
+  // Only the implicit default may be clamped to the selected calendar year.
+  const lastWeek = isoWeeksInYear(year);
   const week = Number.isInteger(Number(selection?.week))
     ? Number(selection.week)
-    : currentWeek;
+    : Math.min(currentWeek, lastWeek);
   if (month < 1 || month > 12) throw new RangeError("usage history month is out of range");
-  if (week < 1 || week > isoWeeksInYear(year)) throw new RangeError("usage history week is out of range");
+  if (week < 1 || week > lastWeek) throw new RangeError("usage history week is out of range");
   if (year === current.getFullYear() && mode === "month" && month > current.getMonth() + 1) {
     throw new RangeError("usage history month is in the future");
   }

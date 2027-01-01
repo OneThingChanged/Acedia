@@ -263,6 +263,12 @@ describe("Electron usage index", () => {
     expect(history.selection).toMatchObject({ mode: "week", year: 2026, week: 53 });
     expect(history.availableYears[0]).toBe(2026);
     expect(() => service.usageHistory({ mode: "week", year: 2027, week: 1 }, now)).toThrow(/out of range/);
+    const january = service.usageHistory(null, now);
+    expect(january.selection).toMatchObject({ mode: "month", year: 2027, month: 1, week: 52 });
+    expect(january.current).toMatchObject({ weekYear: 2026, week: 53 });
+    expect(service.usageHistory({ mode: "year" }, now).selection.year).toBe(2027);
+    expect(service.usageHistory({ mode: "week" }, now).selection).toMatchObject({ year: 2026, week: 53 });
+    expect(() => service.usageHistory({ mode: "week", year: 2025, week: 53 }, now)).toThrow(/out of range/);
     service.close();
   });
 

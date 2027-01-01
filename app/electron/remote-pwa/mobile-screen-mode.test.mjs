@@ -91,6 +91,40 @@ describe("Remote mobile Screen routing", () => {
     expect(composer).toMatch(/<textarea id="messageInput"[^>]*><\/textarea>\s*<div class="composer-toolbar">/);
     expect(composer).toMatch(/<div id="composerSettingsSlot"[^>]*>\s*<div[^>]+id="composerSettings">/);
   });
+
+  it("keeps mobile input and its controls on separate full-width rows above the keyboard", () => {
+    const css = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    const rule = selector => css.split('.app-shell.touch-workspace[data-view="session"] ' + selector + ' {').at(1)?.split('}')[0];
+    expect(rule('.chat-view')).toContain('flex: 1 1 0;');
+    expect(rule('.composer')).toContain('grid-template-columns: minmax(0, 1fr);');
+    expect(rule('.composer-toolbar')).toContain('flex-wrap: nowrap;');
+    expect(rule('#messageInput')).toContain('var(--visual-viewport-height)');
+    expect(rule('.composer-context')).toContain('overflow-y: auto;');
+    expect(css).toMatch(/html\.keyboard-visible\s*\{[^}]*--mobile-nav-reserve:\s*0px;/);
+    expect(css).toMatch(/--mobile-nav-reserve: calc\(45px \+ var\(--safe-area-bottom\)\)/);
+  });
+
+  it("fits long drafts to the visible keyboard viewport, then shrinks without rewriting the input", () => {
+    const input = { style: {}, scrollHeight: 340, value: '한글 초안'.repeat(40), selectionStart: 10, selectionEnd: 14 };
+    const position = { bottom: false, top: 120 };
+    const context = vm.createContext({
+      ui: { messageInput: input }, isMobile: () => true, isChatOnly: () => true,
+      window: { visualViewport: { height: 400 }, innerHeight: 800 },
+      getComputedStyle: () => ({ minHeight: '40px', maxHeight: '180px' }),
+      captureChatScroll: () => position, restoreChatScroll: vi.fn(),
+    });
+    vm.runInContext(implementation('resizeComposerInput'), context);
+    context.resizeComposerInput();
+    expect(input.style).toMatchObject({ height: '128px', overflowY: 'auto' });
+    context.window.visualViewport.height = 800;
+    context.resizeComposerInput();
+    expect(input.style).toMatchObject({ height: '180px', overflowY: 'auto' });
+    input.scrollHeight = 32;
+    context.resizeComposerInput();
+    expect(input.style).toMatchObject({ height: '40px', overflowY: 'hidden' });
+    expect(input).toMatchObject({ value: '한글 초안'.repeat(40), selectionStart: 10, selectionEnd: 14 });
+    expect(context.restoreChatScroll).toHaveBeenLastCalledWith(position);
+  });
 });
 
 it('keeps the recent request and retry status independent and resets the expanded request when switching sessions', () => {

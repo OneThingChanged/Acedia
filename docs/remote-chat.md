@@ -7,7 +7,7 @@ tags:
   - dashboard
   - chat
 status: stable
-last_updated: 2026-12-31
+last_updated: 2027-01-01
 stale_after: 2027-02-28
 sources:
   - id: web-services
@@ -551,12 +551,17 @@ zoom controls; the shared web change does not replace that native policy.
 The session header keeps the name and status on one line. **More** contains
 session details, notifications, Rename, notes, and the last request captured
 by the session's hook. Retry status has its own label. Phones, touch tablets,
-unfolded phones and the native APK keep chat-only mode. The mobile composer
-places attachment, message input and Send on one row, with model, delivery
-mode and task delegation available in **More**. The input expands as text wraps.
-Primary touch controls remain at least 44px high. When the software keyboard
-appears, bottom navigation yields its space to the conversation and composer.
-These changes are shared by Remote, Dashboard and the APK's host-served WebView.
+unfolded phones and the native APK keep chat-only mode. Model, delivery mode
+and task delegation remain available in **More**.
+
+From 1.8.2.127, touch devices use a full-width editor with attachment, voice
+input, voice settings and Send or Queue on a separate row. Each touch target
+is at least 44px high. The draft grows to 32% of the visible viewport, up to
+180 pixels, then scrolls internally. The queue, suggestions, attachments and
+voice panel share a separate scroll area. When the keyboard reduces the phone
+viewport, the bottom navigation and its system inset are hidden together.
+Closing the keyboard restores both. Reload Remote after upgrading the host
+to refresh cached assets. Dashboard and the APK's WebView share these assets.
 
 Chat-only mode applies below 801 CSS pixels, when a coarse touch pointer is
 available, or when the native APK flag is present. It overrides stale terminal
@@ -567,12 +572,11 @@ narrower screens use the existing drawer. Conversation turns are limited to
 unfolding and rotation retain the selected session, draft and chat-only mode.
 
 The isolated workspace Electron fixture verifies 320/360/390/430px phone widths,
-the single-row input, no horizontal page overflow, accessible More actions, Escape
+the full-width editor and separate toolbar, horizontal overflow, More actions, Escape
 and outside dismissal, and a simulated Android visual viewport shrink/restore.
 Remote and Dashboard interaction checks preserve model/effort edits, attachments,
 image node retention, file previews, asynchronous questions and queued delivery.
-The 68 server/shared web tests and 24 mobile tests pass, along with the desktop
-production build and mobile TypeScript checking. Captures are
+The fixture saves its captures to
 `output/workspace-{remote,dashboard}-390-mobile-idle.png`
 and `-mobile-keyboard.png`. The keyboard fixture simulates viewport changes and
 does not replace physical Android/iPhone keyboard or pinch-zoom verification.

@@ -1916,9 +1916,10 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
      the software keyboard opens. app.js mirrors visualViewport.height into the
      CSS variable above. Reclaim the fixed navigation slot while typing so the
      composer remains visible and only the terminal/chat viewport shrinks. */
-  html.keyboard-visible { --mobile-nav-reserve: var(--safe-area-bottom); }
+  /* The keyboard already covers the Android system navigation inset. */
+  html.keyboard-visible { --mobile-nav-reserve: 0px; }
   html.keyboard-visible .mobile-nav { display: none; }
-  html.keyboard-visible .toast { bottom: calc(8px + var(--safe-area-bottom)); }
+  html.keyboard-visible .toast { bottom: 8px; }
 }
 
 @media (max-width: 480px) {
@@ -2240,19 +2241,70 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
   .app-shell.touch-workspace .session-tools .small-button { min-height: 44px; font-size: 14px; }
   .session-tools .composer-settings { flex-direction: column; align-items: stretch; }
   .app-shell.touch-workspace[data-view="session"] .session-content { padding: 4px; gap: 4px; }
-  .app-shell.touch-workspace[data-view="session"] .chat-view { padding: 8px 6px; scrollbar-gutter: auto; }
+  /* Size the transcript from the space left after the composer, regardless of history length. */
+  .app-shell.touch-workspace[data-view="session"] .chat-view { flex: 1 1 0; padding: 8px 6px; scrollbar-gutter: auto; }
   .app-shell.touch-workspace[data-view="session"] .chat-turn { width: 100%; max-width: 880px; margin-left: auto; margin-right: auto; }
   .app-shell.touch-workspace[data-view="session"] .chat-md { font-size: 16px; line-height: 1.75; }
   .app-shell.touch-workspace[data-view="session"] .chat-user { max-width: 92%; padding: 10px 12px; font-size: 16px; line-height: 1.65; }
-  .app-shell.touch-workspace[data-view="session"] .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 4px; width: 100%; max-width: 920px; align-self: center; padding: 4px; }
-  .app-shell.touch-workspace[data-view="session"] .composer > :is(.composer-queue, .composer-ac, .composer-attachments) { grid-column: 1 / -1; }
+  /* Keep the draft and toolbar on their own rows. Extra panels can scroll
+     together without pushing the send controls behind the keyboard. */
+  .app-shell.touch-workspace[data-view="session"] .composer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, auto) auto auto;
+    flex: 0 1 auto;
+    min-height: 0;
+    width: 100%;
+    max-width: 920px;
+    align-self: center;
+    padding: 4px 6px 6px;
+    border-radius: 14px;
+  }
+  .app-shell.touch-workspace[data-view="session"] .composer-context {
+    min-height: 0;
+    max-height: calc(var(--visual-viewport-height) * 0.35);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .app-shell.touch-workspace[data-view="session"] #messageInput {
+    min-height: 40px;
+    max-height: clamp(40px, calc(var(--visual-viewport-height) * 0.32), 180px);
+    padding: 8px 6px;
+    font-size: 16px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    overscroll-behavior-y: contain;
+  }
   .app-shell.touch-workspace[data-view="session"] .composer-settings-slot { display: none; }
-  .app-shell.touch-workspace[data-view="session"] .composer-toolbar { gap: 4px; }
-  .app-shell.touch-workspace[data-view="session"] .composer textarea { min-height: 44px; max-height: min(180px, 32dvh); font-size: 16px; }
-  .app-shell.touch-workspace[data-view="session"] .composer-attach-button,
-  .app-shell.touch-workspace[data-view="session"] .send-button { height: 44px; min-height: 44px; }
-  .app-shell.touch-workspace[data-view="session"] .composer-attach-button { width: 44px; }
-  .app-shell.touch-workspace[data-view="session"] .send-button { min-width: 44px; padding-inline: 7px; }
+  .app-shell.touch-workspace[data-view="session"] .composer-toolbar {
+    align-items: center;
+    flex-wrap: nowrap;
+    padding-top: 4px;
+    border-top: 1px solid var(--line);
+    gap: 0;
+  }
+  .app-shell.touch-workspace .composer-toolbar :is(.composer-attach-button, .av-options) {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+  }
+  .app-shell.touch-workspace .composer-toolbar :is(.composer-attach-button, .av-options):active {
+    background: var(--panel-3);
+  }
+  .app-shell.touch-workspace .composer-toolbar .send-button {
+    min-width: 72px;
+    height: 44px;
+    padding-inline: 16px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 700;
+  }
   .app-shell.touch-workspace[data-view="session"] .chat-working-bar { min-height: 44px; gap: 6px; padding: 0 6px; margin: 0; }
   .app-shell.touch-workspace[data-view="session"] .chat-working-bar > strong { flex: 1; white-space: nowrap; }
   .app-shell.touch-workspace[data-view="session"] .chat-working-bar .small-button { min-height: 44px; padding: 4px 8px; font-size: 12px; }
@@ -2279,4 +2331,3 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
 
 #voiceButton[aria-pressed=true] { color: #ff7979; background: #f4535320; }
 #voiceStatus { font-size: 13px; padding: 4px; user-select: text; }
-@media (max-width: 520px) { .composer-toolbar { flex-wrap: wrap; } }

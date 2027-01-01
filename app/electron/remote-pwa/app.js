@@ -3044,10 +3044,11 @@ function resizeComposerInput() {
   const styles = getComputedStyle(input);
   const minHeight = Number.parseFloat(styles.minHeight) || 42;
   const viewportHeight = window.visualViewport?.height || window.innerHeight || 700;
-  const fallbackMaxHeight = isMobile()
-    ? Math.min(180, viewportHeight * 0.32)
-    : Math.min(220, viewportHeight * 0.34);
-  const maxHeight = Number.parseFloat(styles.maxHeight) || fallbackMaxHeight;
+  // Some WebViews keep reporting the pre-keyboard CSS height during a resize.
+  const cssMax = Number.parseFloat(styles.maxHeight);
+  const maxHeight = isChatOnly()
+    ? Math.max(minHeight, Math.min(cssMax || 180, Math.floor(viewportHeight * 0.32)))
+    : cssMax || Math.min(220, viewportHeight * 0.34);
   const borderHeight = (Number.parseFloat(styles.borderTopWidth) || 0)
     + (Number.parseFloat(styles.borderBottomWidth) || 0);
   const contentHeight = Math.max(input.scrollHeight + borderHeight, minHeight);
