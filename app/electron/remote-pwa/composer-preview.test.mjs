@@ -12,14 +12,16 @@ it('keeps clipboard preview, tag insertion and removal separate while uploading 
   });
   const files = [1, 2].map(n => ({ imageNumber: n, token: String(n), preview: 'blob:' + n,
     type: 'image/png', name: 'clipboard.png', uploading: n === 2 }));
-  const ui = { composerAttachments: make('div'), messageInput: { value: '[Image1] 비교 [Image2]', dispatchEvent() {} } };
+  const ui = { composerAttachments: make('div'), attachmentCount: { ...make('span'), toggleAttribute() {} },
+    messageInput: { value: '[Image1] 비교 [Image2]', dispatchEvent() {} } };
   const dispatchEvent = vi.fn(), insertComposerImageTags = vi.fn(), revokeObjectURL = vi.fn();
   const context = { ui, make, document: { createElement: make, dispatchEvent }, Event, CustomEvent,
-    currentAttachments: () => files, selectedAgent: () => ({ id: 'a' }), URL: { revokeObjectURL },
+    MAX_ATTACHMENTS: 4, currentAttachments: () => files, selectedAgent: () => ({ id: 'a' }), URL: { revokeObjectURL },
     remoteImageTag, replaceRemoteImageTags, remoteTextAttachmentExtension, ATTACHMENT_EXTENSIONS: new Map(),
     captureChatScroll() {}, restoreChatScroll() {}, updateComposerSendState() {}, t: key => key, insertComposerImageTags };
   vm.runInNewContext(source.slice(source.indexOf('function renderComposerAttachments()'), source.indexOf('function readFileDataUrl(')), context);
   context.renderComposerAttachments();
+  expect(ui.attachmentCount.textContent).toBe('2/4');
   const [preview, tag, , remove] = ui.composerAttachments.children[1].children;
   expect(preview.type).toBe('button');
   preview.click();
@@ -31,4 +33,5 @@ it('keeps clipboard preview, tag insertion and removal separate while uploading 
   expect(revokeObjectURL).toHaveBeenCalledWith('blob:2');
   expect(ui.messageInput.value.trim()).toBe('[Image1] 비교');
   expect(ui.composerAttachments.children).toHaveLength(1);
+  expect(ui.attachmentCount.textContent).toBe('1/4');
 });

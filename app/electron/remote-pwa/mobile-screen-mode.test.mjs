@@ -21,7 +21,7 @@ function fixture({ mobile = false, touch = false, native = false } = {}) {
   const context = vm.createContext({ mobileMedia: { matches: mobile, addEventListener: (event, fn) => listeners.set('mobile:' + event, fn) },
     touchMedia: { matches: touch, addEventListener: (event, fn) => listeners.set('touch:' + event, fn) }, window: { __MULTIAGENT_NATIVE_APP__: native },
     ui: { appShell: { classList: { toggle: vi.fn() } }, sessionMode: {}, screensSection: {}, searchInput: {}, sessionTools: tools,
-      composerSettings: settings, composerSettingsSlot: desktop },
+      attachmentButton: { setAttribute: vi.fn() }, composerSettings: settings, composerSettingsSlot: desktop },
     preferredSessionViewMode: 'term', sessionViewMode: 'term', selection: { type: 'screen', id: 'screen' }, returnScreenId: 'screen', mobilePaneId: 'pane', screenRenderKey: 'old',
     screenGroups: () => [{ id: 'screen', panes: ['active'] }], allAgents: () => [{ id: 'offline', status: 'offline' }, { id: 'active', status: 'working' }],
     statusOf: agent => agent.status, localDocumentProjects: () => [], agentMap: () => new Map([['active', {}]]), preferredSessionId: () => 'active',
@@ -45,6 +45,8 @@ describe("Remote mobile Screen routing", () => {
       expect(f.context.ui.sessionMode.hidden).toBe(chatOnly);
       expect(f.context.sessionViewMode).toBe(chatOnly ? 'chat' : 'term');
       expect(f.context.ui.searchInput.placeholder).toBe(chatOnly ? '프로젝트 · 세션 검색' : 'Screen · 프로젝트 · 세션 검색');
+      expect(f.context.ui.attachmentButton.setAttribute).toHaveBeenCalledWith('aria-label',
+        chatOnly ? '파일 여러 개 선택' : '이미지, 텍스트 문서 또는 ZIP 첨부');
       expect(f.settings.parentElement).toBe(chatOnly ? f.tools : f.desktop);
     }
   });

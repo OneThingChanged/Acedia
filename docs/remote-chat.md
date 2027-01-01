@@ -273,7 +273,20 @@ after selection so the conversation is visible.
 
 ### Composer attachments
 
-The shared composer accepts PNG, JPEG, GIF, WebP and BMP images up to **8 MiB**,
+On phones and tablets, tap the **photo icon** to select several photos or the
+**paperclip** to select a mix of supported files. The counter next to Send
+includes files already in the draft. You can add to an existing selection up
+to **four files total**. In Android's Files app, long-press the first file if
+tapping opens it immediately, then tap the other files and confirm. The Android
+app from 1.8.2.128 uses the system photo picker on Android 13+ and falls back to
+Files. In a browser the picker depends on the browser and device.
+
+Mobile uploads run one at a time per session to limit memory use. The composer
+keeps the selected order, skips removed items still waiting to upload, and
+discards a picker result if the active session changed. Retry or remove a failed
+item before sending. Cancelling a picker preserves the existing draft.
+
+The shared composer accepts PNG, JPEG, WebP and BMP images up to **8 MiB**, GIFs up to **25 MiB**,
 text documents up to **8 MiB**, and ZIP archives up to **32 MiB**, with **four files**
 per draft. Selection, file drop and browser-provided clipboard files use the same
 upload path. Pasted text of 4 KiB or more, or text that would not fit in the

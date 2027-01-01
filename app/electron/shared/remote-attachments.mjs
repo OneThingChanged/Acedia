@@ -48,7 +48,11 @@ export function remoteAttachmentType(file) {
   // Browsers can report ZIPs with an empty or generic MIME type. The host
   // verifies the actual bytes before storing a file with this classification.
   if (zipTypes.has(type) || /\.zip$/i.test(name)) return "application/zip";
-  if (/\.gif$/i.test(name) && (!type || type === "application/octet-stream")) return "image/gif";
+  // Android document providers can return generic MIME types for gallery files.
+  if (!type || type === "application/octet-stream") {
+    const image = name.match(/\.(png|jpe?g|gif|webp|bmp)$/i)?.[1].toLowerCase();
+    if (image) return "image/" + (image === "jpg" ? "jpeg" : image);
+  }
   const text = textExtensions.get(remoteTextAttachmentExtension(name));
   if (text) return genericTextTypes.has(type) || text.includes(type) ? text[0] : "";
   return imageTypes.has(type) ? type : "";

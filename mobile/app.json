@@ -2,7 +2,7 @@
   "expo": {
     "name": "Acedia",
     "slug": "multiagent-mobile",
-    "version": "1.8.2.127",
+    "version": "1.8.2.128",
     "scheme": "multiagent",
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.onethingchanged.multiagent.mobile",
-      "versionCode": 25,
+      "versionCode": 26,
       "adaptiveIcon": {
         "backgroundColor": "#06101A",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -30,6 +30,7 @@
       "./plugins/withReleaseSigning.mjs",
       "./plugins/withForegroundMonitor.mjs",
       "./plugins/withWebViewDownloadCookies.mjs",
+      "./plugins/withWebViewMultiSelect.mjs",
       [
         "expo-build-properties",
         {

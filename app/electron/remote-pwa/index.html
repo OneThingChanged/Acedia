@@ -456,6 +456,10 @@
               </div>
               <textarea id="messageInput" rows="1" maxlength="4000" placeholder="메시지 입력 · Enter 전송 · Shift+Enter 줄바꿈" aria-label="추가 지시 또는 질문 답변"></textarea>
               <div class="composer-toolbar">
+                <button class="composer-attach-button" id="photoButton" type="button" title="사진 여러 장 선택" aria-label="사진 여러 장 선택">
+                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-5 5 5"/></svg>
+                </button>
+                <input id="photoInput" type="file" accept="image/*" multiple hidden>
                 <button class="composer-attach-button" id="attachmentButton" type="button" title="이미지, 텍스트 문서 또는 ZIP 첨부" aria-label="이미지, 텍스트 문서 또는 ZIP 첨부">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m20 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8-8"/></svg>
                 </button>
@@ -470,6 +474,7 @@
                 <button type="button" id="voiceSettings" class="av-options" aria-label="음성 입력 설정" title="음성 입력 설정">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
+                <span id="attachmentCount" aria-live="polite" aria-atomic="true"></span>
                 <button class="send-button" id="sendButton" type="submit">전송</button>
               </div>
             </form>

@@ -195,7 +195,7 @@ it("inserts image tags at the cursor, skips documents, and keeps the remaining t
   };
   const draft = [], composerAttachments = element("div");
   const context = {
-    ui: { messageInput: input, composerAttachments }, Event, crypto,
+    ui: { messageInput: input, composerAttachments, attachmentCount: { setAttribute() {}, toggleAttribute() {} } }, Event, crypto,
     make: element, document: { createElement: element },
     URL: { createObjectURL: file => file.name, revokeObjectURL() {} },
     selectedAgent: () => ({ id: "a" }), currentAttachments: () => draft, sessionViewMode: "chat",

@@ -348,7 +348,9 @@ describe("Electron dashboard server", () => {
     expect(pageBody).toContain("interactive-widget=resizes-content");
     expect(pageBody).toContain("/pwa/terminal-touch.js");
     expect(pageBody).toContain('id="attachmentButton"');
-    expect(pageBody).toContain('id="attachmentInput"');
+    expect(pageBody).toContain('id="attachmentInput" type="file" multiple');
+    expect(pageBody).toContain('id="photoInput" type="file" accept="image/*" multiple');
+    expect(pageBody).toContain('id="attachmentCount"');
     expect(pageBody).toContain('aria-label="이미지, 텍스트 문서 또는 ZIP 첨부"');
     expect(appScriptBody).toContain("ui.attachmentInput.accept = REMOTE_ATTACHMENT_ACCEPT");
     expect(pageBody).toContain('id="filePreviewOverlay"');
@@ -521,7 +523,7 @@ describe("Electron dashboard server", () => {
     expect(manifestBody.display).toBe("standalone");
     expect(worker.headers.get("service-worker-allowed")).toBe("/");
     expect(workerBody).toContain("notificationclick");
-    expect(workerBody).toContain('multiagent-remote-v156');
+    expect(workerBody).toContain('multiagent-remote-v157');
     expect(pageBody).toContain('id="childSessionVisibility"');
     for (const status of ['idle', 'stopped', 'sleeping']) expect(pageBody).toContain(`data-child-visibility="${status}"`);
     for (const asset of ['session-notes.js', 'session-notes.css', 'session-notes-client.js']) expect(workerBody).toContain(`/pwa/${asset}`);

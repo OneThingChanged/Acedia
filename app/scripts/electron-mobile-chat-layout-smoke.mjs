@@ -86,7 +86,7 @@ try {
         tabs:getComputedStyle(document.querySelector('#sessionMode')).display, header:box('.session-head').height,
         chat:box('#chatView').height, editor:box('#messageInput').width, composer:box('#composerForm').width,
         stacked:box('#messageInput').bottom <= box('.composer-toolbar').top,
-        toolbar:['#attachmentButton','#voiceButton','#voiceSettings','#sendButton'].every(selector=>{
+        toolbar:['#photoButton','#attachmentButton','#voiceButton','#voiceSettings','#sendButton'].every(selector=>{
           const b=box(selector), bar=box('.composer-toolbar');
           return b.width>=44 && b.height>=44 && b.left>=bar.left && b.right<=bar.right
             && Math.abs(b.bottom-box('#sendButton').bottom)<2;

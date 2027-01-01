@@ -75,6 +75,13 @@ launch. The app opens the combined Session Hub by default. Use `서버 설정` t
 add, rename-by-readding, or delete a PC; opening a server directly remains
 available when login or desktop approval is required.
 
+In Remote chat, the photo button selects multiple images and the paperclip
+selects multiple files. From APK 1.8.2.128 the WebView uses Android Photo Picker
+on Android 13+ for the image-only input. Android Files handles older devices
+and mixed selections. Long-press the first file to start multi-select when
+needed. The host enforces the [composer limits](../docs/remote-chat.md#composer-attachments)
+across both inputs. No library-wide storage permission is required.
+
 Each PC WebView is created lazily the first time that profile is opened and is
 kept mounted while the APK stays alive. Returning to the Session Hub or opening
 another PC therefore preserves that profile's authenticated page, scroll state,

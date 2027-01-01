@@ -35,6 +35,11 @@ it("uses the shared file picker extensions and MIME aliases for text documents",
     expect(remoteAttachmentIsText(type)).toBe(true);
   }
 });
+it("recognizes generic mobile photo files without overriding a conflicting MIME type", () => {
+  expect(remoteAttachmentType({ name: "DCIM_1.JPG", type: "application/octet-stream" })).toBe("image/jpeg");
+  expect(remoteAttachmentType({ name: "Screenshot.png", type: "" })).toBe("image/png");
+  expect(remoteAttachmentType({ name: "photo.jpg", type: "text/html" })).toBe("");
+});
 it("does not accept an unsupported extension or mismatched document MIME", () => {
   expect(remoteAttachmentType({ name: "payload.exe", type: "text/html" })).toBe("");
   expect(remoteAttachmentType({ name: "notes.md", type: "text/html" })).toBe("");

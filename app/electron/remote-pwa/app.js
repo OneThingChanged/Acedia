@@ -234,6 +234,9 @@ const ui = {
   composerQueue: $("#composerQueue"),
   composerAc: $("#composerAc"),
   composerAttachments: $("#composerAttachments"),
+  photoButton: $("#photoButton"),
+  photoInput: $("#photoInput"),
+  attachmentCount: $("#attachmentCount"),
   attachmentButton: $("#attachmentButton"),
   attachmentInput: $("#attachmentInput"),
   messageInput: $("#messageInput"),
@@ -3027,6 +3030,7 @@ function updateComposerSendState() {
   voiceButton.disabled = !mic.busy && (inactiveTerminal || !agent);
   ui.sendButton.disabled = mic.busy || sendingAgents.has(agent?.id) || inactiveTerminal || attachmentBlocked || (!hasMessage && !hasReadyAttachment);
   ui.attachmentButton.disabled = inactiveTerminal || !agent || Boolean(agent.sshHostId) || attachments.length >= MAX_ATTACHMENTS;
+  ui.photoButton.disabled = ui.attachmentButton.disabled;
   ui.attachmentButton.title = agent?.sshHostId
     ? t("SSH 세션은 파일 첨부를 지원하지 않습니다")
     : inactiveTerminal
@@ -3072,6 +3076,10 @@ function insertComposerImageTags(numbers, focus = false) {
 function renderComposerAttachments() {
   const chatScroll = captureChatScroll();
   const attachments = currentAttachments();
+  const count = `${attachments.length}/${MAX_ATTACHMENTS}`;
+  if (ui.attachmentCount.textContent !== count) ui.attachmentCount.textContent = count;
+  ui.attachmentCount.toggleAttribute("data-full", attachments.length >= MAX_ATTACHMENTS);
+  ui.attachmentCount.setAttribute("aria-label", t("첨부 {0}/{1}", [attachments.length, MAX_ATTACHMENTS]));
   ui.composerAttachments.replaceChildren();
   ui.composerAttachments.hidden = attachments.length === 0;
   attachments.forEach((attachment) => {
@@ -3162,7 +3170,26 @@ function readFileDataUrl(file, type = file.type) {
   });
 }
 
+// Each upload encodes the complete file as base64 and JSON. Avoid keeping a
+// whole batch of encoded photos or archives in a mobile WebView at once.
+const mobileUploadTails = new Map();
 async function uploadAttachment(agentId, attachment, file) {
+  if (!isChatOnly()) return transferAttachment(agentId, attachment, file);
+  const previous = mobileUploadTails.get(agentId) || Promise.resolve();
+  const next = previous.then(() => {
+    if (attachmentDrafts.get(agentId)?.includes(attachment)) {
+      return transferAttachment(agentId, attachment, file);
+    }
+  });
+  mobileUploadTails.set(agentId, next);
+  try {
+    await next;
+  } finally {
+    if (mobileUploadTails.get(agentId) === next) mobileUploadTails.delete(agentId);
+  }
+}
+
+async function transferAttachment(agentId, attachment, file) {
   try {
     const data = await readFileDataUrl(file, attachment.type);
     const response = await fetch(remotePath("/api/attachment"), {
@@ -3179,9 +3206,11 @@ async function uploadAttachment(agentId, attachment, file) {
   } catch (error) {
     attachment.uploading = false;
     attachment.error = error.message || t("업로드하지 못했습니다.");
-    showToast(t("파일 첨부 실패: {0}", [t(attachment.error)]));
+    if (selectedAgent()?.id === agentId && currentAttachments().includes(attachment)) {
+      showToast(t("파일 첨부 실패: {0}", [t(attachment.error)]));
+    }
   }
-  renderComposerAttachments();
+  if (selectedAgent()?.id === agentId) renderComposerAttachments();
 }
 
 function attachmentFileName(file, source, index) {
@@ -3241,7 +3270,7 @@ function addAttachments(files, { source = "picker" } = {}) {
       path: "",
       uploading: true,
       error: "",
-      retryFile: remoteAttachmentIsText(type) || image ? file : null,
+      retryFile: file,
     };
     draft.push(attachment);
     if (image && !referenced.has(imageNumber)) tags.push(imageNumber);
@@ -4530,6 +4559,7 @@ function setSessionViewMode(mode) {
 function applyScreenAvailability() {
   const mobile = isChatOnly();
   ui.appShell.classList.toggle('touch-workspace', mobile);
+  ui.attachmentButton.setAttribute("aria-label", mobile ? t("파일 여러 개 선택") : t("이미지, 텍스트 문서 또는 ZIP 첨부"));
   ui.sessionMode.hidden = mobile;
   sessionViewMode = mobile ? 'chat' : preferredSessionViewMode;
   const settingsHost = mobile ? ui.sessionTools : ui.composerSettingsSlot;
@@ -5337,12 +5367,29 @@ ui.browserViewport?.addEventListener("wheel", (event) => {
   });
 }, { passive: false });
 ui.composerForm.addEventListener("submit", (event) => { event.preventDefault(); void sendSelectedMessage(); });
+function bindAttachmentPicker(button, input) {
+  let openedFor = null;
+  button.addEventListener("click", () => {
+    openedFor = selectedAgent()?.id;
+    input.click();
+  });
+  input.addEventListener("cancel", () => { openedFor = null; });
+  input.addEventListener("change", () => {
+    const files = Array.from(input.files || []);
+    const agentId = openedFor;
+    openedFor = null;
+    input.value = "";
+    if (!files.length) return;
+    if (agentId && agentId !== selectedAgent()?.id) {
+      showToast(t("선택 중 세션이 바뀌어 첨부하지 않았습니다."));
+      return;
+    }
+    addAttachments(files);
+  });
+}
 ui.attachmentInput.accept = REMOTE_ATTACHMENT_ACCEPT;
-ui.attachmentButton.addEventListener("click", () => ui.attachmentInput.click());
-ui.attachmentInput.addEventListener("change", () => {
-  addAttachments([...ui.attachmentInput.files]);
-  ui.attachmentInput.value = "";
-});
+bindAttachmentPicker(ui.photoButton, ui.photoInput);
+bindAttachmentPicker(ui.attachmentButton, ui.attachmentInput);
 ui.messageInput.addEventListener("paste", handleComposerPaste);
 for (const zone of [ui.composerForm, ui.chatView, ui.terminalMount]) {
   zone.addEventListener("dragenter", handleComposerImageDragEnter);

@@ -1431,6 +1431,7 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
 .composer-attachment-remove:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); }
 .composer-toolbar { display: flex; align-items: flex-end; min-width: 0; min-height: 42px; gap: 6px; user-select: none; }
 .composer-toolbar .send-button { margin-inline-start: auto; }
+.app-shell:not(.touch-workspace) .composer-toolbar :is(#photoButton, #attachmentCount) { display: none; }
 .composer-attach-button { flex: 0 0 42px; width: 42px; height: 42px; min-height: 42px; padding: 0; border: 1px solid var(--line); border-radius: 9px; color: var(--cyan); background: rgba(9, 20, 30, 0.9); font-size: 21px; line-height: 1; cursor: pointer; }
 .composer-attach-button:hover { border-color: var(--line-strong); background: rgba(80, 223, 208, 0.08); }
 .composer-attach-button:disabled { cursor: not-allowed; opacity: 0.4; }
@@ -2266,6 +2267,38 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+  .touch-workspace .composer-attachments:has(> :nth-child(2)) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+    gap: 4px;
+    overflow-x: visible;
+  }
+  .touch-workspace .composer-attachment-remove { width: 40px; height: 44px; font-size: 19px; }
+  .touch-workspace .composer-attachment.error { grid-column: 1 / -1; }
+  .touch-workspace .composer-attachment:has(.composer-image-tag):not(.error):not(:only-child) {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 40px;
+    gap: 0;
+    padding: 2px;
+  }
+  .touch-workspace .composer-attachment-preview, .touch-workspace .composer-attachment img {
+    width: 44px;
+    height: 44px;
+  }
+  .touch-workspace .composer-attachment:has(.composer-image-tag):not(.error):not(:only-child) .composer-attachment-name {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    text-align: center;
+    line-height: 16px;
+  }
+  .touch-workspace .composer-image-tag {
+    min-height: 40px;
+    padding-inline: 0;
+    font-size: 11px;
+    border: 0;
+    background: transparent;
+    overflow-wrap: anywhere;
+  }
   .app-shell.touch-workspace[data-view="session"] #messageInput {
     min-height: 40px;
     max-height: clamp(40px, calc(var(--visual-viewport-height) * 0.32), 180px);
@@ -2297,13 +2330,26 @@ html[data-native-app="true"] :is(.android-download-button, .apk-compatibility-no
   .app-shell.touch-workspace .composer-toolbar :is(.composer-attach-button, .av-options):active {
     background: var(--panel-3);
   }
+  .app-shell.touch-workspace #attachmentCount {
+    margin-inline-start: auto;
+    padding-inline: 4px 8px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .app-shell.touch-workspace #attachmentCount[data-full] { color: var(--amber); }
   .app-shell.touch-workspace .composer-toolbar .send-button {
+    margin-inline-start: 0;
     min-width: 72px;
     height: 44px;
     padding-inline: 16px;
     border-radius: 12px;
     font-size: 14px;
     font-weight: 700;
+  }
+  @media (max-width: 340px) {
+    .app-shell.touch-workspace .composer-toolbar .send-button { padding-inline: 8px; min-width: 62px; }
   }
   .app-shell.touch-workspace[data-view="session"] .chat-working-bar { min-height: 44px; gap: 6px; padding: 0 6px; margin: 0; }
   .app-shell.touch-workspace[data-view="session"] .chat-working-bar > strong { flex: 1; white-space: nowrap; }

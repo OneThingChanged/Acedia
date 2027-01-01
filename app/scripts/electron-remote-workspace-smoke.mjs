@@ -94,7 +94,7 @@ void app.whenReady().then(async () => {
               return {editor:box('#messageInput').width,composer:box('#composerForm').width,
                 height:box('#composerForm').height,header:box('.session-head').height,
                 stacked:box('#messageInput').bottom<=box('.composer-toolbar').top,
-                controls:['#attachmentButton','#voiceButton','#voiceSettings','#sendButton'].every(id=>
+                controls:['#photoButton','#attachmentButton','#voiceButton','#voiceSettings','#sendButton'].every(id=>
                   box(id).width>=44 && box(id).height>=44 && Math.abs(box(id).bottom-box('#sendButton').bottom)<2),
                 nav:box('.mobile-nav').height,
                 more:box('#sessionToolsToggle').width,mode:box('#sessionMode').width,
